@@ -25,7 +25,8 @@ const os = require("node:os");
 const path = require("node:path");
 
 const SANDBOX = fs.mkdtempSync(path.join(os.tmpdir(), "ah-issue96-"));
-process.env.USERPROFILE = SANDBOX; // os.homedir() 在 Windows 上取 USERPROFILE，用量库随之进沙箱
+process.env.USERPROFILE = SANDBOX; // Windows os.homedir()
+process.env.HOME = SANDBOX; // Linux/macOS os.homedir()
 process.env.APPDATA = path.join(SANDBOX, "appdata"); // 隔离真实 %APPDATA%，防止 migrateLegacyAppData 把旧版 DosageSync 库拷进沙箱
 
 let pass = 0, fail = 0; const bad = [];

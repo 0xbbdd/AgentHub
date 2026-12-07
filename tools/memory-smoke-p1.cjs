@@ -185,7 +185,7 @@ async function main() {
   console.log("[9] 三协议编码");
   const req = makeRequest({ system: "系统提示", messages: [{ role: "user", content: "你好" }], model: "m1", maxTokens: 100, effort: "medium" });
   const anth = ANTHROPIC.encode(req, { quirks: {} });
-  check("Anthropic：顶层 system + max_tokens 必填", anth.system === "系统提示" && anth.max_tokens === 100 && anth.messages[0].content[0].text === "你好");
+  check("Anthropic：顶层 system + max_tokens 必填且大于 thinking 预算", anth.system === "系统提示" && anth.max_tokens > anth.thinking.budget_tokens && anth.messages[0].content[0].text === "你好");
   check("Anthropic：effort 映射为 thinking 预算", anth.thinking && anth.thinking.budget_tokens === 4096, JSON.stringify(anth.thinking));
   check("Anthropic：不支持 system 时合并进首条 user", ANTHROPIC.encode(req, { quirks: { supportsSystemRole: false } }).messages[0].content[0].text.includes("系统提示"));
   const chat = CHAT.encode(req, { quirks: {} });

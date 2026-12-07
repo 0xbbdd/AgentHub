@@ -106,11 +106,12 @@ async function main() {
   if (!sr.ok) throw new Error("网关启动失败: " + (sr.message || ""));
   const base = "http://127.0.0.1:19562";
   const k = store.createKey({ name: "并发自测", route: "workbuddy", dailyQuota: 0, rateLimit: 0 });
+  let reqSeq = 0;
   const call = () =>
     fetch(base + "/v1/chat/completions", {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer " + k.secret },
-      body: JSON.stringify({ model: "shared-model", stream: false, messages: [{ role: "user", content: "hi" }] }),
+      body: JSON.stringify({ model: "shared-model", stream: false, messages: [{ role: "user", content: `hi-${++reqSeq}` }] }),
     });
   /** 轮询等待条件成立（在途计数/上游命中都是异步落地的，轮询比 sleep 稳） */
   const until = async (cond, ms = 5000) => {

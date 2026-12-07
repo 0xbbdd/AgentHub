@@ -239,6 +239,7 @@ async function main() {
   });
 
   await server.stopAsync();
+  fake.closeAllConnections?.();
   await new Promise((r) => fake.close(r));
   console.log(`\n${pass} passed, ${fail} failed`);
   if (fail) {
