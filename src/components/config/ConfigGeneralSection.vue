@@ -222,7 +222,7 @@ function toggleHint(mod: { key: string; name: string; enabled: boolean }) {
       : `启用「${mod.name}」：重新打开索引库与监听，立即恢复`;
   }
   return mod.enabled
-    ? `停用「${mod.name}」：定时同步/自动感知停止${mod.key === "usage" ? "、本地用量库释放" : ""}，左上角置灰不可点`
+    ? `停用「${mod.name}」：定时同步/自动感知停止${mod.key === "sync" ? "、本地用量库释放" : ""}，左上角置灰不可点`
     : `启用「${mod.name}」：恢复定时能力，立即生效`;
 }
 
@@ -424,7 +424,8 @@ onMounted(() => {
   shortcutDraft.value = app.config.schedule.shortcutToggle || "";
   offUpdate = api.onUpdateEvent((e) => {
     const { event, ...state } = e as UpdateEvent;
-    if (event === "focus-update") return; // 跳转信号由 App.vue 统一处理
+    // 只消费更新器的 state 事件，忽略 proxy/memory/webdav/usage-*/config-changed/module-toggled 等同通道事件
+    if (event !== "state") return;
     update.value = state;
   });
 });

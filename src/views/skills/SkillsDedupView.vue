@@ -15,7 +15,7 @@ import {
   syncPlan, listConflicts, getConflictDiff, resolveConflict, dismissConflict, loadConfig,
   type SyncPlan, type ConflictItem, type ConflictDiff, type AppConfig,
 } from "../../api/ipc";
-import { sideBySideDiff, diffStats, type DiffLine } from "../../utils/diff";
+import { sideBySideDiff, type DiffLine } from "../../utils/diff";
 import { useAppStore } from "../../stores/app";
 
 const app = useAppStore();
@@ -90,8 +90,12 @@ async function pick(c: ConflictItem, reveal = false) {
     const d = await getConflictDiff(c.id).catch(() => null);
     diff.value = d;
     if (d) {
-      diffLines.value = sideBySideDiff(d.left.md, d.right.md);
-      diffStatsRow.value = diffStats(d.left.md, d.right.md);
+      const lines = sideBySideDiff(d.left.md, d.right.md);
+      diffLines.value = lines;
+      diffStatsRow.value = {
+        del: lines.left.filter((l) => l.kind === "del").length,
+        add: lines.right.filter((l) => l.kind === "add").length,
+      };
     }
   }
   // 点「查看 / 裁决」要的是这一条的裁决面：面板在列表下方，长列表时落在屏幕外，
@@ -118,6 +122,7 @@ async function resolve(choice: string) {
   const r = await resolveConflict(c.id, choice).catch((e: unknown) => ({ ok: false, message: String((e as Error).message || e) }));
   actionMsg.value = r?.message || (r?.ok ? "已裁决" : "裁决失败");
   await load();
+  void app.refreshSkillsStats();
 }
 
 async function dismiss() {
@@ -125,6 +130,7 @@ async function dismiss() {
   await dismissConflict(active.value.id).catch(() => {});
   actionMsg.value = "已忽略该冲突（下次同步若仍存在会重新出现）";
   await load();
+  void app.refreshSkillsStats();
 }
 
 onMounted(load);

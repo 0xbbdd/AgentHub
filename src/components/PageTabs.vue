@@ -202,21 +202,6 @@ onMounted(updateFades);
   outline: 2px solid var(--accent-line);
   outline-offset: 2px;
 }
-.tab-badge {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  padding: 1px 6px;
-  border-radius: var(--r-pill);
-  background: rgba(255, 255, 255, 0.07);
-  color: var(--text-3);
-}
-:root[data-theme="light"] .tab-badge {
-  background: rgba(15, 23, 42, 0.06);
-}
-.tab.active .tab-badge {
-  background: rgba(68, 224, 127, 0.18);
-  color: var(--accent-strong);
-}
 
 /* 待处理红点：贴在页签右上角，只有「真的有东西等你处理」时才出现 */
 .tab-dot {

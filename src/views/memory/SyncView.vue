@@ -196,15 +196,14 @@ const resolveConfirmText = computed(() => {
         : "用编辑后的文本覆盖本地";
 });
 
-function resolve(index: number, decision: "keepLocal" | "keepRemote" | "keepBoth" | "merge", text?: string) {
-  // 裁决当下用 path 反查最新 index（事件刷新可能让 diff 打开时的 index 指向别的条目）
+function resolve(index: number, decision: "keepLocal" | "keepRemote" | "keepBoth" | "merge", text?: string, targetPath?: string) {
+  // 裁决当下按显式 targetPath 反查最新 index（事件刷新可能让 index 漂移；不再误用展开中 diff 的路径覆盖列表里别的条）
   let idx = index;
-  if (diff.value) {
-    const path = diff.value.path;
-    const cur = conflicts.value.findIndex((c) => c.path === path);
+  if (targetPath) {
+    const cur = conflicts.value.findIndex((c) => c.path === targetPath);
     if (cur === -1) {
-      ElMessage.warning("冲突队列已变化，本条已被处理或替换；请关闭后重新打开差异");
-      diff.value = null;
+      ElMessage.warning("冲突队列已变化，本条已被处理或替换；请刷新后重试");
+      if (diff.value?.path === targetPath) diff.value = null;
       return;
     }
     idx = conflicts.value[cur].index;
@@ -380,18 +379,18 @@ watch(active, (v) => {
             <button
               class="btn"
               :class="getRecommendation(c).decision === 'keepLocal' ? 'btn-cta' : 'btn-ghost'"
-              @click="resolve(c.index, 'keepLocal')"
+              @click="resolve(c.index, 'keepLocal', undefined, c.path)"
             >
               保留本地 {{ getRecommendation(c).decision === 'keepLocal' ? '★推荐' : '' }}
             </button>
             <button
               class="btn"
               :class="getRecommendation(c).decision === 'keepRemote' ? 'btn-cta' : 'btn-ghost'"
-              @click="resolve(c.index, 'keepRemote')"
+              @click="resolve(c.index, 'keepRemote', undefined, c.path)"
             >
               保留远端 {{ getRecommendation(c).decision === 'keepRemote' ? '★推荐' : '' }}
             </button>
-            <button class="btn btn-ghost" @click="resolve(c.index, 'keepBoth')">两者都留</button>
+            <button class="btn btn-ghost" @click="resolve(c.index, 'keepBoth', undefined, c.path)">两者都留</button>
             <MemHelp text="保留本地：远端版本留档到 reports/ 不丢；保留远端：本地先备份为 .bak 再覆盖；两者都留：远端版本另存为 .remote-<时间>.md。拿不准就先「查看差异」逐行合并。" />
           </div>
         </div>
@@ -414,7 +413,7 @@ watch(active, (v) => {
           </div>
           <button
             class="btn btn-cta btn-sm"
-            @click="resolve(diff.index, currentRecommendation.decision)"
+            @click="diff && resolve(diff.index, currentRecommendation.decision, undefined, diff.path)"
           >
             直接采纳建议（{{ currentRecommendation.decision === 'keepLocal' ? '保留本地' : '保留远端' }}）
           </button>
@@ -465,7 +464,7 @@ watch(active, (v) => {
             <div class="s-title" style="font-size: 11px; color: var(--text-3)">逐行合并编辑（确认后覆盖本地）</div>
             <textarea v-model="mergeText" class="el-textarea__inner" rows="11" style="margin-top: 6px"></textarea>
             <div style="display: flex; flex-direction: column; gap: 6px; margin-top: 8px">
-              <button class="btn btn-cta" @click="diff && resolve(diff.index, 'merge', mergeText)">
+              <button class="btn btn-cta" @click="diff && resolve(diff.index, 'merge', mergeText, diff.path)">
                 用编辑后内容覆盖本地
               </button>
               <div style="display: flex; gap: 6px">
@@ -473,7 +472,7 @@ watch(active, (v) => {
                   class="btn btn-sm"
                   :class="currentRecommendation?.decision === 'keepLocal' ? 'btn-cta' : 'btn-ghost'"
                   style="flex: 1"
-                  @click="diff && resolve(diff.index, 'keepLocal')"
+                  @click="diff && resolve(diff.index, 'keepLocal', undefined, diff.path)"
                 >
                   保留本地 {{ currentRecommendation?.decision === 'keepLocal' ? '★推荐' : '' }}
                 </button>
@@ -481,11 +480,11 @@ watch(active, (v) => {
                   class="btn btn-sm"
                   :class="currentRecommendation?.decision === 'keepRemote' ? 'btn-cta' : 'btn-ghost'"
                   style="flex: 1"
-                  @click="diff && resolve(diff.index, 'keepRemote')"
+                  @click="diff && resolve(diff.index, 'keepRemote', undefined, diff.path)"
                 >
                   保留远端 {{ currentRecommendation?.decision === 'keepRemote' ? '★推荐' : '' }}
                 </button>
-                <button class="btn btn-ghost btn-sm" @click="diff && resolve(diff.index, 'keepBoth')">
+                <button class="btn btn-ghost btn-sm" @click="diff && resolve(diff.index, 'keepBoth', undefined, diff.path)">
                   两者都留
                 </button>
               </div>

@@ -129,7 +129,6 @@ export const useAppStore = defineStore("app", {
     pageBeforeConfig: "",
     // ===== 技能仓库全局数据 =====
     toolMeta: [] as ToolRow[],   // 工具适配器显示名/图标的唯一来源，别处不许再硬编码
-    skillsOverview: null as Overview | null, // 左栏概况卡 / 仪表盘徽标用
     conflictCount: 0,            // 去重与冲突徽标
     skillDetailName: "",         // 进详情页时带上技能名
     helpOpen: false,             // 技能仓库使用帮助对话框
@@ -159,15 +158,6 @@ export const useAppStore = defineStore("app", {
       allow.add("dashboard");
       allow.add("browse");
       return all.filter((p) => allow.has(p.id));
-    },
-    /** 子页面徽标：技能仓库的待裁决数走实时数据，其余模块暂用静态 mock 值 */
-    pageBadge(s): (pageId: string) => string | undefined {
-      return (pageId: string) => {
-        if (s.activeModule === "skills" && pageId === "dedup") {
-          return s.conflictCount > 0 ? String(s.conflictCount) : undefined;
-        }
-        return this.moduleOf(s.activeModule).pages.find((p) => p.id === pageId)?.badge;
-      };
     },
   },
   actions: {
@@ -201,7 +191,7 @@ export const useAppStore = defineStore("app", {
       // 失效就静默回落到上面的默认位置。
       const mirrored = readMirroredPage();
       if (mirrored) {
-        const mod = this.orderedModules.find((m) => m.key === mirrored.module);
+        const mod = this.orderedModules.find((m) => m.key === mirrored.module && m.enabled);
         if (mod && this.moduleOf(mod.key).pages.some((p) => p.id === mirrored.id)) {
           this.activeModule = mod.key;
           this.activePage = mirrored.id;
@@ -258,9 +248,6 @@ export const useAppStore = defineStore("app", {
     openSettings(tab?: SettingsTab) {
       if (tab) this.settingsTab = tab;
       this.settingsOpen = true;
-    },
-    closeSettings() {
-      this.settingsOpen = false;
     },
     /** 右上「配置」按钮：切到当前模块的配置页（与左侧 tab 同一套页面切换逻辑，记住来时页） */
     openModuleConfig() {

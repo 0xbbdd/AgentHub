@@ -20,15 +20,20 @@ const app = useAppStore();
 const detail = ref<SkillDetail | null | undefined>(undefined);
 const actionMsg = ref("");
 
+let loadSeq = 0;
 async function load() {
+  const seq = ++loadSeq;
   if (!app.skillDetailName) {
     detail.value = null;
     return;
   }
   detail.value = undefined;
   try {
-    detail.value = await getSkill(app.skillDetailName);
+    const res = await getSkill(app.skillDetailName);
+    if (seq !== loadSeq) return;
+    detail.value = res;
   } catch {
+    if (seq !== loadSeq) return;
     detail.value = null;
   }
 }
@@ -70,10 +75,17 @@ async function toggleAll(enable: boolean) {
   const name = detail.value?.manifest?.name;
   if (!name) return;
   const mounts = detail.value?.manifest?.mounts || [];
+  let failed = 0;
   for (const m of mounts) {
     if (m.enabled === enable) continue;
-    await toggleMount(name, m.tool, enable);
+    try {
+      const r = await toggleMount(name, m.tool, enable);
+      if (r && r.ok === false) failed++;
+    } catch {
+      failed++;
+    }
   }
+  if (failed > 0) actionMsg.value = `${failed} 个挂载切换失败`;
   await load();
 }
 

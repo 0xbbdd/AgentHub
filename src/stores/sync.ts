@@ -88,9 +88,13 @@ const defaultConfig: SyncConfig = {
 /** 「全部」汇总视图的虚拟源 id：查询时由 querySource 归一化为 null（后端 null = 不按源过滤） */
 export const ALL_SOURCES = "all";
 
+function cloneDefaultConfig(): SyncConfig {
+  return JSON.parse(JSON.stringify(defaultConfig)) as SyncConfig;
+}
+
 export const useSyncStore = defineStore("sync", {
   state: () => ({
-    config: { ...defaultConfig } as SyncConfig,
+    config: cloneDefaultConfig(),
     loaded: false,
     activeSource: ALL_SOURCES as string,
     // 数据源清单（id/name 来自后端适配器，唯一事实源；enabled 为磁盘配置中的状态）
@@ -202,15 +206,23 @@ export const useSyncStore = defineStore("sync", {
     /** 加载后端配置并合并进 store（load 与「恢复备份后刷新」共用；不重复启动进度轮询） */
     async reloadConfig() {
       try {
-      const loaded = await api.loadConfig();
-      Object.assign(this.config, loaded);
-      if (loaded.webdav) Object.assign(this.config.webdav, loaded.webdav);
-      if (loaded.localBackup) Object.assign(this.config.localBackup, loaded.localBackup);
-      if (loaded.schedule) Object.assign(this.config.schedule, loaded.schedule);
-      // 口径兜底：后端已归一化，这里再防 mock/异常值（platform 选项已移除，等效 compact）
-      if (!TOTAL_MODES[this.config.totalMode]) this.config.totalMode = "compact";
+        const loaded = await api.loadConfig();
+        const fresh = cloneDefaultConfig();
+        Object.assign(this.config, fresh, loaded);
+        this.config.webdav = { ...fresh.webdav, ...(loaded.webdav || {}) };
+        this.config.localBackup = { ...fresh.localBackup, ...(loaded.localBackup || {}) };
+        this.config.schedule = { ...fresh.schedule, ...(loaded.schedule || {}) };
+        this.config.billing = {
+          ...fresh.billing,
+          ...(loaded.billing || {}),
+          newApi: { ...fresh.billing.newApi, ...(loaded.billing?.newApi || {}) },
+          remotePricing: { ...fresh.billing.remotePricing, ...(loaded.billing?.remotePricing || {}) },
+        };
+        this.config.sourceVisibility = { ...fresh.sourceVisibility, ...(loaded.sourceVisibility || {}) };
+        // 口径兜底：后端已归一化，这里再防 mock/异常值（platform 选项已移除，等效 compact）
+        if (!TOTAL_MODES[this.config.totalMode]) this.config.totalMode = "compact";
       } catch {
-        this.config = { ...defaultConfig };
+        this.config = cloneDefaultConfig();
       }
       // 两级结构迁移：旧扁平 order 插入 g:组条目（有变更才落盘）
       try {
@@ -320,7 +332,7 @@ export const useSyncStore = defineStore("sync", {
       const targetToken = items[to];
       const t = order.indexOf(targetToken);
       if (t < 0) order.push(token);
-      else order.splice(t, 0, token);
+      else order.splice(from < to ? t + 1 : t, 0, token);
       this.config.sourceVisibility.order = order;
       await this.save();
     },

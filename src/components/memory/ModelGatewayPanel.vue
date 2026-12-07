@@ -366,7 +366,7 @@ async function setEffort(m: Model, effort: string, customBudget?: number) {
   try {
     await api.memoryModelSave({
       id: m.id, providerId: m.providerId, modelId: m.modelId, displayName: m.displayName,
-      enabled: m.enabled, tags: m.tags, priority: m.priority, temperature: m.temperature, maxTokens: m.maxTokens,
+      enabled: m.enabled, tags: m.tags, priority: m.priority, temperature: m.temperature, maxTokens: m.maxTokens, caps: m.caps,
       reasoning: { enabled: effort !== "off", effort, customBudget: customBudget ?? m.reasoning.customBudget },
     });
     await refresh();
@@ -385,7 +385,10 @@ async function setTags(m: Model) {
   }
   const tags = value.split(/[,，\s]+/).filter(Boolean);
   try {
-    await api.memoryModelSave({ id: m.id, providerId: m.providerId, modelId: m.modelId, displayName: m.displayName, enabled: m.enabled, tags, priority: m.priority, reasoning: m.reasoning });
+    await api.memoryModelSave({
+      id: m.id, providerId: m.providerId, modelId: m.modelId, displayName: m.displayName,
+      enabled: m.enabled, tags, priority: m.priority, temperature: m.temperature, maxTokens: m.maxTokens, caps: m.caps, reasoning: m.reasoning,
+    });
     await refresh();
   } catch (e) {
     ElMessage.error((e as Error).message || "保存失败");
@@ -403,7 +406,10 @@ async function setPriority(m: Model) {
   if (!Number.isFinite(n)) return;
   // 保存失败要显式报错：此前与「用户取消」共用一个 catch，后端 ok:false 被静默吞掉
   try {
-    await api.memoryModelSave({ id: m.id, providerId: m.providerId, modelId: m.modelId, displayName: m.displayName, enabled: m.enabled, tags: m.tags, priority: n, reasoning: m.reasoning });
+    await api.memoryModelSave({
+      id: m.id, providerId: m.providerId, modelId: m.modelId, displayName: m.displayName,
+      enabled: m.enabled, tags: m.tags, priority: n, temperature: m.temperature, maxTokens: m.maxTokens, caps: m.caps, reasoning: m.reasoning,
+    });
     await refresh();
   } catch (e) {
     ElMessage.error((e as Error).message || "保存失败");
@@ -503,16 +509,21 @@ async function saveOrder(order: string[]) {
   }
 }
 
-// 拖动排序：dragover 落到哪个条目上就插到它前面，拖到最后一个的下半区则排尾
+// 拖动排序：向上拖插到目标前，向下拖插到目标后（支持拖到最后一位）
 const dragKey = ref("");
-function onSourceDrop(target: string, after: boolean) {
+function onSourceDrop(target: string, after?: boolean) {
   const key = dragKey.value;
   dragKey.value = "";
   if (!key || key === target) return;
-  const order = sources.value.order.filter((k) => k !== key);
+  const orig = sources.value.order;
+  const fromIdx = orig.indexOf(key);
+  const toIdx = orig.indexOf(target);
+  if (fromIdx < 0 || toIdx < 0) return;
+  const order = orig.filter((k) => k !== key);
   let i = order.indexOf(target);
   if (i < 0) return;
-  if (after) i += 1;
+  const insertAfter = after ?? fromIdx < toIdx;
+  if (insertAfter) i += 1;
   order.splice(i, 0, key);
   void saveOrder(order);
 }
@@ -752,7 +763,7 @@ onMounted(refresh);
             @dragstart="dragKey = key"
             @dragend="dragKey = ''"
             @dragover.prevent
-            @drop.prevent="onSourceDrop(key, false)"
+            @drop.prevent="onSourceDrop(key)"
           >
             <el-tooltip content="拖动排序" placement="top">
               <span class="mem-drag-handle">⠿</span>

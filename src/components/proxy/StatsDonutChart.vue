@@ -39,15 +39,16 @@ function cssVar(name: string, fallback: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 }
 
-/** 每项解析出实色：显式 color 优先，否则按调色板轮转 */
-const items = computed(() =>
-  (props.data || []).map((d, i) => {
+/** 每项解析出实色：显式 color 优先，否则按调色板轮转（依赖 ui.isDark 保证明暗切换即时重读 CSS 变量） */
+const items = computed(() => {
+  void ui.isDark;
+  return (props.data || []).map((d, i) => {
     const vars = props.palette && props.palette.length ? props.palette : DEFAULT_PALETTE;
     const vname = vars[i % vars.length];
     const fallback = PALETTE_FALLBACK[i % PALETTE_FALLBACK.length];
     return { ...d, color: d.color || cssVar(vname, fallback) };
-  }),
-);
+  });
+});
 
 const total = computed(() => items.value.reduce((s, d) => s + (d.value || 0), 0));
 const fmtVal = (v: number) => (props.unit === "token" ? fmtK(v) : fmtInt(v));

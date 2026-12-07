@@ -235,16 +235,6 @@
 .mem-filter-bar .f-el-select { flex: 0 0 auto; }
 .mem-filter-bar .mem-chip:disabled { opacity: 0.45; cursor: not-allowed; }
 .mem-filter-bar .mem-chip:disabled:hover { border-color: var(--mem-line-strong); color: var(--text-2); }
-/* 工具条里的筛选行：独占一行并自适应换行，避免与搜索框挤在一起 */
-.mem-filter-row {
-  flex: 1 1 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-.mem-filter-row .el-input__inner { flex: 0 1 auto; width: auto; min-width: 118px; max-width: 190px; }
 
 /* ---- 标签 / 徽标 ---- */
 .mem-chip {

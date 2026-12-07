@@ -148,7 +148,7 @@ onBeforeUnmount(() => {
 });
 
 watch(() => completeData.value, () => nextTick(render), { deep: true });
-watch(() => props.range, () => nextTick(render));
+watch([() => props.range, () => props.currency], () => nextTick(render));
 watch(() => app.isDark, () => nextTick(render));
 </script>
 

@@ -10,14 +10,11 @@
 -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { useSyncStore } from "../../stores/sync";
 import type { HeatmapRow } from "../../stores/usage";
 import { formatToken } from "../../composables/useFormat";
 
 const props = defineProps<{ data: HeatmapRow[] }>();
 const emit = defineEmits<{ (e: "pick", date: string): void }>();
-
-const app = useSyncStore();
 
 // 20 级青色渐变（0 = 无用量：灰白半透明；1~20 按占比递进），与审计台的青色主色一致
 const HEAT_LEVELS = [
@@ -84,12 +81,7 @@ const months = computed(() => {
     week.forEach((cell) => {
       if (!cell.date) return;
       const key = cell.date.slice(0, 7);
-      const day = parseInt(cell.date.slice(8), 10);
-      if (day === 1) {
-        if (!(key in firstWeekOf)) firstWeekOf[key] = wi;
-      } else if (!(key in firstWeekOf)) {
-        firstWeekOf[key] = wi;
-      }
+      if (!(key in firstWeekOf)) firstWeekOf[key] = wi;
     });
   });
   return Object.entries(firstWeekOf)

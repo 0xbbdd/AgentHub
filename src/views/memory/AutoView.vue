@@ -117,6 +117,8 @@ const runTracking = computed(() => !!trackId.value && !runResult.value);
 let trackResolving = false;
 
 async function runTask(id: string) {
+  // 在发请求前记录启动时间戳，避免极快完成的任务在 IPC 返回前就写完时间线导致 e.at < trackStartedAt
+  const startedAt = Date.now();
   try {
     const r = await api.memoryAutoTaskRun(id);
     if (!r.ok) {
@@ -137,12 +139,19 @@ async function runTask(id: string) {
     }
     trackId.value = id;
     trackName.value = taskNameOf(id);
-    trackStartedAt.value = Date.now();
+    trackStartedAt.value = startedAt;
     runPhase.value = r.queued ? "排队中（等当前任务执行完）…" : "准备中";
     runResult.value = null;
     runOpen.value = true;
   } catch (e) {
-    runResult.value = { ok: false, message: (e as Error).message || "执行失败" };
+    const msg = (e as Error).message || "执行失败";
+    if (trackId.value && runOpen.value) {
+      ElMessage.error(msg);
+      return;
+    }
+    trackId.value = "";
+    runPhase.value = "";
+    runResult.value = { ok: false, message: msg };
     runOpen.value = true;
   }
 }

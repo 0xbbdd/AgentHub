@@ -59,6 +59,7 @@ export const useUsageStore = defineStore("usage", {
   actions: {
     resetOverview() {
       overviewRequestId++;
+      trendRequestId++;
       this.summary = null;
       this.devices = [];
       this.deviceBreakdowns = [];
@@ -101,6 +102,7 @@ export const useUsageStore = defineStore("usage", {
       const source = app.querySource;
       const requestId = ++overviewRequestId;
       const trendDaysAtCall = this.trendDays;
+      const trendDayAtCall = this.trendDay;
       this.loading = true;
       try {
         // 热力图滚动一年窗口：今天往前 364 天 → 今天（最右侧恒为今天）
@@ -122,7 +124,7 @@ export const useUsageStore = defineStore("usage", {
         this.deviceBreakdowns = deviceBreakdowns;
         // 用户在本请求在途期间可能已通过 loadTrend 切换了天数：此时 overview
         // 带回的是旧天数数据，写回会造成「标签 30 天 / 数据 7 天」错位，直接丢弃
-        if (trendDaysAtCall === this.trendDays) this.trend = trend;
+        if (trendDaysAtCall === this.trendDays && trendDayAtCall === this.trendDay) this.trend = trend;
         this.heatmap = heatmap;
         this.loadError = "";
       } catch (e) {
@@ -145,10 +147,6 @@ export const useUsageStore = defineStore("usage", {
       } catch {
         /* 保留旧设备列表，避免下拉突然清空 */
       }
-    },
-    async setDevice(deviceId: string | null) {
-      this.selectedDeviceId = deviceId;
-      await this.loadOverview();
     },
     async loadTrend(days: number) {
       const app = useSyncStore();

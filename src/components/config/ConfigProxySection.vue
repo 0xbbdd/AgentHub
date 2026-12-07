@@ -131,6 +131,9 @@ async function save() {
     }
     msg.value = running.value ? "已保存并重启监听" : "已保存（服务未启动，下次启动生效）";
     msgErr.value = false;
+  } catch (e) {
+    msg.value = String((e as Error).message || e || "保存或重启失败");
+    msgErr.value = true;
   } finally {
     saving.value = false;
     await refresh();

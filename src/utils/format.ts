@@ -31,10 +31,6 @@ export function fmtDate(iso: string | number | null | undefined): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-export function shortHash(h: string | undefined): string {
-  return h ? h.slice(0, 8) + "…" : "—";
-}
-
 /**
  * 上下文长度 → 紧凑显示（K/M）。
  * 表格列只有 82px，131072 这样的六位数必然被 nowrap 裁断；用 K/M 缩写后

@@ -163,6 +163,7 @@ function openCreate() {
   editingId.value = "";
   form.value = { id: "", display: "", baseUrl: "", keysText: "", extraHeadersText: "", extraBodyText: "", enabled: true };
   modelRows.value = [];
+  rowSel.value.clear();
   rowTest.value = {};
   formErr.value = "";
   testResult.value = null;
@@ -181,6 +182,7 @@ function openEdit(row: ProxyProvider) {
     enabled: row.enabled,
   };
   modelRows.value = (row.models || []).map(toRow);
+  rowSel.value.clear();
   rowTest.value = {};
   formErr.value = "";
   testResult.value = null;

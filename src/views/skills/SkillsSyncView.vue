@@ -85,6 +85,7 @@ async function execute() {
   try {
     result.value = await syncExecute(plan.value);
     plan.value = null;
+    void app.refreshSkillsStats();
     reports.value = (await listReports()) || [];
     if (result.value?.reportFile) {
       const name = result.value.reportFile.replace(/\\/g, "/").split("/").pop() || "";

@@ -29,14 +29,6 @@ export const usePlatformStore = defineStore("platform", {
   }),
   getters: {
     ready: (s) => !!s.snapshot,
-    platformName: (s) => s.snapshot?.platform?.name || "",
-    platformLabel: (s) => {
-      const name = s.snapshot?.platform?.name;
-      if (name === "win32") return "Windows";
-      if (name === "darwin") return "macOS";
-      if (name === "linux") return "Linux";
-      return "";
-    },
     secureStorage: (s) => s.snapshot?.runtime?.secureStorage || null,
     channel: (s) => (id: string): PlatformChannelCapability | null =>
       (s.snapshot?.channels || []).find((item) => item.id === id) || null,
@@ -95,14 +87,6 @@ export const usePlatformStore = defineStore("platform", {
 
     sourceReason(sourceId: string): string {
       return this.source(sourceId)?.reason || "";
-    },
-
-    sourceWarning(sourceId: string): string {
-      const item = this.source(sourceId);
-      if (!item) return "";
-      if (item.status === "compatible") return item.reason || "当前平台为兼容实现，尚未完成真机验收";
-      if (item.status === "fallback") return item.reason || "当前平台使用降级替代路径";
-      return "";
     },
   },
 });

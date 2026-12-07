@@ -109,8 +109,8 @@ function render() {
   const hitValues = dataset.map((d) => Math.round((d.cacheHitRate || 0) * 1000) / 10);
   // 右轴上下限：数据极值不直接贴边——上下各让出 max(跨度*20%, 2) 个百分点再向外取整，
   // 并夹在 0~100 内，曲线因此悬浮在图中部而非顶满上下边框
-  let hMin = Math.min(...hitValues);
-  let hMax = Math.max(...hitValues);
+  let hMin = hitValues.length ? Math.min(...hitValues) : 0;
+  let hMax = hitValues.length ? Math.max(...hitValues) : 100;
   if (hMin === hMax) { hMin -= 1; hMax += 1; }
   const hPad = Math.max((hMax - hMin) * 0.2, 2);
   const hitAxisMin = Math.max(0, Math.floor(hMin - hPad));

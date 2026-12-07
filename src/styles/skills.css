@@ -336,29 +336,6 @@
 .sk-fold[open] > summary::before { content: "▾ "; }
 .sk-fold > summary:hover { color: var(--text); }
 
-/* 开关（原生 checkbox 版）：刻度对齐框架 .switch —— 32×18 轨道 / 14 滑块，关闭灰、开启主题绿 */
-.sk-switch { position: relative; width: 32px; height: 18px; flex: none; display: inline-block; }
-.sk-switch input { display: none; }
-.sk-switch .sk-track {
-  position: absolute; inset: 0;
-  background: var(--line-strong);
-  border: none;
-  border-radius: var(--r-pill);
-  transition: background 0.2s;
-  cursor: pointer;
-}
-.sk-switch .sk-track::after {
-  content: "";
-  position: absolute;
-  top: 2px; left: 2px;
-  width: 14px; height: 14px;
-  border-radius: 50%;
-  background: #fff;
-  transition: transform 0.2s var(--ease);
-}
-.sk-switch input:checked + .sk-track { background: var(--accent); border-color: transparent; }
-.sk-switch input:checked + .sk-track::after { transform: translateX(14px); background: #fff; }
-
 /* ---------- chips 筛选 ---------- */
 
 /* 筛选 chip：刻度对齐框架 .chip（24 高胶囊 / 悬停轻微放大 + 微光） */

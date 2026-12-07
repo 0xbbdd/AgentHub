@@ -114,7 +114,9 @@ onMounted(() => {
       app.refreshConfig();
       return;
     }
-    app.updateAvailable = ev.status === "available" || ev.status === "downloaded";
+    if ((ev as { event?: string }).event === "state") {
+      app.updateAvailable = ev.status === "available" || ev.status === "downloaded";
+    }
   });
   if (offFocusUpdate) dispose.push(offFocusUpdate);
 });
@@ -239,6 +241,7 @@ const seen = (mod: string, page: string) => !!visited.value[`${mod}/${page}`];
       :show="memory.detailDrawerOpen"
       :id="memory.detailDrawerId"
       @close="memory.closeDetail"
+      @open="memory.openDetail"
       @changed="memory.onMemoryUpdated"
     />
   </div>

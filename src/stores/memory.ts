@@ -48,8 +48,6 @@ export const useMemoryStore = defineStore("memory", {
     /** Agent 调用心跳（三级校验的第三级数据源） */
     beats: [] as MemoryBeatsRow[],
     verifiedAgents: 0,
-    /** 事件回流计数：新增记忆时自增，浏览页据此置顶高亮 */
-    newTick: 0,
     lastNewId: "",
     /** 配置页子板块跳转提示：仪表盘点「模型与网关」时写 "__models__"，配置页消费后清空 */
     configTabHint: "",
@@ -89,9 +87,6 @@ export const useMemoryStore = defineStore("memory", {
       }
       return cur === undefined ? fallback : cur;
     },
-    /** 已连通的 Agent（三级校验第三级：有真实调用） */
-    connectedAgents: (s) => s.beats.filter((b) => b.last_call).map((b) => b.agent),
-    pendingReview: (s) => s.stats?.pending ?? 0,
     /** ui.realtimeRefresh=false 时浏览页不跟着事件自动重拉（配置在仓库内，故是本模块的 getter） */
     realtimeEnabled(s): boolean {
       const v = s.config?.ui?.realtimeRefresh;
@@ -250,7 +245,6 @@ export const useMemoryStore = defineStore("memory", {
       // 任何一次记忆事件都可能改变待裁决/冲突数：统一在这里刷新页签红点（store 内自带节流）
       if (type) void this.refreshPending();
       if (type === "memory-new") {
-        this.newTick += 1;
         this.lastNewId = p.id || "";
         void this.loadStats();
         void this.loadIndex();

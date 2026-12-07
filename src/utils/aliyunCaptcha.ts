@@ -197,6 +197,7 @@ function loadAliyunCaptchaScript(config: CaptchaConfig): Promise<void> {
 function settlePending(pending: NonNullable<typeof pendingVerification>, outcome: { error?: Error; value?: unknown }): boolean {
   if (pendingVerification !== pending || pending.settled) return false;
   pending.settled = true;
+  pendingVerification = null;
   window.clearTimeout(pending.timer);
   if (outcome.error) pending.reject(outcome.error);
   else pending.resolve(outcome.value);
@@ -327,6 +328,9 @@ export async function solveCaptcha(config: CaptchaConfig, request: (verifyParam:
   const instance = captchaInstance;
   if (!instance) throw new CaptchaError("验证码组件不可用，请重试");
   const generation = initializationGeneration;
+  if (pendingVerification) {
+    settlePending(pendingVerification, { error: new CaptchaCancelledError() });
+  }
   return new Promise<unknown>((resolve, reject) => {
     const pending = {
       generation,
@@ -353,5 +357,3 @@ export function cancelCaptcha(): boolean {
   if (cancelled) invalidateInitialization();
   return cancelled;
 }
-
-export const isCaptchaBusy = () => pendingVerification !== null;
