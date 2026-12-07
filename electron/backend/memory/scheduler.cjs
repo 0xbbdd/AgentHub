@@ -97,7 +97,7 @@ class MemoryScheduler {
       const candidate = new Date(d);
       const diff = (t.weekly - d.getDay() + 7) % 7;
       candidate.setDate(d.getDate() + diff);
-      candidate.setHours(hh || 11, mm || 0, 0, 0);
+      candidate.setHours(Number.isFinite(hh) ? hh : 11, Number.isFinite(mm) ? mm : 0, 0, 0);
       if (candidate.getTime() <= now || ranInSameCycle(candidate)) candidate.setDate(candidate.getDate() + 7);
       return candidate.getTime();
     }
@@ -105,7 +105,7 @@ class MemoryScheduler {
       const d = new Date();
       const [hh, mm] = String(t.daily).split(":").map(Number);
       const candidate = new Date(d);
-      candidate.setHours(hh || 11, mm || 0, 0, 0);
+      candidate.setHours(Number.isFinite(hh) ? hh : 11, Number.isFinite(mm) ? mm : 0, 0, 0);
       if (candidate.getTime() <= now || ranInSameCycle(candidate)) candidate.setDate(candidate.getDate() + 1);
       return candidate.getTime();
     }
@@ -354,7 +354,7 @@ class MemoryScheduler {
       const d = new Date(now);
       if (d.getDay() !== Number(t.weekly)) return false;
       const [hh, mm] = String(t.weeklyTime || "11:00").split(":").map(Number);
-      const todayTarget = new Date(d).setHours(hh || 11, mm || 0, 0, 0);
+      const todayTarget = new Date(d).setHours(Number.isFinite(hh) ? hh : 11, Number.isFinite(mm) ? mm : 0, 0, 0);
       if (now < todayTarget) return false;
       const lastDate = last ? new Date(last).toDateString() : "";
       return lastDate !== d.toDateString();
@@ -362,7 +362,7 @@ class MemoryScheduler {
     if (t.daily) {
       const d = new Date(now);
       const [hh, mm] = String(t.daily).split(":").map(Number);
-      if (now < new Date(d).setHours(hh || 11, mm || 0, 0, 0)) return false;
+      if (now < new Date(d).setHours(Number.isFinite(hh) ? hh : 11, Number.isFinite(mm) ? mm : 0, 0, 0)) return false;
       const lastDate = last ? new Date(last).toDateString() : "";
       return lastDate !== d.toDateString();
     }

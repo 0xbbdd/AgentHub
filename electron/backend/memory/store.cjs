@@ -24,7 +24,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
-const { writeJsonAtomic, sleepSync } = require("./config.cjs");
+const { sleepSync } = require("./config.cjs");
 
 const SECTION_HEAD = /^## (\d{2}:\d{2})(?::(\d{2}))?\s*·\s*(.+?)\s*$/;
 const SECTION_ANCHOR = /^<!--\s*mem:([A-Za-z0-9_-]+)\s*-->$/;
@@ -33,7 +33,7 @@ const SECTION_META = /^>\s*(.+)$/;
 // ---------- frontmatter 子集（只按半角冒号+空格切键；值含特殊字符一律加引号写出） ----------
 
 function escapeYamlString(s) {
-  return '"' + String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
+  return '"' + String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r/g, "\\r").replace(/\n/g, "\\n") + '"';
 }
 
 function yamlScalar(v) {
@@ -41,7 +41,7 @@ function yamlScalar(v) {
   if (typeof v === "number" || typeof v === "boolean") return String(v);
   const s = String(v);
   // 逗号也必须加引号：数组元素含逗号时（如标签拼接串）不加引号，会在 splitCsvRespectQuotes 处被拆成两段
-  if (/[:#\[\]{}"',\n]/.test(s) || /^\s|\s$/.test(s)) return escapeYamlString(s);
+  if (/[:#\[\]{}"',\r\n]/.test(s) || /^\s|\s$/.test(s)) return escapeYamlString(s);
   return s;
 }
 
@@ -62,7 +62,7 @@ function serializeFrontmatter(obj) {
 function parseYamlValue(raw) {
   let s = raw.trim();
   if (s.startsWith('"') && s.endsWith('"') && s.length >= 2) {
-    return s.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+    return s.slice(1, -1).replace(/\\([\\rn"])/g, (_, ch) => (ch === "n" ? "\n" : ch === "r" ? "\r" : ch));
   }
   if (s.startsWith("[") && s.endsWith("]")) {
     const inner = s.slice(1, -1).trim();
@@ -80,6 +80,7 @@ function splitCsvRespectQuotes(s) {
   let cur = "", inQ = false;
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
+    if (c === "\\" && inQ && i + 1 < s.length) { cur += c + s[++i]; continue; }
     if (c === '"') inQ = !inQ;
     if (c === "," && !inQ) { out.push(cur.trim()); cur = ""; continue; }
     cur += c;
@@ -468,15 +469,15 @@ class MemoryStore {
     this._syncDeferred(rel);
     const target = this.abs(rel);
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    if (!atomic) {
-      // storage.atomicWrite=false：直接覆盖（目标盘不支持 rename 语义时的兜底开关）
-      fs.writeFileSync(target, content, "utf8");
-      return;
-    }
     if (backup && fs.existsSync(target)) {
       const bak = `${target}.bak.${Date.now()}`;
       try { fs.copyFileSync(target, bak); } catch { /* 备份失败不阻塞写 */ }
       this._pruneBackups(target, backupKeep);
+    }
+    if (!atomic) {
+      // storage.atomicWrite=false：直接覆盖（目标盘不支持 rename 语义时的兜底开关）
+      fs.writeFileSync(target, content, "utf8");
+      return;
     }
     const tmp = `${target}.tmp.${process.pid}`;
     fs.writeFileSync(tmp, content, "utf8");
@@ -611,13 +612,6 @@ class MemoryStore {
   }
 
   // ---------- 结构化读写 ----------
-
-  readStandalone(rel) {
-    const text = this.read(rel);
-    if (text == null) return null;
-    const { fm, body } = parseFrontmatter(text);
-    return { fm, body: body.trim(), raw: text };
-  }
 
   writeStandalone(rel, fm, body, opts) {
     const content = serializeFrontmatter(fm) + "\n\n" + (body || "").trim() + "\n";

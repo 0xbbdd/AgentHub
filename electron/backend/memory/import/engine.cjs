@@ -28,28 +28,12 @@ const { contentHash } = require("../store.cjs");
 const { writeJsonAtomic } = require("../config.cjs");
 const { detect: detectSensitive } = require("../redact.cjs");
 
-// 默认导入来源清单。注意：config-schema.cjs 的 import.sources.def 必须与本表逐条一致
-// （那份是配置读取/设置页展示的默认值，这份只在配置整份为空时兜底），改一处就要同步另一处。
-const DEFAULT_SOURCES = [
-  { id: "zcode-db", name: "ZCode 会话库", kind: "sqlite", path: "~/.zcode/cli/db/db.sqlite", enabled: true, priority: 1 },
-  // zcode-tx 是 ZCode 运行时的流式日志（两万多条逐 token 增量 + 工具台账），内容与会话库完全重复，
-  // 且拼不回干净消息；ZCode 的对话统一由 zcode-db 提供，这里默认关闭
-  { id: "zcode-tx", name: "ZCode 实时日志（流式增量，与会话库重复）", kind: "jsonl", path: "~/.zcode/cli/agents", enabled: false, priority: 2 },
-  { id: "claude", name: "Claude Code 会话", kind: "jsonl", path: "~/.claude/projects", enabled: true, priority: 3 },
-  { id: "codex", name: "Codex 会话", kind: "jsonl", path: "~/.codex/sessions", enabled: true, priority: 4 },
-  { id: "workbuddy", name: "WorkBuddy 会话", kind: "jsonl", path: "~/.workbuddy-ai", enabled: true, priority: 5 },
-  { id: "dsh", name: "DeepSeek Harness 会话", kind: "jsonl", path: "~/.dsh/sessions", enabled: false, priority: 6 },
-  // Qoder 会话转录：与 Claude Code 同构（type/user/assistant/message/uuid），目录名同样把 cwd 编码进去。
-  // 默认关——首次使用建议先跑一次导入预览
-  { id: "qoder-cn", name: "Qoder CN 会话", kind: "jsonl", path: "~/.qoder-cn/projects", enabled: false, priority: 7 },
-  { id: "qoder", name: "Qoder 国际版会话", kind: "jsonl", path: "~/.qoder/projects", enabled: false, priority: 8 },
-  // Trae 系四应用（Trae / Trae CN / TRAE SOLO / SOLO CN）会话库同构且都整库加密：
-  // 一个来源覆盖全部——路径填到 %APPDATA% 由解析器自动识别 <应用>/ModularData/ai-agent/database.db
-  { id: "trae", name: "Trae 系会话（Trae / CN / SOLO）", kind: "trae", path: "%APPDATA%", enabled: true, priority: 9 },
-  // Antigravity 与 Antigravity IDE 的会话日志都在 ~/.gemini 下，同理由一个来源统管
-  { id: "antigravity", name: "Antigravity 会话（Antigravity / IDE）", kind: "antigravity", path: "~/.gemini", enabled: true, priority: 10 },
-  { id: "notes-md", name: "Markdown 笔记目录", kind: "md", path: "", enabled: false, priority: 11 },
-];
+const { SCHEMA } = require("../config-schema.cjs");
+
+// 复用 config-schema.cjs 的唯一事实源，避免两处清单漂移
+const DEFAULT_SOURCES = (SCHEMA["import.sources"] && Array.isArray(SCHEMA["import.sources"].def))
+  ? SCHEMA["import.sources"].def.map((s) => ({ ...s }))
+  : [];
 
 // 支持解析的来源格式（saveSources 的清洗白名单；新增格式必须同时登记 pickParser）
 const SOURCE_KINDS = ["sqlite", "jsonl", "md", "json", "trae", "antigravity"];
@@ -297,11 +281,7 @@ class ImportEngine {
     const stats = { created: 0, merged: 0, skipped: 0, sensitive: 0, failed: 0 };
     const queued = [];
     let chain = Promise.resolve();
-    // 本轮已处理过的内容指纹：写入是异步的，同一批里先后出现的相同内容在索引里还查不到，
-    // 只靠索引判重会漏，于是同一份内容被反复入队反复落库
     const seenHashes = new Set();
-    // 整批落盘失败（磁盘满/权限）时置位：此时这批没写进去，绝不能把游标推过去，
-    // 否则下次导入不会再读它们，数据永久丢失
     let flushFailed = false;
     // 导入专用写入选项：整批共用一个延迟落盘窗口（同一个 daily 文件一批只读写一遍），
     // 且不跑 L2/L4 去重钩子、不发 memory-new。历史数据的语义合并交给随后的去重巡检，
@@ -356,6 +336,8 @@ class ImportEngine {
       for (const source of sources) {
         if (this.cancelFlag) break;
         if (!source.path || !fs.existsSync(source.path)) continue;
+        // 每个来源独立重置整批落盘失败标志，避免来源 #1 失败污染后续全部来源的游标
+        flushFailed = false;
         const parser = pickParser(source);
         // 记下进入本来源前的游标：本轮若发生整批落盘失败，要把它还原回去，
         // 否则后续来源保存游标时会把本来源「已推进」的水位一起写进去，这批数据仍然丢
@@ -381,7 +363,6 @@ class ImportEngine {
           }
           if (verdict === "duplicate") {
             stats.skipped++;
-            this.state.done++;
             return;
           }
           if (verdict === "merge") stats.merged++;
@@ -417,7 +398,7 @@ class ImportEngine {
           continue;
         }
         await chain;
-        await flush();
+        while (queued.length) await flush();
         // 游标推进：只有解析成功、且没有整批落盘失败，才写水位；否则下轮从头重读，
         // 已写入的条目由内容哈希/索引判重跳过，不会重复落库
         if (flushFailed) {
@@ -433,7 +414,7 @@ class ImportEngine {
         }
       }
       await chain;
-      await flush();
+      while (queued.length) await flush();
       this.state.phase = "verify";
       this.emit({ type: "import", phase: "verify", detail: "校验写入结果" });
       const verify = this.verify();

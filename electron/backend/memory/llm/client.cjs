@@ -106,15 +106,11 @@ class LlmClient {
     this.gatewayResolver = opts.gatewayResolver || (() => null);
   }
 
-  formats() {
-    return FORMATS;
-  }
-
   /** 按模型 id 取候选（任务级「指定模型」与单次调用的 preferModelId 共用）：
    *  找到返回 { source, provider, model }，找不到（模型被删/被禁、供应商被禁、网关未运行）返回 null。
    *  includeDisabled 只给试调/探测用——用户就是在那一行点了「真实调用」，禁用态也照他指的调。 */
   candidateByModelId(cfg, modelId, { pinProviderId = "", includeDisabled = false } = {}) {
-    const providers = (cfg["models.providers"] || []).filter((p) => p.enabled !== false);
+    const providers = (cfg["models.providers"] || []).filter((p) => includeDisabled || p.enabled !== false);
     const models = (cfg["models.models"] || []).filter((m) => includeDisabled || m.enabled !== false);
     const model = models.find((m) => m.modelId === modelId && (!pinProviderId || m.providerId === pinProviderId));
     if (!model) return null;
@@ -210,9 +206,28 @@ class LlmClient {
       const cand = this.candidateByModelId(cfg, pinModelId, { pinProviderId });
       if (cand) pool = [...pool, cand];
     }
+    // 单次调用指名供应商+模型（试调/探测）：严格锁定到该目标，不回退到别的供应商/模型
+    if (opts.noFallback && opts.preferModelId) {
+      const pinP = opts.pinProviderId ? String(opts.pinProviderId) : "";
+      const cand = this.candidateByModelId(cfg, String(opts.preferModelId), { pinProviderId: pinP, includeDisabled: true });
+      if (cand) return [cand];
+      // 模型尚未入表但供应商明确存在（如刚拉取目录就点测试）→ 临时构造目标候选
+      if (pinP) {
+        if (pinP === "gw-local") {
+          const gw = this.gatewayResolver();
+          if (gw && gw.available) {
+            return [{ source: "gateway", provider: gwProvider(cfg, gw), model: { id: opts.preferModelId, modelId: String(opts.preferModelId), providerId: pinP, enabled: true } }];
+          }
+        } else {
+          const p = (cfg["models.providers"] || []).find((x) => x.id === pinP);
+          if (p) return [{ source: "custom", provider: p, model: { id: opts.preferModelId, modelId: String(opts.preferModelId), providerId: pinP, enabled: true } }];
+        }
+      }
+      return [];
+    }
     // 单次调用指名模型（试调/真实调用）：同理补进池子，否则「测 A 模型」实际调的是链首的别的模型
-    if (opts.preferModelId && !pool.some((c) => c.model.modelId === opts.preferModelId)) {
-      const cand = this.candidateByModelId(cfg, String(opts.preferModelId), { includeDisabled: true });
+    if (opts.preferModelId && !pool.some((c) => c.model.modelId === opts.preferModelId && (!opts.pinProviderId || c.provider.id === opts.pinProviderId))) {
+      const cand = this.candidateByModelId(cfg, String(opts.preferModelId), { pinProviderId: opts.pinProviderId || "", includeDisabled: true });
       if (cand) pool = [...pool, cand];
     }
 
@@ -224,7 +239,7 @@ class LlmClient {
     // 置顶必须放在最后一排在排序之后做，否则会被 priority 排序重新冲掉
     const prefer = opts.preferModelId || (route && route.modelId) || "";
     if (prefer) {
-      const i = pool.findIndex((c) => c.model.modelId === prefer);
+      const i = pool.findIndex((c) => c.model.modelId === prefer && (!opts.pinProviderId || c.provider.id === opts.pinProviderId));
       if (i > 0) pool.unshift(...pool.splice(i, 1));
     }
     return pool;
@@ -247,7 +262,11 @@ class LlmClient {
   async call(input) {
     const cfg = this.getConfig();
     const task = input.task || "summarize";
-    const candidates = this.resolveCandidates(task, { preferModelId: input.preferModelId });
+    const candidates = this.resolveCandidates(task, {
+      preferModelId: input.preferModelId,
+      pinProviderId: input.pinProviderId,
+      noFallback: !!input.noFallback,
+    });
     if (!candidates.length) {
       const err = new Error(`没有可用于「${TASK_ZH[task] || task}」的模型：请到「模型与网关」添加供应商与模型，或开启本机网关`);
       err.code = "no_model";
@@ -325,13 +344,12 @@ class LlmClient {
         if (dropParam) body = stripParam(body, dropParam);
         const url = fmt.buildUrl(base);
         const t0 = Date.now();
-        const res = await fetchWithTimeout(url, {
+        const { status, text } = await fetchTextWithTimeout(url, {
           method: "POST",
           headers: fmt.headers(providerWithQuirks, apiKey),
           body: JSON.stringify(body),
         }, timeoutSec * 1000);
-        const text = await res.text();
-        return { status: res.status, text, latencyMs: Date.now() - t0, url };
+        return { status, text, latencyMs: Date.now() - t0, url };
       };
 
       for (let attemptIdx = 0; attemptIdx <= maxRetries; attemptIdx++) {
@@ -586,6 +604,22 @@ function fetchWithTimeout(url, init, ms) {
       throw e;
     })
     .finally(() => clearTimeout(timer));
+}
+
+/** 覆盖 headers + 完整响应体读取的超时请求，避免 headers 返回后响应体卡死永不超时 */
+async function fetchTextWithTimeout(url, init, ms) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    const res = await fetch(url, { ...init, signal: controller.signal });
+    const text = await res.text();
+    return { status: res.status, text };
+  } catch (e) {
+    if (e && e.name === "AbortError") throw new Error(`请求超时（${Math.round(ms / 1000)}s）`);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function sleep(ms) {

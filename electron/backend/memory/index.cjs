@@ -38,7 +38,6 @@ const { MemoryScheduler, TASK_DEFS } = require("./scheduler.cjs");
 const { MemorySync } = require("./sync.cjs");
 const { DedupEngine } = require("./dedup.cjs");
 const { ImportEngine } = require("./import/engine.cjs");
-const { LlmClient } = require("./llm/client.cjs");
 const agents = require("./agents.cjs");
 const tools = require("./tools.cjs");
 const { SCHEMA, defaultConfig: schemaDefaults, validateValue, migrateTaskTimes, migrateUiTabs } = require("./config-schema.cjs");
@@ -55,7 +54,6 @@ let watcher = null;
 let watchTimer = null;
 let watchPending = null;
 let providers = null;
-let llm = null;
 let tasksRunner = null;
 let scheduler = null;
 let syncer = null;
@@ -226,12 +224,6 @@ function init() {
     appPath: electron && electron.app ? electron.app.getPath("exe") : process.execPath,
     resourcesPath: electron && electron.app && process.resourcesPath ? process.resourcesPath : undefined,
   });
-  llm = new LlmClient({
-    service,
-    getConfig: () => service.flat(),
-    emit,
-    gatewayResolver: () => gatewayProbe(),
-  });
   providers = new ProviderStore({
     memCfg,
     service,
@@ -356,7 +348,6 @@ async function shutdown() {
   service = null;
   memCfg = null;
   providers = null;
-  llm = null;
   tasksRunner = null;
   scheduler = null;
   syncer = null;
@@ -481,9 +472,9 @@ function listReports(limit) {
     .slice(0, limit || 50);
 }
 
-// 质检护栏：开启高消耗任务时给出预计消耗（§22.8 闸门 6）
+// 质检护栏：开启高消耗任务时给出预计消耗（§22.8 闸门 6），从 TASK_DEFS 派生保证不漏任务
 function costEstimates() {
-  return {
+  const estimates = {
     extract: "每批 20 条约 800 token",
     summarize: "每批 20 条约 600 token",
     tag: "每批 20 条约 400 token",
@@ -494,7 +485,13 @@ function costEstimates() {
     profile: "每次约 8,000 token",
     "index-scan": "0（本地扫描）",
     cleanup: "0（本地扫描）",
+    health: "0（本地扫描）",
   };
+  const out = {};
+  for (const def of TASK_DEFS) {
+    out[def.id] = estimates[def.id] || (def.usesLlm ? "按批次消耗 token" : "0（本地扫描）");
+  }
+  return out;
 }
 
 // ---------- IPC 注册 ----------
@@ -561,10 +558,23 @@ function register(ipcMain) {
       }
     };
     walk(parsed, "");
-    const known = {};
-    for (const [k, v] of Object.entries(entries)) if (SCHEMA[k]) known[k] = v;
-    memCfg.set(known);
-    return ok({ applied: Object.keys(known).length });
+    const LOCAL_ONLY_KEYS = new Set(["storage.root", "models.providers", "models.models", "import.sources"]);
+    const synced = {};
+    const localOnly = {};
+    for (const [k, v] of Object.entries(entries)) {
+      if (!Object.prototype.hasOwnProperty.call(SCHEMA, k)) continue;
+      if (LOCAL_ONLY_KEYS.has(k)) localOnly[k] = v;
+      else synced[k] = v;
+    }
+    if (Object.keys(synced).length) {
+      const r1 = memCfg.set(synced);
+      if (!r1.ok) return fail((r1.errors || []).join("; ") || "配置校验失败");
+    }
+    if (Object.keys(localOnly).length) {
+      const r2 = memCfg.set(localOnly, { local: true });
+      if (!r2.ok) return fail((r2.errors || []).join("; ") || "本机配置校验失败");
+    }
+    return ok({ applied: Object.keys(synced).length + Object.keys(localOnly).length });
   }));
 
   // ===== 根目录 / 统计 =====
@@ -586,6 +596,11 @@ function register(ipcMain) {
     // 复制窗口内旧根不再有增量写入漏搬（迁移放在 shutdown 之后是刻意的）
     await shutdown();
     if (migrate && old && fs.existsSync(old) && path.resolve(old) !== path.resolve(target)) {
+      const rel = path.relative(path.resolve(old), path.resolve(target));
+      if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+        await boot();
+        return fail("新目录不能位于当前记忆根目录内部");
+      }
       copyTree(old, target, new Set(["index"]));
     }
     // 必须走 boot()：init() 只重建对象，不会重启 HTTP 桥/目录监听/调度器（换根后模块半瘫）
@@ -641,7 +656,7 @@ function register(ipcMain) {
   const diagnoseSnapshot = () => {
     const d = need().diagnose();
     const g = need().graphStats();
-    return { consistent: !d.fts.rebuilt, broken: g.broken, orphan: d.orphanRows.length, unindexed: d.unindexed.length };
+    return { consistent: d.fts.skipped !== "readonly", broken: g.broken, orphan: d.orphanRows.length, unindexed: d.unindexed.length };
   };
   ipcMain.handle("memory_index_status", handle(() => ok(need().indexStatus())));
   // 「一键修复」= 按磁盘现状收敛索引：补未索引的文件 + 清磁盘已无的孤儿行。
@@ -679,22 +694,23 @@ function register(ipcMain) {
     // 返回值直接带诊断快照：前端不必再发一次 memory_index_diagnose（又一次全量扫描）
     return ok({ files: files.length, pruned, caseFixed, failed, diagnose });
   })));
-  ipcMain.handle("memory_index_rebuild", handle(() => need().withWrite(async () => {
-    const total = need().store.walkMemoryFiles().length;
+  ipcMain.handle("memory_index_rebuild", handle(async () => {
+    const svc = need();
+    const total = svc.store.walkMemoryFiles().length;
     emit({ type: "index", running: true, done: 0, total });
     // sidecar 路径提到 try 外：catch 的失败清理要引用它，若声明在 try 内，
     // require 失败时 catch 里会先抛 ReferenceError（TDZ），把「worker 不可用」的
     // 真实原因盖掉，退化路径的 fallbackReason 变成无意义的 "sidecar is not defined"
     const sidecar = path.join(configMod.dataDir(), "memory-rebuild-sidecar.sqlite");
-    // 优先走 worker 建旁路库 + 事务换入：全量重建是几十秒的同步 CPU/IO，跑在主进程会把
-    // 界面、记忆中枢本地 API 与 9527 模型网关一起冻住（实测 43~56s）。worker 期间主进程
-    // 照常服务读写，只有最后的换入需要独占写（实测 ~1.5s，且是单事务）。
+    // 优先走 worker 建旁路库 + 事务换入：worker 期间不占 withWrite 锁，主进程照常服务读写，
+    // 只有快照与最后的 swapInRebuiltIndex 需要短暂独占写。
     try {
       const { rebuildInWorker, snapshotDb, checkpointWithRetry } = require("./rebuild-worker.cjs");
       const dbFile = path.join(rootDir, "index", "memory.sqlite");
-      // 先把主库 WAL 落盘再复制，保证旁路库拿到的是完整快照（占用时重试后放弃，拿陈旧快照兜底）
-      checkpointWithRetry(need().index.db);
-      snapshotDb(dbFile, sidecar);
+      await svc.withWrite(async () => {
+        checkpointWithRetry(need().index.db);
+        snapshotDb(dbFile, sidecar);
+      });
       const r = await rebuildInWorker({
         servicePath: __filename.replace(/index\.cjs$/, "service.cjs"),
         root: rootDir,
@@ -702,7 +718,7 @@ function register(ipcMain) {
         deviceId: deviceId(),
         onProgress: (p) => emit({ type: "index", running: true, done: p.done, total: p.total }),
       });
-      const sw = need().swapInRebuiltIndex(sidecar);
+      const sw = await svc.withWrite(async () => need().swapInRebuiltIndex(sidecar));
       try { fs.rmSync(sidecar, { force: true }); fs.rmSync(sidecar + "-wal", { force: true }); fs.rmSync(sidecar + "-shm", { force: true }); } catch {}
       const result = { files: r.files, failed: r.failed, tookMs: r.tookMs, swapMs: sw.tookMs, mode: "worker" };
       emit({ type: "index", running: false, done: r.files, total: r.files, tookMs: r.tookMs, diagnose: diagnoseSnapshot() });
@@ -712,11 +728,11 @@ function register(ipcMain) {
       // 失败的旁路库（可能带着 worker 写了一半的 WAL）一并清掉，不留垃圾文件
       try { fs.rmSync(sidecar, { force: true }); fs.rmSync(sidecar + "-wal", { force: true }); fs.rmSync(sidecar + "-shm", { force: true }); } catch {}
       emit({ type: "index", running: true, done: 0, total, detail: `worker 重建不可用（${String(e.message || e).slice(0, 80)}），改用主进程重建` });
-      const r = need().rebuildIndex((p) => emit({ type: "index", running: true, ...p }));
+      const r = await svc.withWrite(async () => need().rebuildIndex((p) => emit({ type: "index", running: true, ...p })));
       emit({ type: "index", running: false, done: r.files, total: r.files, tookMs: r.tookMs, diagnose: diagnoseSnapshot() });
       return ok({ ...r, mode: "inline", fallbackReason: String(e.message || e) });
     }
-  })));
+  }));
   ipcMain.handle("memory_index_diagnose", handle(() => ok({ diagnose: need().diagnose(), graph: need().graphStats() })));
   ipcMain.handle("memory_index_vacuum", handle(() => need().vacuum()));
   ipcMain.handle("memory_search", handle((args) => {
@@ -1037,7 +1053,8 @@ function register(ipcMain) {
       return fail("该路径属于系统或凭据目录，不能作为导入来源");
     }
     const src = importer.sources().find((s) => s.id === id) || { id, path: p, kind: "jsonl" };
-    const detect = require("./import/parsers.cjs").detectSource({ ...src, path: p || src.path });
+    const expandedPath = p ? expandHome(String(p).replace(/%APPDATA%/gi, roamingAppData()).replace(/%LOCALAPPDATA%/gi, localAppData())) : src.path;
+    const detect = require("./import/parsers.cjs").detectSource({ ...src, path: expandedPath });
     return ok({ detect });
   }));
   ipcMain.handle("memory_import_preview", handle((args) => importer.preview(args)));

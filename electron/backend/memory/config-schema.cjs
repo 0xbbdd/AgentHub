@@ -194,7 +194,7 @@ const SCHEMA = {
 
   // ===== 隐私 =====
   "privacy.redact":          { type: "boolean", def: false, label: "写入前脱敏", group: "隐私", hot: true, tier: "advanced" },
-  "privacy.redactRules":     { type: "list", def: ["sk-[A-Za-z0-9_-]{8,}", "Bearer\\s+[A-Za-z0-9._-]+", "AKIA[0-9A-Z]{16}", "password\\s*[:=]\\s*\\S+", "1[3-9]\\d{9}", "\\b\\d{17}[\\dXx]\\b"], label: "脱敏规则（正则）", group: "隐私", hot: true, tier: "internal" },
+  "privacy.redactRules":     { type: "list", def: ["sk-[A-Za-z0-9_-]{20,}", "Bearer\\s+[A-Za-z0-9._-]{8,}", "AKIA[0-9A-Z]{16}", "password\\s*[:=]\\s*\\S+", "\\b1[3-9]\\d{9}\\b", "\\b\\d{17}[\\dXx]\\b"], label: "脱敏规则（正则）", group: "隐私", hot: true, tier: "internal" },
   "privacy.pause":           { type: "boolean", def: false, label: "隐私模式（暂停一切采集）", group: "隐私", hot: true, tier: "advanced" },
   "privacy.localOnlyProjects": { type: "multiselect", def: [], label: "永不上传的项目", group: "隐私", hot: true, tier: "advanced" },
 

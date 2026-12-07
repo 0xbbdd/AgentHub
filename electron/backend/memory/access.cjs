@@ -31,10 +31,22 @@ const verify = require("./verify.cjs");
 // 顺带解决 Windows 下盘符/用户名大小写不一致导致的 startsWith 误判（realpath 返回规范大小写）
 function realResolve(p) {
   const abs = path.resolve(String(p || ""));
+  const real = (target) => (typeof fs.realpathSync.native === "function" ? fs.realpathSync.native(target) : fs.realpathSync(target));
   try {
-    return typeof fs.realpathSync.native === "function" ? fs.realpathSync.native(abs) : fs.realpathSync(abs);
+    return real(abs);
   } catch {
-    return abs;
+    // 目标文件尚未创建时向上找最近存在的祖先并解析软链，防止 ~/.symlink-outside/new.json 绕过检查
+    const tail = [];
+    let cur = abs;
+    while (true) {
+      const parent = path.dirname(cur);
+      if (parent === cur) return abs;
+      tail.unshift(path.basename(cur));
+      cur = parent;
+      try {
+        return path.join(real(cur), ...tail);
+      } catch { /* 继续向上 */ }
+    }
   }
 }
 
@@ -169,7 +181,7 @@ class AgentAccess {
     };
   }
 
-  saveCustom(list, entry, cfgAgents) {
+  saveCustom(list, entry) {
     if (!entry || !entry.name || !entry.path) return { ok: false, message: "自定义 Agent 需要名称与配置文件路径" };
     if (!inHome(entry.path)) return { ok: false, message: "配置文件路径必须位于用户主目录内" };
     if (entry.instructionPath && !inHome(entry.instructionPath)) return { ok: false, message: "指令文件路径必须位于用户主目录内" };

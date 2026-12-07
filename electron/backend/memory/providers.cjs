@@ -192,7 +192,7 @@ class ProviderStore {
       apiFormat: input.apiFormat || "chat_completions",
       apiKeyRef,
       headers: input.headers && typeof input.headers === "object" ? input.headers : (prev ? prev.headers : {}),
-      quirks: { dropUnsupportedParams: true, maxTokensField: "max_tokens", supportsSystemRole: true, streamUsage: true, ...(prev ? prev.quirks : {}), ...(input.quirks || {}) },
+      quirks: { dropUnsupportedParams: false, maxTokensField: "max_tokens", supportsSystemRole: true, streamUsage: true, ...(prev ? prev.quirks : {}), ...(input.quirks || {}) },
       enabled: input.enabled !== false,
       status: prev ? prev.status : "unknown",
       lastCheck: prev ? prev.lastCheck : null,
@@ -333,6 +333,8 @@ class ProviderStore {
         maxTokens: 8,
         timeoutSec: 20,
         preferModelId: model.modelId,
+        pinProviderId: model.providerId,
+        noFallback: true,
       });
       caps.stream = true;
       caps.tools = (model.caps && model.caps.tools) !== false;
@@ -419,6 +421,8 @@ class ProviderStore {
         maxTokens: 24,
         timeoutSec: 30,
         preferModelId: modelId,
+        pinProviderId: providerId,
+        noFallback: true,
       });
       return { ok: true, latencyMs: Date.now() - t0, text: r.text.slice(0, 200), modelId: r.modelId, providerId: r.providerId, effort: r.effort, usage: r.usage };
     } catch (e) {

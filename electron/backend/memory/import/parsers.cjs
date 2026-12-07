@@ -24,7 +24,6 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const readline = require("readline");
 const { DatabaseSync } = require("node:sqlite");
 
 const { parseFrontmatter } = require("../store.cjs");
@@ -1041,7 +1040,7 @@ function parseJsonl(source, cursor, opts, onItem) {
           role,
           session: pick(node, FIELD_ALIASES.session) || pick(obj, FIELD_ALIASES.session) || "",
           created: parseTime(pick(node, FIELD_ALIASES.time)) || parseTime(pick(obj, FIELD_ALIASES.time)),
-          cwd: pick(node, "cwd") || pick(obj, "cwd") || fileCwd || "",
+          cwd: pick(node, ["cwd"]) || pick(obj, ["cwd"]) || fileCwd || "",
           origin: `${key}`,
         });
         emitted++;

@@ -67,6 +67,10 @@ function encode(req, provider) {
   if (req.reasoning.enabled && quirks.supportsThinking !== false) {
     const budget = req.reasoning.customBudget || budgetFor(req.reasoning.effort, null) || 4096;
     body.thinking = { type: "enabled", budget_tokens: budget };
+    // Anthropic 硬要求 max_tokens > thinking.budget_tokens，否则必回 400
+    if (!body.max_tokens || body.max_tokens <= budget) {
+      body.max_tokens = budget + Math.max(1024, Number(req.maxTokens) || 0);
+    }
   }
   if (req.stream) body.stream = true;
   return body;

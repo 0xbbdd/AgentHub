@@ -164,10 +164,10 @@ function replyError(id, code, message) { return send({ jsonrpc: "2.0", id, error
 const TOOL_SCHEMA = [
   { name: "memory_core", description: "取核心记忆：用户画像 + 项目汇总（会话开局调用一次）", inputSchema: { type: "object", properties: { project: { type: "string" } } }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
   { name: "memory_digest", description: "取全局索引概览（≤200 行）", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
-  { name: "memory_search", description: "检索记忆，返回摘要索引行（默认排除已失效）", inputSchema: { type: "object", properties: { query: { type: "string" }, project: { type: "string" }, agent: { type: "string" }, layer: { type: "string" }, limit: { type: "number" }, includeSuperseded: { type: "boolean" } }, required: ["query"] }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
-  { name: "memory_get", description: "按 id 取全文（截断）+ 相关记忆", inputSchema: { type: "object", properties: { ids: { type: "array", items: { type: "string" } } } }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
+  { name: "memory_search", description: "检索记忆，返回摘要索引行（默认排除已失效）", inputSchema: { type: "object", properties: { query: { type: "string" }, project: { type: "string" }, agent: { type: "string" }, layer: { type: "string" }, type: { type: "string" }, tag: { type: "string" }, starred: { type: "boolean" }, pinned: { type: "boolean" }, limit: { type: "number" }, includeSuperseded: { type: "boolean" } }, required: ["query"] }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
+  { name: "memory_get", description: "按 id 取全文（截断）+ 相关记忆", inputSchema: { type: "object", properties: { id: { type: "string" }, ids: { type: "array", items: { type: "string" } } } }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
   { name: "memory_timeline", description: "取事实演化链", inputSchema: { type: "object", properties: { id: { type: "string" }, topic: { type: "string" } } }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
-  { name: "memory_write", description: "写入记忆（归类自动判定，可声明 supersedes）", inputSchema: { type: "object", properties: { content: { type: "string" }, title: { type: "string" }, type: { type: "string" }, project: { type: "string" }, tags: { type: "array", items: { type: "string" } }, importance: { type: "number" }, supersedes: { type: "array", items: { type: "string" } }, cwd: { type: "string" } }, required: ["content"] }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
+  { name: "memory_write", description: "写入记忆（归类自动判定，可声明 supersedes 与关联 files）", inputSchema: { type: "object", properties: { content: { type: "string" }, title: { type: "string" }, type: { type: "string" }, project: { type: "string" }, tags: { type: "array", items: { type: "string" } }, importance: { type: "number" }, supersedes: { type: "array", items: { type: "string" } }, files: { type: "array", items: { type: "string" } }, session: { type: "string" }, cwd: { type: "string" } }, required: ["content"] }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
   { name: "memory_update", description: "更新记忆内容", inputSchema: { type: "object", properties: { id: { type: "string" }, title: { type: "string" }, body: { type: "string" }, tags: { type: "array", items: { type: "string" } }, importance: { type: "number" } }, required: ["id"] }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
   { name: "memory_recent", description: "取最近 N 天记忆", inputSchema: { type: "object", properties: { project: { type: "string" }, agent: { type: "string" }, days: { type: "number" } } }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
   { name: "memory_projects", description: "列出项目", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
@@ -210,7 +210,11 @@ async function handleMessage(msg) {
     try {
       const result = await callLocal(name, args);
       const text = typeof result === "string" ? result : (result && result.text) || JSON.stringify(result, null, 2);
-      return reply(id, { content: [{ type: "text", text }], structuredContent: result, isError: false });
+      // MCP CallToolResult.structuredContent 必须是 JSON 对象（不能直接传数组或原始值）
+      const structuredContent = Array.isArray(result)
+        ? { items: result }
+        : (result && typeof result === "object" ? result : { value: result });
+      return reply(id, { content: [{ type: "text", text }], structuredContent, isError: false });
     } catch (e) {
       return reply(id, { content: [{ type: "text", text: String(e && e.message || e) }], isError: true });
     }
@@ -221,12 +225,17 @@ async function handleMessage(msg) {
   return undefined;
 }
 
+const inflight = new Set();
+
 function onLine(line) {
   const trimmed = line.trim();
   if (!trimmed) return;
   let msg;
   try { msg = JSON.parse(trimmed); } catch { log("丢弃无法解析的行"); return; }
-  Promise.resolve(handleMessage(msg)).catch((e) => log("处理失败", String(e && e.message || e)));
+  const p = Promise.resolve(handleMessage(msg))
+    .catch((e) => log("处理失败", String(e && e.message || e)))
+    .finally(() => inflight.delete(p));
+  inflight.add(p);
 }
 
 process.stdin.setEncoding("utf8");
@@ -246,7 +255,9 @@ process.stdin.on("data", (chunk) => {
 });
 
 function shutdown(code) {
-  writeChain.finally(() => process.exit(code));
+  Promise.allSettled([...inflight])
+    .then(() => writeChain)
+    .finally(() => process.exit(code));
 }
 process.stdin.on("end", () => {
   log("stdin 关闭，退出");

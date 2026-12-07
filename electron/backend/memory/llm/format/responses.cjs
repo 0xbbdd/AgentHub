@@ -45,7 +45,18 @@ function encode(req, provider) {
     content: [{ type: "input_text", text: m.content }],
   }));
   const body = { model: req.model, input, max_output_tokens: req.maxTokens };
-  if (req.system && quirks.supportsSystemRole !== false) body.instructions = req.system;
+  if (req.system) {
+    if (quirks.supportsSystemRole === false) {
+      const first = input[0];
+      if (first && Array.isArray(first.content) && first.content[0]) {
+        first.content[0].text = `${req.system}\n\n${first.content[0].text}`;
+      } else {
+        input.unshift({ role: "user", content: [{ type: "input_text", text: req.system }] });
+      }
+    } else {
+      body.instructions = req.system;
+    }
+  }
   if (typeof req.temperature === "number" && quirks.dropUnsupportedParams !== true && quirks.dropTemperature !== true) body.temperature = req.temperature;
   if (req.reasoning.enabled && quirks.supportsReasoningEffort !== false) {
     body.reasoning = { effort: req.reasoning.effort === "custom" ? "high" : req.reasoning.effort };

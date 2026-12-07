@@ -33,14 +33,43 @@ function loadSynonyms(file) {
   }
 }
 
-// 同义词扩展：词 → 含自身的词组（多轮检索 + 降权合并，修正清单采纳）
-function expandQuery(tokens, synonyms) {
-  const groups = [];
-  for (const t of tokens) {
+// 同义词扩展：同时支持英文词与 3+ 字 CJK 词（mem_fts 存的是 bigram，3+ 字词必须按 bigram 组匹配与展开）
+function expandQuery(tokens, synonyms, rawQuery) {
+  const synSets = Object.entries(synonyms || {}).map(([key, list]) => {
+    const words = [key, ...(Array.isArray(list) ? list : [])].map((x) => String(x).trim().toLowerCase()).filter(Boolean);
+    return words;
+  });
+  const lowerQuery = String(rawQuery || "").toLowerCase();
+  const matchedMultiGroups = [];
+  const consumedTokenIdx = new Set();
+  // 先识别原查询中出现的 3+ 字多 token 同义词（如「数据库」→ ["数据", "据库"]），合并成一个 OR 组
+  for (const words of synSets) {
+    for (const w of words) {
+      const wToks = tokenizeList(w);
+      if (wToks.length < 2) continue;
+      if (!lowerQuery.includes(w)) continue;
+      const hitIndices = [];
+      let okAll = true;
+      for (const wt of wToks) {
+        const idx = tokens.findIndex((tk, i) => !consumedTokenIdx.has(i) && tk.toLowerCase() === wt);
+        if (idx < 0) { okAll = false; break; }
+        hitIndices.push(idx);
+      }
+      if (okAll) {
+        for (const i of hitIndices) consumedTokenIdx.add(i);
+        matchedMultiGroups.push([...new Set(words)]);
+        break;
+      }
+    }
+  }
+  const groups = [...matchedMultiGroups];
+  for (let i = 0; i < tokens.length; i++) {
+    if (consumedTokenIdx.has(i)) continue;
+    const t = tokens[i];
     const group = new Set([t]);
-    for (const [key, list] of Object.entries(synonyms)) {
-      const words = [key, ...(Array.isArray(list) ? list : [])].map((x) => String(x).toLowerCase());
-      if (words.includes(t.toLowerCase())) for (const w of words) group.add(w);
+    const tl = t.toLowerCase();
+    for (const words of synSets) {
+      if (words.includes(tl)) for (const w of words) group.add(w);
     }
     groups.push([...group]);
   }
@@ -166,11 +195,20 @@ class MemorySearch {
     const useSynonyms = cfg["search.synonymsEnabled"] !== false;
     if (!useSynonyms) return andQuery(query);
     const synonyms = loadSynonyms(this.synonymsFile);
-    const groups = expandQuery(tokens, synonyms);
+    const groups = expandQuery(tokens, synonyms, query);
     const esc = (w) => String(w).replace(/"/g, '""');
+    // 单个扩展词若分词为多个 bigram（如「数据库」→ ["数据","据库"]），转为 AND 子表达式以便命中 mem_fts
+    const termExpr = (w) => {
+      const toks = tokenizeList(w);
+      if (toks.length <= 1) return `"${esc(toks[0] || w)}"`;
+      return "(" + toks.map((tk) => `"${esc(tk)}"`).join(" AND ") + ")";
+    };
     // 每组内 OR，组间 AND；扩展词与原词同组同权（转义内部双引号，防 MATCH 语法报错）
     return groups
-      .map((g) => (g.length === 1 ? `"${esc(g[0])}"` : "(" + g.map((w) => `"${esc(w)}"`).join(" OR ") + ")"))
+      .map((g) => {
+        const exprs = [...new Set(g.map(termExpr))];
+        return exprs.length === 1 ? exprs[0] : "(" + exprs.join(" OR ") + ")";
+      })
       .join(" AND ");
   }
 

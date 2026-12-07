@@ -93,6 +93,21 @@ function readJsonSafe(file) {
 
 // 原子写：临时文件与目标同目录（跨卷 rename 非原子，修正清单 §3.3.2 口径）；
 // 覆盖改名为「先挪 .old 再改名再清理」，避免「已删目标但改名失败」的真空丢数据
+function deleteByPath(obj, dotted) {
+  const segs = dotted.split(".");
+  let cur = obj;
+  for (let i = 0; i < segs.length - 1; i++) {
+    if (!isPlainObject(cur[segs[i]])) return false;
+    cur = cur[segs[i]];
+  }
+  const last = segs[segs.length - 1];
+  if (isPlainObject(cur) && Object.prototype.hasOwnProperty.call(cur, last)) {
+    delete cur[last];
+    return true;
+  }
+  return false;
+}
+
 function writeJsonAtomic(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp.${process.pid}`;
@@ -113,9 +128,11 @@ function writeJsonAtomic(file, data) {
       if (fs.existsSync(staging) && !fs.existsSync(file)) {
         try { fs.renameSync(staging, file); } catch { /* 回滚失败则抛出原异常 */ }
       }
-      if (attempt === 2) throw e;
-      // 三次重试分别退避 50/150/300ms；之前 [50,150][min(attempt,1)] 把第三次钳回 150
-      sleepSync([50, 150, 300][Math.min(attempt, 2)]);
+      if (attempt === 2) {
+        try { fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }
+        throw e;
+      }
+      sleepSync([50, 150][attempt]);
     }
   }
 }
@@ -197,12 +214,17 @@ class MemoryConfig {
     const file = this.mainFile;
     const current = readJsonSafe(file);
     const data = isPlainObject(current.data) ? current.data : {};
+    const localCur = readJsonSafe(this.localFile);
+    const localData = isPlainObject(localCur.data) ? localCur.data : null;
+    let localDirty = false;
     const defaults = flattenDefaults();
     for (const key of keys) {
-      if (!(key in defaults)) continue;
+      if (!Object.prototype.hasOwnProperty.call(defaults, key)) continue;
       setByPath(data, key, defaults[key]);
+      if (localData && deleteByPath(localData, key)) localDirty = true;
     }
     writeJsonAtomic(file, data);
+    if (localDirty && localData) writeJsonAtomic(this.localFile, localData);
     this._cache = null;
     this._sig = "";
     return { ok: true };

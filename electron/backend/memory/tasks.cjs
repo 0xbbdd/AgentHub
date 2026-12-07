@@ -511,8 +511,9 @@ class MemoryTasks {
     const kept = lines.filter((l) => !existingTerms.has(termOf(l)) && !generalTerms.has(termOf(l)));
     if (!kept.length) return;
     const merged = existing ? `${existing.trimEnd()}\n${kept.join("\n")}\n` : `${kept.join("\n")}\n`;
-    // 词典文件带上稳定 id 的 frontmatter：否则每次重建索引都会给它分配新随机 id
-    const head = existing && existing.startsWith("---") ? "" : "---\nid: glossary-entries\ntype: knowledge\nlayer: l2\ntitle: 术语表\n---\n\n";
+    // 词典文件按项目作用域生成稳定 id，避免多项目 glossary.md 互相撞 id
+    const glossId = slug ? `glossary-${String(slug).toLowerCase()}` : "glossary-general";
+    const head = existing && existing.startsWith("---") ? "" : `---\nid: ${glossId}\ntype: knowledge\nlayer: l2\ntitle: 术语表\n---\n\n`;
     this.service.store.writeAtomic(rel, head + merged, { backup: true });
     this.service.reindexFile(rel);
   }
@@ -567,6 +568,10 @@ class MemoryTasks {
       tech: this._renderProfileSection(parsed.tech, "pref", validIds),
       habits: this._renderProfileSection(parsed.habits, "habit", validIds),
     };
+    const hasAnyContent = Object.values(sections).some((s) => /(?:^|\n)-\s+/.test(String(s || "")));
+    if (!hasAnyContent) {
+      return { processed: 0, tokens: result.usage.input + result.usage.output, detail: "画像未产出带有效证据的条目，已保留上一版" };
+    }
     const historyDir = path.join(this.rootDir, "profile", ".history");
     fs.mkdirSync(historyDir, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -580,6 +585,7 @@ class MemoryTasks {
       const pinned = this._readPinned(abs);
       const merged = pinned.length ? `${content}\n\n${pinned.join("\n")}` : content;
       this.service.store.writeAtomic(rel, merged, { backup: true });
+      this.service.reindexFile(rel);
       written++;
     }
     try {

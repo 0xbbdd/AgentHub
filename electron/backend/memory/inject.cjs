@@ -216,18 +216,21 @@ function uninjectTomlConfig(adapter) {
   return { ok: true, action: "uninjected", file, backup: bak };
 }
 
-// 从 header 行起，到下一个以 [ 开头的行（不含）为止
+// 从 header 行起，到下一个非子表的 [ 节头（不含）为止
 function tomlBlockRange(text, header, opts = {}) {
   const lines = text.split("\n");
+  const subPrefix = header.endsWith("]") ? header.slice(0, -1) + "." : header + ".";
+  const matchesHeader = (t) => (opts.exact ? t === header : (t === header || t.startsWith(subPrefix)));
   let startIdx = -1;
   for (let i = 0; i < lines.length; i++) {
     const t = lines[i].trim();
-    if (opts.exact ? t === header : (t === header || t.startsWith(header + "."))) { startIdx = i; break; }
+    if (matchesHeader(t)) { startIdx = i; break; }
   }
   if (startIdx < 0) return null;
   let endIdx = lines.length;
   for (let i = startIdx + 1; i < lines.length; i++) {
-    if (lines[i].trim().startsWith("[")) { endIdx = i; break; }
+    const t = lines[i].trim();
+    if (t.startsWith("[") && (opts.exact || !t.startsWith(subPrefix))) { endIdx = i; break; }
   }
   const offsets = [];
   let acc = 0;

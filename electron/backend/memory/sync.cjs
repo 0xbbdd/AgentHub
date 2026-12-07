@@ -61,6 +61,17 @@ function tryMergeDailyFiles(localPath, remotePath) {
         if (existing.body.trim() !== rSec.body.trim() || existing.title !== rSec.title) {
           return { ok: false };
         }
+        // 同 id 正文/标题一致时合并元信息（远端新增的 tags/importance/supersededBy/files 不被静默丢弃）
+        if (rSec.meta && Object.keys(rSec.meta).length) {
+          existing.meta = { ...rSec.meta, ...(existing.meta || {}) };
+          if (rSec.meta.tags && existing.meta.tags && rSec.meta.tags !== existing.meta.tags) {
+            const mergedTags = [...new Set(`${existing.meta.tags},${rSec.meta.tags}`.split(",").map((s) => s.trim()).filter(Boolean))];
+            existing.meta.tags = mergedTags.join(", ");
+          }
+          if (rSec.meta.supersededBy && !existing.meta.supersededBy) {
+            existing.meta.supersededBy = rSec.meta.supersededBy;
+          }
+        }
       } else {
         sectionMap.set(rSec.id, rSec);
       }
@@ -498,18 +509,14 @@ class MemorySync {
 
       this._log("push", `上传 ${PACK_NAME}（${(packBytes / 1048576).toFixed(1)}MB）`);
       await webdav.put(remoteUrl, c, fs.readFileSync(packFile));
-      // 清单与包一同上传：下一轮 pull 才有东西可比（早期只读不写，比对分支永远走不通）
-      try {
-        await webdav.put(webdav.joinUrl(c.endpoint, c.root, "memory-manifest.json"), c, JSON.stringify({
-          at: Date.now(),
-          deviceId: this.state.deviceId || "",
-          pack: PACK_NAME,
-          packBytes,
-          manifest: localManifest,
-        }));
-      } catch (e) {
-        this._log("push", `清单上传失败（不影响本次包同步）：${String(e.message || e)}`);
-      }
+      // 清单与包一同上传：若清单上传失败必须抛错，避免远端「新包 + 旧清单」导致对端误信旧清单跳过新文件
+      await webdav.put(webdav.joinUrl(c.endpoint, c.root, "memory-manifest.json"), c, JSON.stringify({
+        at: Date.now(),
+        deviceId: this.state.deviceId || "",
+        pack: PACK_NAME,
+        packBytes,
+        manifest: localManifest,
+      }));
       // 设备登记：每台机器一个 devices/<id>.json，供同步页「设备列表」与多机对照
       try {
         await webdav.ensureDir(webdav.joinUrl(c.endpoint, c.root, "devices"), c);
@@ -697,8 +704,9 @@ class MemorySync {
         return;
       }
 
-      // 本地在快照之后又被写过（同步期间 Agent 落盘）→ 不允许直接覆盖，一律升级为冲突
-      if (r && localChanged) {
+      // 远端也改了且本地在快照之后又被写过（同步期间 Agent 落盘）→ 升级为冲突，不允许静默覆盖；
+      // 若远端未改动，则属于纯本地更新，直接保留本地留待 push
+      if (r && localChanged && remoteChanged) {
         const liveHash = hashOfFile(localFile);
         if (liveHash && l && liveHash !== l.hash) {
           conflictList.push({
@@ -887,7 +895,16 @@ class MemorySync {
     // 双方各自基于快照改写 conflicts/baseline，后写的覆盖前写的 = 丢更新
     // （merge 的 flushApply 同样过 withWrite，天然串行）
     await this.service.withWrite(() => {
-      this.state.conflicts = list.filter((_, i) => i !== index);
+      // 在写锁内基于最新 this.state.conflicts 移除已裁决项，避免覆盖并发新增/裁决的冲突
+      const current = this.state.conflicts || [];
+      let removed = false;
+      this.state.conflicts = current.filter((item) => {
+        if (!removed && (item === c || (item && item.path === c.path && item.detectedAt === c.detectedAt))) {
+          removed = true;
+          return false;
+        }
+        return true;
+      });
       this._saveConflicts();
       // 裁决后基线记「远端当前版本」，而不是「本地当前版本」。
       // 裁决表达的是本地意图，此刻远端还没收到；把基线推成本地版本会让下次 merge 得到
@@ -985,7 +1002,7 @@ async function packMemoryTree(rootDir, outFile, opts = {}) {
       if (e.isDirectory()) {
         walk(abs);
       } else if (e.isFile()) {
-        if (/\.bak(\.\d+)?$/.test(e.name) || /\.old\.\d+$/.test(e.name) || /\.tmp\.\d+$/.test(e.name)) continue;
+        if (/\.bak(\.\d+)?$/.test(e.name) || /\.old(\.\d+)?$/.test(e.name) || /\.tmp(\.\d+)?$/.test(e.name)) continue;
         if (EXCLUDE_FILES.includes(e.name)) continue;
         files.push({ rel, abs });
       }

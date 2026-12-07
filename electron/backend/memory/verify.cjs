@@ -76,10 +76,10 @@ function connectionCommand(opts) {
 }
 
 function renderSnippet(adapter, cmd, format) {
-  const fmt = format || "json";
+  const fmt = format || (adapter.format === "toml-mcp_servers" ? "toml" : "json");
   // 只有 command/args/env 可以进用户配置，hostExists 等内部预检字段不外泄
   const pub = { command: cmd.command, args: cmd.args, env: cmd.env };
-  if (fmt === "toml" || adapter.format === "toml-mcp_servers") {
+  if (fmt === "toml") {
     const envPairs = Object.entries(pub.env || {}).map(([k, v]) => `${k} = ${inject.tomlString(v)}`).join(", ");
     return [
       `[mcp_servers.${inject.SERVER_KEY}]`,

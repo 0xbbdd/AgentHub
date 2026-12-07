@@ -44,6 +44,7 @@ function shouldSkip(rel, localOnly) {
   const base = segs[segs.length - 1];
   if (EXCLUDE_FILES.includes(base)) return true;
   if (/\.bak(\.\d+)?$/.test(base)) return true;
+  if (/\.old(\.\d+)?$/.test(base)) return true;
   if (/\.tmp(\.\d+)?$/.test(base)) return true;
   return false;
 }

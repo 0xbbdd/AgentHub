@@ -130,8 +130,14 @@ function openApplySession({ rootDir, timeoutMs }) {
       if (closed) return Promise.reject(new Error("落地会话已关闭"));
       const id = ++seq;
       return new Promise((resolve, reject) => {
-        // 每批独立超时：单批卡死不能让整个 merge 永久挂着
-        const timer = setTimeout(() => { waiting.delete(id); reject(new Error(`同步落地批次超时（${Math.round(limit / 1000)}s）`)); }, limit);
+        // 每批独立超时：单批卡死必须终止卡死的 worker，避免后续批次继续排队到僵死线程
+        const timer = setTimeout(() => {
+          waiting.delete(id);
+          closed = true;
+          try { worker.terminate(); } catch { /* ignore */ }
+          workerDir = cleanupWorkerDir(workerDir);
+          reject(new Error(`同步落地批次超时（${Math.round(limit / 1000)}s）`));
+        }, limit);
         waiting.set(id, { resolve, reject, timer });
         worker.postMessage({ type: "apply", id, jobs });
       });

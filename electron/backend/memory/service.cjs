@@ -23,7 +23,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const { MemoryStore, newId, sha256, normalizeForHash, estimateTokens, contentHash, parseFrontmatter, parseDailySections, renderDailyFile, isIndexableRel } = require("./store.cjs");
+const { MemoryStore, newId, sha256, estimateTokens, contentHash, parseFrontmatter, parseDailySections, renderDailyFile, isIndexableRel } = require("./store.cjs");
 const { MemoryIndex, startOfToday } = require("./indexer.cjs");
 const { MemorySearch } = require("./search.cjs");
 const layout = require("./layout.cjs");
@@ -163,11 +163,16 @@ class MemoryService {
     };
   }
 
+  _projectLocalDir(slug) {
+    const rec = slug ? this.registry.get(slug) : null;
+    return (rec && Array.isArray(rec.localPaths) && rec.localPaths[0]) || "";
+  }
+
   _checkFreshness(m) {
     if (!m || !Array.isArray(m.files) || !m.files.length) {
       return { isStale: false, staleFiles: [] };
     }
-    const baseDir = m.cwd || (this.registry.get(m.project) || {}).path || process.cwd();
+    const baseDir = m.cwd || this._projectLocalDir(m.project) || process.cwd();
     const staleFiles = [];
     for (const item of m.files) {
       if (!item || typeof item !== "string") continue;
@@ -374,7 +379,7 @@ class MemoryService {
 
       // 关联文件与修改时间戳锚定（用于时效性过时检测）
       let anchoredFiles = [];
-      const baseDir = input.cwd || (this.registry.get(cls.slug) || {}).path || process.cwd();
+      const baseDir = input.cwd || this._projectLocalDir(cls.slug) || process.cwd();
       if (Array.isArray(input.files)) {
         for (const f of input.files) {
           if (!f || typeof f !== "string") continue;
@@ -591,7 +596,9 @@ class MemoryService {
         const fm = { ...current, ...next };
         const fmOut = {
           id: fm.id, type: fm.type, layer: fm.layer, title: next.title,
-          project: current.project || "", projectName: current.project || "", agent: current.agent,
+          project: current.project || "",
+          projectName: (typeof curFm.projectName === "string" && curFm.projectName) || current.projectName || current.project || "",
+          agent: current.agent,
           session: current.session || "", device: current.device || this.deviceId,
           created: new Date(current.created).toISOString(), updated: new Date(now).toISOString(),
           validFrom: new Date(current.validFrom || current.created).toISOString(),
@@ -599,6 +606,7 @@ class MemoryService {
           supersededBy: current.supersededBy || "",
           tags: next.tags, importance: next.importance, summary: next.summary,
           refs: current.refs,
+          files: Array.isArray(curFm.files) ? curFm.files : (Array.isArray(current.files) && current.files.length ? current.files : undefined),
           cwd: typeof curFm.cwd === "string" ? curFm.cwd : "",
           git: typeof curFm.git === "string" ? curFm.git : "",
           pinned: next.pinned, starred: next.starred,
@@ -1120,50 +1128,49 @@ class MemoryService {
             origin: "manual",
           })
         : null;
-      let moved = 0;
-      for (const id of ids) {
-        const row = this.index.getById(id);
-        if (!row) continue;
-        const newRel = this.store.canonicalRel(layout.memoryRelPath({
-          slug: target ? target.slug : null, layer: row.layer, agent: row.agent,
-          type: row.type, dateStr: isoDate(row.created), id: row.id,
-        }));
-        // 目标就是当前位置：原地重写后再 moveToTrash 会把记忆自己送进回收站。
-        // newRel 必须先按磁盘真名归一（目录还是历史大写时，小写 slug 拼出的路径与 row.path 只差大小写，
-        // 精确比较拦不住 → 同一个物理文件被写一遍又进回收站）
-        if (newRel === row.path) continue;
-        if (row.type === "daily" && row.anchor) {
-          const text = this.store.read(row.path);
-          if (text) {
-            const { fm, body } = parseFrontmatter(text);
-            const parsed = parseDailySections(body);
-            const sec = parsed.find((s) => s.id === row.anchor);
-            const rest = parsed.filter((s) => s.id !== row.anchor);
-            rest.preamble = parsed.preamble; // filter 产生新数组，前言要显式带过去
-            if (sec) {
-              this.store.writeAtomic(row.path, renderDailyFile(fm, rest), { backup: true });
-              this.store.appendDaily(newRel, {
-                agent: row.agent, project: target ? target.slug : "", projectName: target ? target.name : "", date: isoDate(row.created),
-              }, sec, { backup: true });
-            }
-          }
-        } else {
-          const text = this.store.read(row.path);
-          if (text) {
-            const { fm, body } = parseFrontmatter(text);
-            fm.project = target ? target.slug : "";
-            fm.projectName = target ? target.name : "";
-            this.store.writeStandalone(newRel, fm, body, { backup: true });
-            this.store.moveToTrash(row.path);
-          }
-        }
-        this._afterMove(row.path, newRel);
-        moved++;
-      }
+      const { moved } = this._assignRows(ids, target);
       // 归类收口：项目可能与同仓库的其它卡片需要统一显示名（幂等，无变化不写盘）
       if (target) this.registry.regroup();
       return { ok: true, moved };
     });
+  }
+
+  /** 把一组记忆搬到 target 项目（target=null 表示移到通用区）；必须在 withWrite 内调用 */
+  _assignRows(ids, target) {
+    let moved = 0;
+    for (const id of ids) {
+      const row = this.index.getById(id);
+      if (!row) continue;
+      const newRel = this.store.canonicalRel(layout.memoryRelPath({
+        slug: target ? target.slug : null, layer: row.layer, agent: row.agent,
+        type: row.type, dateStr: isoDate(row.created), id: row.id,
+      }));
+      // 目标就是当前位置：跳过防自删（newRel 已按磁盘真名归一，大小写差异不再漏判）
+      if (newRel === row.path) continue;
+      const text = this.store.read(row.path);
+      if (text == null) continue;
+      const { fm, body } = parseFrontmatter(text);
+      if (row.type === "daily" && row.anchor) {
+        const parsed = parseDailySections(body);
+        const sec = parsed.find((s) => s.id === row.anchor);
+        if (!sec) continue;
+        const rest = parsed.filter((s) => s.id !== row.anchor);
+        rest.preamble = parsed.preamble; // filter 产生新数组，前言要显式带过去
+        // 先写目标再删来源：避免目标写入失败时源节已被删导致丢数据
+        this.store.appendDaily(newRel, {
+          agent: row.agent, project: target ? target.slug : "", projectName: target ? target.name : "", date: isoDate(row.created),
+        }, sec, { backup: true });
+        this.store.writeAtomic(row.path, renderDailyFile(fm, rest), { backup: true });
+      } else {
+        fm.project = target ? target.slug : "";
+        fm.projectName = target ? target.name : "";
+        this.store.writeStandalone(newRel, fm, body, { backup: true });
+        this.store.moveToTrash(row.path);
+      }
+      this._afterMove(row.path, newRel);
+      moved++;
+    }
+    return { moved };
   }
 
   async projectMerge(fromSlug, toSlug) {
@@ -1209,39 +1216,8 @@ class MemoryService {
   async projectAssignSilent(ids, slug) {
     // 与 projectAssign 同逻辑但已在写队列内（供 merge 复用，避免重入死等）
     const target = this.registry.get(slug);
-    let moved = 0;
-    for (const id of ids) {
-      const row = this.index.getById(id);
-      if (!row) continue;
-      const newRel = this.store.canonicalRel(layout.memoryRelPath({
-        slug: target.slug, layer: row.layer, agent: row.agent, type: row.type,
-        dateStr: isoDate(row.created), id: row.id,
-      }));
-      // 同 P0 修复：目标即当前位置时跳过，防自删（newRel 已按磁盘真名归一，大小写差异不再漏判）
-      if (newRel === row.path) continue;
-      const text = this.store.read(row.path);
-      if (text) {
-        const { fm, body } = parseFrontmatter(text);
-        if (row.type === "daily" && row.anchor) {
-          const parsed = parseDailySections(body);
-          const sec = parsed.find((s) => s.id === row.anchor);
-          const rest = parsed.filter((s) => s.id !== row.anchor);
-          rest.preamble = parsed.preamble; // filter 产生新数组，前言要显式带过去
-          if (sec) {
-            this.store.writeAtomic(row.path, renderDailyFile(fm, rest), { backup: true });
-            this.store.appendDaily(newRel, { agent: row.agent, project: slug, projectName: target.name, date: isoDate(row.created) }, sec, { backup: true });
-          }
-        } else {
-          fm.project = slug;
-          fm.projectName = target.name;
-          this.store.writeStandalone(newRel, fm, body, { backup: true });
-          this.store.moveToTrash(row.path);
-        }
-        this._afterMove(row.path, newRel);
-        moved++;
-      }
-    }
-    return { moved };
+    if (!target) return { moved: 0 };
+    return this._assignRows(ids, target);
   }
 
   /** 搬家收尾：原文件还有别的节就重索引原文件；空了就进回收站；新文件重索引 */
@@ -1335,7 +1311,7 @@ class MemoryService {
     // 对每个「快照里没有的文件」（新文件、或清表后空库首建）都会回库 prepare + all 查一次——
     // 实测 4751 个文件里绝大部分都走了这条空查询，是重建耗时里排名第二的浪费。
     const oldById = opts.legacyReady ? (legacyRows || new Map()) : (legacyRows || new Map(
-      this.index.db.prepare("SELECT id, pinned, starred, device, session, dup_index, ai_processed, created, hash, dedup_status FROM mem WHERE path = ?").all(rel)
+      this.index.db.prepare("SELECT id, pinned, starred, device, session, dup_index, ai_processed, created, hash, dedup_status, access_count, last_hit_at FROM mem WHERE path = ?").all(rel)
         .map((r) => [r.id, r])
     ));
     if (fm.type === "daily" || (!fm.id && sections.length)) {
@@ -1364,6 +1340,8 @@ class MemoryService {
           dupIndex: old ? old.dup_index : 0,
           dedupStatus: old && old.hash === hash ? old.dedup_status : "pending",
           aiProcessed: old && old.hash === hash ? !!old.ai_processed : false,
+          accessCount: old && old.access_count != null ? old.access_count : undefined,
+          lastHitAt: old && old.last_hit_at != null ? old.last_hit_at : undefined,
           body: sec.body + "\n" + sec.title,
         });
       }
@@ -1426,6 +1404,8 @@ class MemoryService {
       // 重建时内容没变就保住 AI 处理标记（否则一次全量重建让全部条目重烧模型）；
       // 内容真变了则作废——旧结论对应的是旧正文
       aiProcessed: old ? (old.hash === hash ? !!old.ai_processed : false) : false,
+      accessCount: old && old.access_count != null ? old.access_count : undefined,
+      lastHitAt: old && old.last_hit_at != null ? old.last_hit_at : undefined,
       body: body + "\n" + (fmTitle || ""),
       }, cfg);
       if (ownTx) this.index.db.exec("COMMIT");
@@ -1455,7 +1435,7 @@ class MemoryService {
     // 旧行先按路径快照：下面的 DELETE 清表后，reindexFile 的「按 id 捞旧行继承用户状态」
     // 查到的是空表，pinned/starred/session/device/去重序号/AI 标记会在全量重建时全部归零
     const legacyByPath = new Map();
-    for (const r of db.prepare("SELECT id, path, pinned, starred, device, session, dup_index, ai_processed, created, hash, dedup_status FROM mem").all()) {
+    for (const r of db.prepare("SELECT id, path, pinned, starred, device, session, dup_index, ai_processed, created, hash, dedup_status, access_count, last_hit_at FROM mem").all()) {
       let bucket = legacyByPath.get(r.path);
       if (!bucket) legacyByPath.set(r.path, (bucket = new Map()));
       bucket.set(r.id, r);
@@ -1526,6 +1506,8 @@ class MemoryService {
     if (this.index.readOnly) throw new Error("索引库处于只读模式，无法换入");
     const db = this.index.db;
     const t0 = Date.now();
+    // 换入期间先摘掉插入触发器，避免 DELETE+INSERT 逐行刷 FTS 紧接着又全量重灌一遍
+    const hadTrigger = this.index.dropInsertTrigger();
     db.exec(`ATTACH '${String(sidecarFile).replace(/'/g, "''")}' AS rebuilt`);
     try {
       db.exec("BEGIN");
@@ -1546,6 +1528,9 @@ class MemoryService {
       }
     } finally {
       try { db.exec("DETACH rebuilt"); } catch { /* 事务失败时 DETACH 可能已随回滚失效，忽略 */ }
+      if (hadTrigger) {
+        try { this.index.restoreInsertTrigger(); } catch { /* ignore */ }
+      }
     }
     this.index.setMeta("lastBuildAt", String(Date.now()));
     return { tookMs: Date.now() - t0 };
@@ -1674,8 +1659,13 @@ class MemoryService {
   indexStatus() {
     const db = this.index.db;
     const counts = this.index.counts();
-    const fts = db.prepare("SELECT COUNT(*) AS c FROM mem_fts").get().c;
-    const ftsW = db.prepare("SELECT COUNT(*) AS c FROM mem_fts_w").get().c;
+    // 必须读 FTS5 shadow 表 docsize（external content 表的 COUNT(*) 直接读 mem，永远相等）
+    let fts = -1;
+    let ftsW = -1;
+    try {
+      fts = db.prepare("SELECT COUNT(*) AS c FROM mem_fts_docsize").get().c;
+      ftsW = db.prepare("SELECT COUNT(*) AS c FROM mem_fts_w_docsize").get().c;
+    } catch { /* shadow 表缺失按不一致 */ }
     const size = (() => { try { return fs.statSync(this.index.file).size; } catch { return 0; } })();
     const wal = (() => { try { return fs.statSync(this.index.file + "-wal").size; } catch { return 0; } })();
     return {
@@ -1787,17 +1777,6 @@ class MemoryService {
       pendingWarnThreshold: Number(this.flat()["dedup.pendingWarnThreshold"] || 50),
       llmToday: llm.tokens, llmCalls: llm.calls,
     };
-  }
-
-  // 目录体积统计（仪表盘健康区）
-  diskUsage() {
-    let total = 0, files = 0;
-    for (const rel of this.store.walkMemoryFiles()) {
-      try { total += fs.statSync(this.store.abs(rel)).size; files++; } catch { /* 文件消失跳过 */ }
-    }
-    let indexBytes = 0;
-    try { indexBytes = fs.statSync(this.index.file).size; } catch { /* 库未建时 0 */ }
-    return { mdBytes: total, files, indexBytes };
   }
 
   // ---------- Agent 面向接口（MCP 工具的真实实现） ----------
