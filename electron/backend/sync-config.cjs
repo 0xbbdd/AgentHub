@@ -21,8 +21,7 @@ const adapter = require("./sync-adapter.cjs");
 // 打包后的生产应用在后端不可用时 fail-closed，不再静默写明文。
 const secureStore = require("./platform/secure-store.cjs");
 const ENC_PREFIX = secureStore.ENC_PREFIX;
-// 密码掩码：load_config 回传渲染进程时用掩码替代明文（渲染层拿不到真实密码）；
-// save_config 收到精确掩码值时视为「未修改」，保留磁盘上的原密码
+// 密码掩码：统一复用框架配置定义，load_config 回传渲染进程时用掩码替代明文
 const PASSWORD_MASK = "••••••••";
 
 /** 明文 → 信封；生产环境无可用后端时抛错，由 IPC 返回给用户。 */
@@ -35,27 +34,34 @@ function decryptPassword(stored) {
   return secureStore.decrypt(stored);
 }
 
-/**
- * 便携模式基准目录（exe 所在目录），非便携返回 null。
- * electron-builder 便携版运行时把应用解压到 %TEMP% 且退出即删，process.execPath 指向临时副本；
- * 真正的 exe 目录由 portable stub 注入的 PORTABLE_EXECUTABLE_DIR 提供，必须优先使用它。
- * 安装版/开发环境仍支持在 exe 同目录放 portable.flag 手动开启便携模式。
- */
-function portableBaseDir() {
-  if (process.env.PORTABLE_EXECUTABLE_DIR) return process.env.PORTABLE_EXECUTABLE_DIR;
-  try {
-    const exeDir = path.dirname(process.execPath);
-    if (fs.existsSync(path.join(exeDir, "portable.flag"))) return exeDir;
-  } catch {
-    /* 忽略 */
-  }
-  return null;
+/** 某数据源在配置中是否启用 */
+function sourceEnabled(cfg, id) {
+  const s = (cfg && cfg.sources || []).find((x) => x.source === id);
+  return !!s && s.enabled;
 }
 
-/** 判断是否为便携模式（免安装单文件）：便携版不支持开机自启（注册的会是临时解压副本路径）。
- *  数据目录不再随便携模式改变，统一默认 ~/.Dosage_sync，此处仅用于开机自启等能力判定。 */
-function isPortable() {
-  return portableBaseDir() !== null;
+/** 统一 WebDAV/S3 合并：useShared 生效时用框架 webdavShared 的服务器凭据与 usage 根目录覆盖本段 */
+function applySharedWebdav(cfg) {
+  if (!cfg || !cfg.webdav || cfg.webdav.useShared === false) return;
+  try {
+    const fw = require("./config.cjs");
+    const shared = fw.loadSharedWebdav();
+    cfg.webdav.useShared = true;
+    cfg.webdav.endpoint = shared.endpoint;
+    cfg.webdav.username = shared.username;
+    cfg.webdav.password = shared.password;
+    if (shared.roots && shared.roots.usage) cfg.webdav.root = shared.roots.usage;
+    // S3 兼容存储（issue #89）：把 __s3 标记与桶参数一并带给同步引擎，
+    // webdav.cjs 据此分派到 S3 传输——引擎对存储类型无感知
+    if (shared.type === "s3") {
+      cfg.webdav.__s3 = true;
+      cfg.webdav.bucket = shared.s3.bucket;
+      cfg.webdav.region = shared.s3.region;
+      cfg.webdav.pathStyle = shared.s3.pathStyle;
+    } else {
+      delete cfg.webdav.__s3;
+    }
+  } catch { /* 框架配置不可达时保留本段旧值 */ }
 }
 
 /**
@@ -123,12 +129,14 @@ function customDataDir() {
 function setCustomDataDir(dir) {
   const normalized = path.normalize(dir);
   fs.writeFileSync(locationFile(), JSON.stringify({ path: normalized }, null, 2), "utf8");
+  syncConfigCache = null;
   return normalized;
 }
 
 /** 清除自定义目录（恢复默认 ~/.Dosage_sync） */
 function clearCustomDataDir() {
   try { fs.rmSync(locationFile(), { force: true }); } catch { /* 忽略 */ }
+  syncConfigCache = null;
 }
 
 /**
@@ -380,11 +388,35 @@ function normalizeSourceVisibility(cfg) {
   vis.hidden = hidden.filter((id) => allIds.includes(id));
 }
 
+let syncConfigCache = null;
+
+function syncConfigCacheKey(p) {
+  let selfSig = "";
+  try {
+    const st = fs.statSync(p);
+    selfSig = `${st.mtimeMs}:${st.size}:${st.ino || 0}`;
+  } catch {
+    return "";
+  }
+  let fwSig = "";
+  try {
+    const fwPath = require("./config.cjs").configPath();
+    const fst = fs.statSync(fwPath);
+    fwSig = `${fwPath}:${fst.mtimeMs}:${fst.size}`;
+  } catch { /* 框架配置未落盘 */ }
+  return `${p}\0${selfSig}\0${fwSig}\0${process.env.AGENTHUB_SECRET_KEY || ""}`;
+}
+
 /** 加载配置（不存在则返回默认） */
 function loadConfig() {
   const p = configPath();
-  if (!fs.existsSync(p)) {
+  const cacheKey = syncConfigCacheKey(p);
+  if (cacheKey && syncConfigCache && syncConfigCache.key === cacheKey) {
+    return structuredClone(syncConfigCache.value);
+  }
+  if (!cacheKey) {
     const cfg = defaultConfig();
+    applySharedWebdav(cfg);
     normalizeSourceVisibility(cfg);
     return cfg;
   }
@@ -422,29 +454,8 @@ function loadConfig() {
     merged.localBackup.dir = typeof merged.localBackup.dir === "string" ? merged.localBackup.dir.trim() : "";
     // WebDAV 密码：密文解密为明文交给上层使用（明文旧配置保持原样，保存时自动迁移为密文）
     if (merged.webdav) merged.webdav.password = decryptPassword(merged.webdav.password);
-    // 统一 WebDAV：useShared 生效时用框架 webdavShared 的服务器凭据覆盖本段
-    // （root 保留本模块覆盖值；远端存量布局不变）。注意框架 config.cjs 迁移时会回写
-    // 本配置（清空旧服务器字段），此处通过延迟 require 避免循环依赖
-    if (merged.webdav && merged.webdav.useShared !== false) {
-      try {
-        const fw = require("./config.cjs");
-        const shared = fw.loadSharedWebdav();
-        merged.webdav.useShared = true;
-        merged.webdav.endpoint = shared.endpoint;
-        merged.webdav.username = shared.username;
-        merged.webdav.password = shared.password;
-        // S3 兼容存储（issue #89）：把 __s3 标记与桶参数一并带给同步引擎，
-        // webdav.cjs 据此分派到 S3 传输——引擎对存储类型无感知
-        if (shared.type === "s3") {
-          merged.webdav.__s3 = true;
-          merged.webdav.bucket = shared.s3.bucket;
-          merged.webdav.region = shared.s3.region;
-          merged.webdav.pathStyle = shared.s3.pathStyle;
-        } else {
-          delete merged.webdav.__s3;
-        }
-      } catch { /* 框架配置不可达时保留本段旧值 */ }
-    }
+    // 统一 WebDAV/S3 合并（fresh install 与已有配置走同一条逻辑）
+    applySharedWebdav(merged);
     // 总量口径归一化：platform 选项从未实现（等效 compact），已从 UI 移除，旧配置值回退为 compact
     if (merged.totalMode !== "full" && merged.totalMode !== "compact") merged.totalMode = "compact";
     // 计费配置归一化：币种只允许 CNY/USD，汇率必须为正数；远程价格源网址为空时回默认
@@ -484,6 +495,8 @@ function loadConfig() {
     if (!merged.update || typeof merged.update !== "object") merged.update = defaultConfig().update;
     merged.update.autoCheck = !!merged.update.autoCheck;
     merged.update.notifiedVersion = typeof merged.update.notifiedVersion === "string" ? merged.update.notifiedVersion : "";
+    const finalKey = syncConfigCacheKey(p);
+    if (finalKey) syncConfigCache = { key: finalKey, value: structuredClone(merged) };
     return merged;
   } catch (e) {
     // 配置损坏时留档（.bak）并回退默认，避免应用无法启动；旧留档先删，Windows 下 rename 不覆盖
@@ -521,6 +534,7 @@ function protectSensitiveDataAtRest() {
   const tmp = `${p}.tmp.${process.pid}`;
   fs.writeFileSync(tmp, JSON.stringify(raw, null, 2), "utf8");
   fs.renameSync(tmp, p);
+  syncConfigCache = null;
   return { ok: true, changed: true, migrated, dropped };
 }
 
@@ -536,11 +550,12 @@ function saveConfig(cfg) {
   const tmp = `${p}.tmp.${process.pid}`;
   fs.writeFileSync(tmp, JSON.stringify(out, null, 2), "utf8");
   fs.renameSync(tmp, p);
+  syncConfigCache = null;
 }
 
 
 module.exports = {
-  dataDir, dbPath, configPath, loadConfig, saveConfig, defaultConfig, isPortable, PASSWORD_MASK, protectSensitiveDataAtRest,
+  dataDir, dbPath, configPath, loadConfig, saveConfig, defaultConfig, sourceEnabled, PASSWORD_MASK, protectSensitiveDataAtRest,
   defaultDataDir, customDataDir, setCustomDataDir, clearCustomDataDir, validateDataDir, migrateDataDir,
   resolveBackupDir, BACKUP_FILE,
 };

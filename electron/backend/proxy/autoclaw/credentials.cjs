@@ -60,12 +60,21 @@ function readJsonFile(file, label) {
   catch (e) { throw new Error(`${label} 无法解析（不是有效 JSON）：${String((e && e.message) || e).slice(0, 80)}`); }
 }
 
+// 缓存系统安全存储解密出的密钥材料，避免高频 poolView / currentLocalLogins 每次同步拉起 powershell / security / secret-tool
+const osCryptKeyCache = new Map(); // `${localStatePath}\0${b64}` -> { key, at }
+const OS_CRYPT_FAIL_TTL_MS = 60000;
+
 function loadOsCryptKey(localStatePath) {
   const state = readJsonFile(localStatePath, "AutoClaw Local State");
   const b64 = state && state.os_crypt && state.os_crypt.encrypted_key;
+  const cacheKey = `${localStatePath}\0${String(b64 || "")}`;
+  const hit = osCryptKeyCache.get(cacheKey);
+  if (hit && (hit.key || Date.now() - hit.at < OS_CRYPT_FAIL_TTL_MS)) {
+    return hit.key;
+  }
   const product = path.basename(path.dirname(localStatePath));
   try {
-    return chromiumCrypto.resolveMaterial({
+    const key = chromiumCrypto.resolveMaterial({
       platform: hostPlatform.name,
       encryptedKeyB64: b64,
       serviceNames: [
@@ -79,7 +88,12 @@ function loadOsCryptKey(localStatePath) {
       appNames: [product, "autoclaw", "AutoClaw", "electron"],
       allowBasicText: false,
     });
+    if (osCryptKeyCache.size > 32) osCryptKeyCache.clear();
+    osCryptKeyCache.set(cacheKey, { key, at: Date.now() });
+    return key;
   } catch {
+    if (osCryptKeyCache.size > 32) osCryptKeyCache.clear();
+    osCryptKeyCache.set(cacheKey, { key: null, at: Date.now() });
     return null;
   }
 }

@@ -560,18 +560,35 @@ function handle(fn) {
   };
 }
 
-// 本机 agent 当前登录态速查（渠道 → uid）：读几个本地 JSON/信封，10s TTL 缓存，
-// 号池轮询频率高，不能每次都全量重扫五个客户端的登录文件
-let localLoginsCache = { at: 0, map: {} };
-function currentLocalLogins() {
-  const now = Date.now();
-  if (now - localLoginsCache.at < 10000) return localLoginsCache.map;
+// 本机 agent 当前登录态速查（渠道 → uid）：读几个本地 JSON/信封，60s TTL 缓存 + 过期后后台刷新，
+// 避免 UI 点击触发 proxy_pool 时在主线程同步阻塞等待外部客户端文件读取或系统钥匙串探测
+let localLoginsCache = { at: 0, map: {}, refreshing: false };
+const LOCAL_LOGINS_TTL_MS = 60000;
+function refreshLocalLoginsNow() {
   let map = {};
   try {
     map = discovery.currentLocalLogins() || {};
   } catch { /* 探测失败按「无本机登录」处理，徽标只是提示性信息 */ }
-  localLoginsCache = { at: now, map };
+  localLoginsCache = { at: Date.now(), map, refreshing: false };
   return map;
+}
+function currentLocalLogins() {
+  const now = Date.now();
+  if (localLoginsCache.at && now - localLoginsCache.at < LOCAL_LOGINS_TTL_MS) return localLoginsCache.map;
+  // 已有缓存时先即时返回旧值、下一 tick 刷新，避免点击切页被同步探测卡顿
+  if (localLoginsCache.at) {
+    if (!localLoginsCache.refreshing) {
+      localLoginsCache.refreshing = true;
+      setImmediate(refreshLocalLoginsNow);
+    }
+    return localLoginsCache.map;
+  }
+  // 首次尚未暖机时：延后到下一个 tick 填充，首击即刻返回（徽标仅为提示，下轮即就绪）
+  if (!localLoginsCache.refreshing) {
+    localLoginsCache.refreshing = true;
+    setImmediate(refreshLocalLoginsNow);
+  }
+  return localLoginsCache.map;
 }
 
 /**
@@ -676,33 +693,38 @@ function openAuthWindow(opts) {
   };
 }
 
-/** 号池全量视图：五渠道聚合 + 账号明细 + 调度策略（号池页数据源） */
+/** 号池全量视图：全渠道聚合 + 账号明细 + 调度策略（号池页数据源） */
 function poolView(opts) {
   const all = !!(opts && opts.all); // 弹窗需要全量（含已关闭渠道，带开关），页面视图默认只出启用的
+  const cfg = settings();
+  const channelEnabled = cfg.channelEnabled || {};
+  const isChannelEnabled = (id) => channelEnabled[id] !== false;
+  const checkinRules = cfg.checkinAutoRules || {};
   const agents = store.listAgents();
+  const agentById = new Map(agents.map((a) => [a.id, a]));
   const localLogins = currentLocalLogins();
-  const health = server.channelHealthSnapshot(); // 渠道降级快照一次取全（循环内逐渠道取是全表快照 ×5）
-  const channelEnabled = settings().channelEnabled || {};
-  const checkinRules = settings().checkinAutoRules || {};
+  const health = server.channelHealthSnapshot(); // 渠道降级快照一次取全（循环内逐渠道取是全表快照 ×N）
   const now = Date.now();
   // 阈值随设置热生效（无需重启网关）：每次出号池视图前对齐一次（廉价的模块级 setter）。
   // poolSummary 的账号级 expiringSoon 与逐包用的是同一个值，改设置两处一起变。
-  pool.setExpiringSoonDays(settings().expiringSoonDays);
-  // 逐包一次全量读出再分桶：每账号一次查是 N+1（200 账号实测 15ms 上下，方差大）。
-  // store.cjs 的 listKeys() 统计每把 Key 的今日用量走的也是「一次全量 + Map join」同一形态
+  pool.setExpiringSoonDays(cfg.expiringSoonDays);
+  // 账号、模型冷却、积分包均一次全量读出再分桶，消除按渠道/按账号的 N+1 SQL 与全表扫描
+  const accountsByChannel = pool.poolAccountsByChannel();
+  const modelCoolByAcc = pool.allModelCooldownsByAccount(now);
   const packagesByAccount = store.listAllCreditPackages();
-  return store.CHANNELS.filter((c) => all || channelOn(c.id)).map((c) => {
-    const summary = pool.poolSummary(c.id);
+  return store.CHANNELS.filter((c) => all || isChannelEnabled(c.id)).map((c) => {
+    const rawAccounts = accountsByChannel.get(c.id) || [];
+    const summary = pool.summarizeAccounts(c.id, rawAccounts, now);
     const localUid = String((localLogins[c.id] && localLogins[c.id].uid) || "");
-    const accounts = pool.poolAccounts(c.id).map((a) => ({
+    const accounts = rawAccounts.map((a) => ({
       ...a,
-      modelCool: pool.accountModelCool(a.id),
+      modelCool: modelCoolByAcc.get(String(a.id).toLowerCase()) || [],
       // 逐包明细：时间态（expired/expiringSoon）每次出视图重算，不落库
       packages: pool.decoratePackageStates(packagesByAccount.get(a.id) || [], now),
       // 当前电脑上的 agent 客户端登录的就是这个账号（按本机登录态 uid 比对）
       liveHere: !!(localUid && a.uid && String(a.uid) === localUid),
     }));
-    const agent = agents.find((a) => a.id === c.id) || {};
+    const agent = agentById.get(c.id) || {};
     const rule = checkinRules[c.id];
     return {
       ...c,
@@ -712,7 +734,7 @@ function poolView(opts) {
       // 按渠道自动签到规则（号池页工具栏「自动签到」设置按钮的读源；写走 proxy_checkin_auto_set）
       checkinAuto: { enabled: !!(rule && rule.enabled), time: (rule && rule.time) || "09:00", jitterMin: Number((rule && rule.jitterMin) || 0) },
       // 渠道启闭（「上游启闭」弹窗）：缺省 = 启用
-      enabled: channelOn(c.id),
+      enabled: isChannelEnabled(c.id),
       summary,
       accounts,
       health: health[c.id] || null, // 降级状态（until/reason/streak），null=正常
@@ -723,6 +745,12 @@ function poolView(opts) {
 function gatewayStatus() {
   const s = server.status();
   const cfg = settings();
+  const channelEnabled = cfg.channelEnabled || {};
+  const isChannelEnabled = (id) => channelEnabled[id] !== false;
+  const healthMap = server.channelHealthSnapshot();
+  const now = Date.now();
+  pool.setExpiringSoonDays(cfg.expiringSoonDays);
+  const accountsByChannel = pool.poolAccountsByChannel();
   return {
     ...s,
     port: s.running ? s.port : cfg.port,
@@ -730,8 +758,13 @@ function gatewayStatus() {
     baseUrl: `http://${s.running ? s.bind : cfg.bind}:${s.running ? s.port : cfg.port}/v1`,
     today: store.statsToday(),
     // 关闭的渠道不出现在网关状态里（侧栏卡片 / 总览页渠道一览动态隐藏的单一数据源）
-    channels: store.CHANNELS.filter((c) => channelOn(c.id)).map((c) => ({ id: c.id, display: c.display, ...pool.poolSummary(c.id), health: server.channelHealthSnapshot()[c.id] || null })),
-    keyCount: store.listKeys().length,
+    channels: store.CHANNELS.filter((c) => isChannelEnabled(c.id)).map((c) => ({
+      id: c.id,
+      display: c.display,
+      ...pool.summarizeAccounts(c.id, accountsByChannel.get(c.id) || [], now),
+      health: healthMap[c.id] || null,
+    })),
+    keyCount: store.countKeys(),
     vaultOk: vaultOk(),
     dbDriver: store.driver(),
   };
@@ -739,6 +772,9 @@ function gatewayStatus() {
 
 function vaultOk() {
   try {
+    if (typeof config.secureStorageStatus === "function") {
+      return !!config.secureStorageStatus().encrypted;
+    }
     const ss = require("electron").safeStorage;
     return !!(ss && ss.isEncryptionAvailable());
   } catch {
@@ -793,15 +829,15 @@ function register(ipcMain) {
 
   // ===== API Keys =====
   ipcMain.handle("proxy_keys_list", handle(() => store.listKeys()));
-  ipcMain.handle("proxy_key_create", handle(({ name, route, routeOrder, dailyQuota, rateLimit }) => {
-    const r = store.createKey({ name, route, routeOrder, dailyQuota, rateLimit });
+  ipcMain.handle("proxy_key_create", handle(({ name, route, routeOrder, dailyQuota, rateLimit, allowedChannels, allowedModels }) => {
+    const r = store.createKey({ name, route, routeOrder, dailyQuota, rateLimit, allowedChannels, allowedModels });
     const row = store.listKeys().find((k) => k.id === r.id);
     oplog.log("info", "API Key", `新建 Key「${row && row.name ? row.name : name || r.id}」（路由 ${route || "auto"}）`, { target: r.id });
     // 完整 Key 已以 DPAPI 信封存库，列表接口随时可取（列表行内即带 secret）
     return { ...row, secret: r.secret };
   }));
-  ipcMain.handle("proxy_key_update", handle(({ id, name, route, routeOrder, dailyQuota, rateLimit, enabled }) => {
-    if (!store.updateKey(id, { name, route, routeOrder, dailyQuota, rateLimit, enabled })) return fail("Key 不存在");
+  ipcMain.handle("proxy_key_update", handle(({ id, name, route, routeOrder, dailyQuota, rateLimit, enabled, allowedChannels, allowedModels }) => {
+    if (!store.updateKey(id, { name, route, routeOrder, dailyQuota, rateLimit, enabled, allowedChannels, allowedModels })) return fail("Key 不存在");
     oplog.log("info", "API Key", `修改 Key「${name || id}」${enabled === false ? "（已停用）" : enabled === true ? "（已启用）" : ""}`, { target: id });
     return ok({});
   }));
@@ -1131,12 +1167,16 @@ function register(ipcMain) {
   ipcMain.handle("proxy_codearts_welfare_preview", handle(async ({ accountId }) => {
     const ad = adapters.get("codearts");
     if (!ad || typeof ad.previewWelfare !== "function") return fail("CodeArts 适配器未就绪");
-    const accounts = (accountId ? [store.getAccount(accountId)] : store.listAccounts("codearts")).filter((a) => a && a.hasToken);
-    if (!accounts.length) return fail("该渠道还没有可用账号");
+    const rawRows = accountId ? [store.getAccount(accountId)] : store.accountRows("codearts");
+    const pairs = rawRows
+      .filter(Boolean)
+      .map((raw) => ({ view: store.accountView(raw), secrets: store.accountSecrets(raw) }))
+      .filter((p) => p.view.hasToken);
+    if (!pairs.length) return fail("该渠道还没有可用账号");
     const rows = [];
-    for (const acc of accounts) {
-      const r = await ad.previewWelfare(acc, store.accountSecrets(acc)).catch((e) => ({ ok: false, message: String((e && e.message) || e) }));
-      rows.push({ name: acc.name, ok: r.ok !== false, message: r.message || "" });
+    for (const { view, secrets } of pairs) {
+      const r = await ad.previewWelfare(view, secrets).catch((e) => ({ ok: false, message: String((e && e.message) || e) }));
+      rows.push({ name: view.name, ok: r.ok !== false, message: r.message || "" });
     }
     return ok({ rows, message: rows.map((r) => `${r.name}：${r.message}`).join("；") });
   }));
@@ -1338,10 +1378,11 @@ function register(ipcMain) {
   // zcode 独立人机校验（过码）：弹独立沙箱窗过码，拿 verifyParam 核销并解除风控限制
   ipcMain.handle("proxy_zcode_solve_captcha", handle(async ({ accountId }) => {
     if (!accountId) return fail("缺少账号 ID");
-    const acc = store.getAccount(accountId);
-    if (!acc) return fail("未找到指定账号");
+    const rawAcc = store.getAccount(accountId);
+    if (!rawAcc) return fail("未找到指定账号");
+    const acc = store.accountView(rawAcc);
     if (acc.channel !== "zcode") return fail("该渠道不支持此人机校验");
-    const secrets = store.accountSecrets(acc);
+    const secrets = store.accountSecrets(rawAcc);
     const ad = adapters.get("zcode");
     if (!ad || typeof ad.solveCaptcha !== "function") return fail("适配器不支持人机校验");
     const r = await ad.solveCaptcha(acc, secrets);

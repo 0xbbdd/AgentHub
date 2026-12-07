@@ -455,6 +455,13 @@ function serializeKeyAllowList(list) {
   return JSON.stringify(list.filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim().toLowerCase()));
 }
 
+/** 轻量计数：网关状态卡片仅需 Key 数量，无需全表解密 key_enc 或扫描今日 usage_requests */
+function countKeys() {
+  open();
+  const r = db.prepare("SELECT COUNT(*) AS c FROM keys").get();
+  return Number((r && r.c) || 0);
+}
+
 function listKeys() {
   open();
   const rows = db.prepare("SELECT * FROM keys ORDER BY created_at DESC").all();
@@ -494,17 +501,20 @@ function listKeys() {
  * 启停）就同步过来；老版本对端不带 updatedAt（按 0）永远本机为准，与旧版「只补缺」一致。
  * 同 key_hash 但不同 id（同一把 Key 换了 id）视为已存在跳过，密文本就相同。
  */
-function importKey({ id, name, secret, route, routeOrder, dailyQuota, rateLimit, enabled, createdAt, updatedAt }) {
+function importKey({ id, name, secret, route, routeOrder, dailyQuota, rateLimit, enabled, createdAt, updatedAt, allowedChannels, allowedModels }) {
   open();
   const s = String(secret || "").trim();
   if (!s) return { ok: false, reason: "empty-secret" };
   const hash = hashKey(s);
   const rid = String(id || "");
   const remoteAt = Math.max(0, Number(updatedAt) || 0);
+  const normList = (arr) => Array.isArray(arr) ? arr.map((x) => String(x || "").trim().toLowerCase()).filter(Boolean) : null;
+  const chList = normList(allowedChannels);
+  const modList = normList(allowedModels);
   const dup = db.prepare("SELECT * FROM keys WHERE key_hash = ? OR id = ?").get(hash, rid);
   if (dup) {
     if (dup.id === rid && remoteAt > (dup.updated_at || 0)) {
-      db.prepare("UPDATE keys SET name=?, route=?, route_order=?, daily_quota=?, rate_limit=?, enabled=?, updated_at=? WHERE id=?")
+      db.prepare("UPDATE keys SET name=?, route=?, route_order=?, daily_quota=?, rate_limit=?, enabled=?, allowed_channels=?, allowed_models=?, updated_at=? WHERE id=?")
         .run(
           String(name || "").slice(0, 64) || dup.name,
           routeOk(route) ? route : dup.route,
@@ -512,6 +522,8 @@ function importKey({ id, name, secret, route, routeOrder, dailyQuota, rateLimit,
           patchNum(dailyQuota, dup.daily_quota),
           patchNum(rateLimit, dup.rate_limit),
           enabled === false ? 0 : enabled === true ? 1 : dup.enabled,
+          chList ? JSON.stringify(chList) : (dup.allowed_channels || "[]"),
+          modList ? JSON.stringify(modList) : (dup.allowed_models || "[]"),
           remoteAt,
           rid
         );
@@ -520,7 +532,7 @@ function importKey({ id, name, secret, route, routeOrder, dailyQuota, rateLimit,
     return { ok: false, reason: "exists" };
   }
   db.prepare(
-    "INSERT INTO keys (id, name, key_hash, key_enc, key_prefix, key_suffix, route, route_order, daily_quota, rate_limit, enabled, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"
+    "INSERT INTO keys (id, name, key_hash, key_enc, key_prefix, key_suffix, route, route_order, daily_quota, rate_limit, enabled, allowed_channels, allowed_models, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
   ).run(
     rid || crypto.randomUUID(),
     String(name || "").slice(0, 64) || "未命名 Key",
@@ -533,6 +545,8 @@ function importKey({ id, name, secret, route, routeOrder, dailyQuota, rateLimit,
     Math.max(0, Number(dailyQuota) || 0),
     Math.max(0, Number(rateLimit) || 0),
     enabled === false ? 0 : 1,
+    JSON.stringify(chList || []),
+    JSON.stringify(modList || []),
     Number(createdAt) || Date.now(),
     remoteAt || Date.now()
   );
@@ -797,7 +811,7 @@ function accountView(r) {
     lastError = null;
     const nextMeta = { ...meta };
     delete nextMeta.lastError;
-    updateAccount(r.id, { status, coolUntil, coolReason, meta: nextMeta });
+    updateAccount(r.id, { status, coolUntil, coolReason, meta: nextMeta, _replaceMeta: true });
   }
   return {
     id: r.id,
@@ -1066,7 +1080,7 @@ function updateAccount(id, patch) {
   // 把库里的设备绑定元数据（machineId / deviceId / deviceMid / sid）与备注一并清空——
   // 表现是跨机同步后 Qoder 签名失败、小浣熊 200003 串号，而那正是这几列存在的意义。
   // 真想清空请显式写一个不含敏感键的对象（stripSensitiveMeta 负责过滤），别用空对象表达
-  const metaIn = patch.meta && typeof patch.meta === "object" && Object.keys(patch.meta).length ? patch.meta : null;
+  const metaIn = patch.meta && typeof patch.meta === "object" && (patch._replaceMeta === true || Object.keys(patch.meta).length) ? patch.meta : null;
   if (metaIn || Object.keys(editClock).length) {
     put("meta", JSON.stringify(stripSensitiveMeta({ ...(metaIn || parseMeta(cur.meta)), ...editClock })));
   }
@@ -1099,8 +1113,9 @@ function clearError(id) {
   const cur = getAccount(id);
   if (!cur) return;
   const meta = parseMeta(cur.meta);
+  if (!("lastError" in meta)) return;
   delete meta.lastError;
-  updateAccount(id, { meta });
+  updateAccount(id, { meta, _replaceMeta: true });
 }
 
 /** 设置账号备注（号池列表「备注」按钮）：落 meta.note（合并进现有 meta，不整包替换），
@@ -1800,10 +1815,10 @@ module.exports = {
   channelList, invalidateChannels,
   channelDisplay,
   listProviders, getProvider, saveProvider, deleteProvider, accountRows,
-  createKey, importKey, listKeys, findKeyBySecret, updateKey, deleteKey, keyTodayReq,
+  createKey, importKey, countKeys, listKeys, findKeyBySecret, updateKey, deleteKey, keyTodayReq,
   validateKeyParams,
   listAgents, setPoolStrategy, setAgentCostTier,
-  listAccounts, getAccount, accountSecrets, addAccount, updateAccount, bumpAccountUsage, removeAccount, noteError, clearError, noteCheckin, noteOnboardingGrant, noteAccount,
+  listAccounts, getAccount, accountView, accountSecrets, addAccount, updateAccount, bumpAccountUsage, removeAccount, noteError, clearError, noteCheckin, noteOnboardingGrant, noteAccount,
   setCreditPackages, listCreditPackages, listAllCreditPackages,
   insertOpLog, listOpLogs, listOpLogOps, exportOpLogRows,
   listModelCooldowns, upsertModelCooldown, deleteModelCooldowns,

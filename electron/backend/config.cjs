@@ -32,7 +32,13 @@ try {
 
 /** 便携版是临时解压目录，开机自启注册的路径退出即失效（自启开关要在设置页禁用） */
 function isPortable() {
-  return !!process.env.PORTABLE_EXECUTABLE_DIR;
+  if (process.env.PORTABLE_EXECUTABLE_DIR) return true;
+  if (electronApp && electronApp.isPackaged) {
+    try {
+      if (fs.existsSync(path.join(path.dirname(process.execPath), "portable.flag"))) return true;
+    } catch { /* ignore */ }
+  }
+  return false;
 }
 
 // 凭据信封统一由 platform/secure-store.cjs 处理。
@@ -470,6 +476,18 @@ function moduleWebdav(moduleKey) {
   };
 }
 
+/** 给技能仓库同步引擎用：把统一 webdavShared（含 S3）组装进 cfg.webdav */
+function skillsSyncConfig(baseCfg) {
+  const c = baseCfg ? { ...baseCfg } : loadConfig();
+  const baseWebdav = c.webdav || {};
+  c.webdav = {
+    ...moduleWebdav("skills"),
+    deviceId: baseWebdav.deviceId || "",
+    deviceName: baseWebdav.deviceName || "",
+  };
+  return c;
+}
+
 /** 号池压缩包加密口令（issue #89）：显式设置过 encryptionPassphrase 用之，
  *  否则沿用 password（WebDAV 模式=登录密码，S3 模式=SecretKey）——与历史行为兼容 */
 function sharedEncryptionPassphrase() {
@@ -477,11 +495,32 @@ function sharedEncryptionPassphrase() {
   return s.encryptionPassphrase || s.password;
 }
 
+// 内存缓存：按路径 + stat(mtimeMs/size/ino) + 密钥环境键校验，避免高频读盘与重复 safeStorage 解密。
+// 文件被外部手工编辑或 saveConfig 写入时 stat 立即变化，保持「热生效」语义不变。
+let configCache = null;
+
+function invalidateConfigCache() {
+  configCache = null;
+}
+
+function statKeyOf(p) {
+  try {
+    const st = fs.statSync(p);
+    return `${p}\0${st.mtimeMs}\0${st.size}\0${st.ino || 0}\0${process.env.AGENTHUB_SECRET_KEY || ""}`;
+  } catch {
+    return "";
+  }
+}
+
 /** 加载配置（不存在/损坏时返回默认；损坏时留档 .bak） */
 function loadConfig() {
   const p = configPath();
+  const statKey = statKeyOf(p);
+  if (statKey && configCache && configCache.key === statKey) {
+    return structuredClone(configCache.value);
+  }
   let disk = {};
-  if (fs.existsSync(p)) {
+  if (statKey) {
     try {
       disk = JSON.parse(fs.readFileSync(p, "utf8"));
     } catch {
@@ -533,6 +572,10 @@ function loadConfig() {
     if (!merged.webdav.deviceId) merged.webdav.deviceId = crypto.randomUUID();
     if (!merged.webdav.deviceName) merged.webdav.deviceName = os.hostname();
     try { saveConfig(merged); } catch { /* 写不回去下次再补 */ }
+  }
+  const finalKey = statKeyOf(p);
+  if (finalKey) {
+    configCache = { key: finalKey, value: structuredClone(merged) };
   }
   return merged;
 }
@@ -592,6 +635,8 @@ function saveConfig(cfg, opts = {}) {
       const raw = JSON.parse(fs.readFileSync(p, "utf8"));
       const dsh = raw && raw.webdavShared;
       if (dsh && typeof dsh.password === "string" && dsh.password
+          && !disk.webdavShared.password
+          && !(opts && opts.forceClearSharedSecrets)
           && String(dsh.endpoint || "") === disk.webdavShared.endpoint
           && String(dsh.username || "") === disk.webdavShared.username) {
         disk.webdavShared.password = dsh.password;
@@ -610,6 +655,7 @@ function saveConfig(cfg, opts = {}) {
   const tmp = `${p}.tmp.${process.pid}`;
   fs.writeFileSync(tmp, JSON.stringify(disk, null, 2), "utf8");
   fs.renameSync(tmp, p);
+  invalidateConfigCache();
   return { ok: true, message: "设置保存成功" };
 }
 
@@ -660,6 +706,7 @@ function protectSensitiveDataAtRest() {
   const tmp = `${p}.tmp.${process.pid}`;
   fs.writeFileSync(tmp, JSON.stringify(raw, null, 2), "utf8");
   fs.renameSync(tmp, p);
+  invalidateConfigCache();
   return { ok: true, changed: true, migrated, dropped };
 }
 
@@ -728,7 +775,7 @@ function applyAutoStart(cfg) {
 module.exports = {
   dataDir, configPath, hubDir, ensureHub, loadConfig, saveConfig, defaultConfig, ENC_PREFIX,
   getUpdateNotified, setUpdateNotified, isPortable, encryptSecret, decryptSecret, isEncrypted, secureStorageStatus, protectSensitiveDataAtRest, applyAutoStart,
-  loadSharedWebdav, saveSharedWebdav, clearSharedWebdav, maskedSharedWebdav, moduleWebdav, sharedEncryptionPassphrase, PASSWORD_MASK,
+  loadSharedWebdav, saveSharedWebdav, clearSharedWebdav, maskedSharedWebdav, moduleWebdav, skillsSyncConfig, sharedEncryptionPassphrase, PASSWORD_MASK,
   normalizeHm, normalizeJitter,
   saveConfigFromUI, OUT_OF_BAND_PROXY_FIELDS,
 };

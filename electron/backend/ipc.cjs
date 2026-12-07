@@ -33,7 +33,7 @@ const secureStore = require("./platform/secure-store.cjs");
 const runtimePlatform = require("./platform/index.cjs");
 
 // 渲染层拿到的密码一律是掩码；保存/测试连接收到精确掩码时回填磁盘真值
-const PASSWORD_MASK = "••••••••";
+const PASSWORD_MASK = config.PASSWORD_MASK;
 
 function maskConfig(c) {
   const out = JSON.parse(JSON.stringify(c));
@@ -132,9 +132,18 @@ function register(ctx) {
 
   // ===== 框架：其它 =====
   ipcMain.handle("get_app_version", () => app.getVersion());
+  // 缓存系统凭据命令探测结果，避免重复同步 execFileSync(where/which) 阻塞主进程
+  let credentialWhichCache = { command: "", path: "", at: 0 };
   ipcMain.handle("get_platform_capabilities", () => {
     const credentialCommand = runtimePlatform.isMac() ? "security" : runtimePlatform.isLinux() ? "secret-tool" : "powershell.exe";
-    const credentialPath = runtimePlatform.process.which(credentialCommand);
+    const now = Date.now();
+    let credentialPath;
+    if (credentialWhichCache.command === credentialCommand && now - credentialWhichCache.at < 60000) {
+      credentialPath = credentialWhichCache.path;
+    } else {
+      credentialPath = runtimePlatform.process.which(credentialCommand);
+      credentialWhichCache = { command: credentialCommand, path: credentialPath, at: now };
+    }
     return capabilities.snapshot({
       runtime: {
         secureStorage: secureStore.status(),
@@ -171,24 +180,7 @@ function register(ctx) {
   ipcMain.handle("open_repo_page", () => updater.openRepo());
 
   ipcMain.handle("webdav_sync", handle(() => {
-    const c = C();
-    // 同步引擎读 cfg.webdav：用统一共享配置组装（凭据 + skills 根目录 + 设备档案）
-    const shared = config.loadSharedWebdav();
-    c.webdav = {
-      endpoint: shared.endpoint,
-      username: shared.username,
-      password: shared.password,
-      root: shared.roots.skills,
-      deviceId: c.webdav.deviceId,
-      deviceName: c.webdav.deviceName,
-    };
-    // S3 兼容存储（issue #89）：带 __s3 标记与桶参数，webdav.cjs 分派到 S3 传输
-    if (shared.type === "s3") {
-      c.webdav.__s3 = true;
-      c.webdav.bucket = shared.s3.bucket;
-      c.webdav.region = shared.s3.region;
-      c.webdav.pathStyle = shared.s3.pathStyle;
-    }
+    const c = config.skillsSyncConfig(C());
     if (remotesync.isRunning()) return fail("同步已在进行中");
     if (!remotesync.configured(c)) return fail("WebDAV 未配置完整（服务器地址 / 账号 / 密码）");
     remotesync.run(c).catch(() => {}); // 后台跑，进度走事件广播；异常已在 run 内收口

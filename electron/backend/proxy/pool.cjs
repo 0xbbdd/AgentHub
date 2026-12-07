@@ -66,27 +66,47 @@ function decoratePackageStates(packages, now) {
  *  只返回派生状态，不落库——落库时机由调用方 poolAccounts 统一收，避免双写 */
 function effectiveStatus(acc, now) {
   now = now || Date.now();
-  if (acc.status === "cooling" && acc.cool_until && acc.cool_until <= now) return "online";
-  if (acc.status === "exhausted" && acc.cool_until && acc.cool_until <= now) return "online";
+  const until = acc.coolUntil != null ? acc.coolUntil : acc.cool_until;
+  if (acc.status === "cooling" && until && until <= now) return "online";
+  if (acc.status === "exhausted" && until && until <= now) return "online";
   return acc.status;
 }
 
 const memLastUsed = new Map(); // accId → 内存最近选号时间戳，消除选号高频同步写放大
 
+function mapPoolAccount(a, now) {
+  const eff = effectiveStatus(a, now);
+  const before = a.status;
+  if (before !== eff) {
+    // cooling 到期的复活清冷却字段；exhausted 到期只回 online，保留 coolUntil（次日 04:00 锚点）
+    store.updateAccount(a.id, before === "cooling" ? { status: "online", coolUntil: 0, coolReason: "" } : { status: "online" });
+  }
+  const latestUsed = Math.max(a.lastUsed || 0, memLastUsed.get(a.id) || 0);
+  return { ...a, status: eff, lastUsed: latestUsed };
+}
+
 /** 渠道号池视图（账号明细 + 派生状态 + 内存最新 lastUsed）。
  *  派生复活（cooling/exhausted 到期回 online）统一在这里落库，调度与视图读同一口径；
  *  必须保持「状态确实变化才写」，否则每轮 pickAccount 都对全池写一遍，SQLite 锁竞争放大 */
 function poolAccounts(channel) {
-  return store.listAccounts(channel).map((a) => {
-    const eff = effectiveStatus(a);
-    const before = a.status;
-    if (before !== eff) {
-      // cooling 到期的复活清冷却字段；exhausted 到期只回 online，保留 coolUntil（次日 04:00 锚点）
-      store.updateAccount(a.id, before === "cooling" ? { status: "online", coolUntil: 0, coolReason: "" } : { status: "online" });
+  const now = Date.now();
+  return store.listAccounts(channel).map((a) => mapPoolAccount(a, now));
+}
+
+/** 一次全表读出全部渠道账号并按 channel 分桶（供 poolView / gatewayStatus 消除按渠道 N+1 查库） */
+function poolAccountsByChannel() {
+  const now = Date.now();
+  const map = new Map();
+  for (const raw of store.listAccounts()) {
+    const acc = mapPoolAccount(raw, now);
+    let list = map.get(acc.channel);
+    if (!list) {
+      list = [];
+      map.set(acc.channel, list);
     }
-    const latestUsed = Math.max(a.lastUsed || 0, memLastUsed.get(a.id) || 0);
-    return { ...a, status: eff, lastUsed: latestUsed };
-  });
+    list.push(acc);
+  }
+  return map;
 }
 
 /** 渠道是否声明「余额 0 不是硬门禁」（Cline：上游允许余额记负——实测欠费 -0.02 仍可用，
@@ -145,9 +165,11 @@ function pickAccount(channel, strategy, excludeIds, maxInFlight) {
       pool2 = idle;
     } else {
       let min = Infinity;
+      pool2 = [];
       for (const a of candidates) {
         const c = inFlight.get(a.id) || 0;
         if (c < min) { min = c; pool2 = [a]; }
+        else if (c === min) pool2.push(a);
       }
     }
   }
@@ -224,7 +246,7 @@ function coolAccountModel(accId, model, untilMs, reason, opts) {
     const hits = cur && cur.until > now ? (cur.hits || 0) + 1 : 0;
     const base = Number(opts.baseMs) > 0 ? Number(opts.baseMs) : untilMs;
     const cap = Number(opts.capMs) > 0 ? Number(opts.capMs) : base * 4;
-    const until = Math.min(base * Math.pow(2, hits), cap);
+    const until = now + Math.min(base * Math.pow(2, hits), cap);
     modelCool.set(key, { until, reason: reason || "", hits });
     store.upsertModelCooldown(accId, lowerModel, until, reason);
     return;
@@ -372,12 +394,34 @@ function accountModelCool(id) {
   return out;
 }
 
-/** 号池聚合视图（号池卡片顶部：总余额/账号数/可用/最早到期/今日消耗，单一数据源实时推导） */
-function poolSummary(channel) {
-  const accs = poolAccounts(channel);
-  const now = Date.now();
-  const online = accs.filter((a) => a.status === "online" && a.hasToken);
-  const expires = accs.map((a) => a.expiresAt).filter((t) => t > 0);
+/** 一次性遍历 modelCool 按账号分桶，消除 poolView 逐账号扫全表的 O(账号 × 负缓存) 开销 */
+function allModelCooldownsByAccount(now) {
+  ensureModelCoolHydrated();
+  const t = now || Date.now();
+  const byAcc = new Map();
+  for (const [k, v] of modelCool) {
+    if (v.until <= t) continue;
+    const sep = k.indexOf("∥");
+    if (sep <= 0) continue;
+    const accKey = k.slice(0, sep);
+    const model = k.slice(sep + 1);
+    let list = byAcc.get(accKey);
+    if (!list) {
+      list = [];
+      byAcc.set(accKey, list);
+    }
+    list.push({ model, until: v.until, reason: v.reason || "" });
+  }
+  return byAcc;
+}
+
+/** 由已取出的账号列表直接推导渠道聚合视图（避免 poolView 对同一渠道查库两遍） */
+function summarizeAccounts(channel, accs, now) {
+  const list = Array.isArray(accs) ? accs : [];
+  const t = now || Date.now();
+  const soonMs = expiringSoonMs();
+  const online = list.filter((a) => a.status === "online" && a.hasToken);
+  const expires = list.map((a) => a.expiresAt).filter((x) => x > 0);
   return {
     channel,
     // -1 = 无限额度哨兵：不进总量（不是负数也不是真余额）
@@ -385,19 +429,24 @@ function poolSummary(channel) {
     // 池内存在 -1 无限账号：cost-first 路由排序把它按超大余额参与（现状 totalCredits 不含 -1，
     // 全无限账号的渠道打分恒为 1 会垫底，付费反而排在免费后面）
     unlimited: online.some((a) => a.credits === -1),
-    accountCount: accs.length,
+    accountCount: list.length,
     onlineCount: online.length,
     earliestExpire: expires.length ? Math.min(...expires) : 0,
-    expiringSoon: accs.some((a) => a.expiresAt > 0 && a.expiresAt - now < expiringSoonMs()),
-    todayReq: accs.reduce((s, a) => s + a.todayReq, 0),
-    todayTokens: accs.reduce((s, a) => s + a.todayTokens, 0),
-    lastCreditsAt: accs.reduce((m, a) => Math.max(m, a.creditsAt || 0), 0),
+    expiringSoon: list.some((a) => a.expiresAt > 0 && a.expiresAt - t < soonMs),
+    todayReq: list.reduce((s, a) => s + a.todayReq, 0),
+    todayTokens: list.reduce((s, a) => s + a.todayTokens, 0),
+    lastCreditsAt: list.reduce((m, a) => Math.max(m, a.creditsAt || 0), 0),
   };
 }
 
+/** 号池聚合视图（号池卡片顶部：总余额/账号数/可用/最早到期/今日消耗，单一数据源实时推导） */
+function poolSummary(channel) {
+  return summarizeAccounts(channel, poolAccounts(channel));
+}
+
 module.exports = {
-  effectiveStatus, deriveAccountCredits, decoratePackageStates, setExpiringSoonDays, expiringSoonMs, poolAccounts, pickAccount, coolAccount, coolAccountMs,
-  coolAccountModel, isModelCooled, accountModelCool, poolSummary, nextDay4AM,
+  effectiveStatus, deriveAccountCredits, decoratePackageStates, setExpiringSoonDays, expiringSoonMs, poolAccounts, poolAccountsByChannel, pickAccount, coolAccount, coolAccountMs,
+  coolAccountModel, isModelCooled, accountModelCool, allModelCooldownsByAccount, summarizeAccounts, poolSummary, nextDay4AM,
   acquireAccount, releaseAccount, inFlightCount, softBackoffMs, noteSessionDead, noteServerError, noteSuccess,
   releaseCool, zeroBalanceUsable,
 };
