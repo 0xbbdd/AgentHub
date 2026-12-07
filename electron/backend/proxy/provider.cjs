@@ -393,7 +393,7 @@ async function probe({ id, accountId, baseUrl, key, model, kind, extraHeaders, e
     baseUrl: base.url,
     models: probeModels,
     extraHeaders: headers.headers,
-    extraBody: (extraBody && typeof extraBody === "object" ? extraBody : {}),
+    extraBody: normalizeBody(extraBody).body,
   });
   const started = Date.now();
   let sample = "";

@@ -274,8 +274,6 @@ function makeCline(channel, deps) {
             emit({ type: "error", status: 502, code: chunk.error.code, message: msg });
             return;
           }
-          // 响应帧 model 回写为客户端请求名（上游回的是承载模型的内部 slug，会暴露内部命名）
-          if (chunk.model) chunk.model = String(model || "");
           const choice = Array.isArray(chunk.choices) && chunk.choices[0];
           if (choice) {
             if (choice.delta && Object.keys(choice.delta).length) {

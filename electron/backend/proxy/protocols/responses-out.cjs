@@ -320,11 +320,13 @@ function create(ctx) {
      */
     endErr(status, message, type, code) {
       lastError = String(message || "网关错误");
-      if (wantStream && res.headersSent) {
-        flushDeferred();
-        closeAll();
-        terminated = true;
-        write(ev("response.failed", { type: "response.failed", response: responsePayload("failed"), sequence_number: seq++ }));
+      if (res.headersSent) {
+        if (wantStream) {
+          flushDeferred();
+          closeAll();
+          terminated = true;
+          write(ev("response.failed", { type: "response.failed", response: responsePayload("failed"), sequence_number: seq++ }));
+        }
         if (!res.writableEnded) res.end();
         return;
       }

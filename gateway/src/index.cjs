@@ -82,9 +82,9 @@ function adminTokenOk(token, expected) {
   return crypto.timingSafeEqual(digest(token), digest(expected));
 }
 
-/** 只读令牌只能读：写端点开头调用；拒绝时已应答并返回 false */
+/** 只读令牌只能读：写端点开头调用；拒绝时已应答并返回 false（fail-closed：仅明确 full 放行） */
 function requireFull(req, res) {
-  if (req.adminScope !== "read") return true;
+  if (req.adminScope === "full") return true;
   res.status(403).json({ ok: false, message: "只读令牌不能执行该操作（需要完整管理 token）" });
   return false;
 }
@@ -146,7 +146,14 @@ async function main() {
   console.log(`✅ [AgentHub Gateway] 反代网关已监听 ${BIND}:${PORT}/v1（chat/completions · messages · responses · models）`);
 
   adminServer = startAdmin();
-  console.log(`✅ [AgentHub Gateway] 管理 API 已监听 ${ADMIN_BIND}:${ADMIN_PORT}（${ADMIN_TOKEN ? "Bearer token 鉴权" : "未设 token，仅回环可达"}）`);
+  const authDesc = ADMIN_TOKEN && ADMIN_READONLY_TOKEN
+    ? "Bearer token + 只读 token 鉴权"
+    : ADMIN_TOKEN
+      ? "Bearer token 鉴权"
+      : ADMIN_READONLY_TOKEN
+        ? "仅只读 token 鉴权"
+        : "未设 token，仅回环可达";
+  console.log(`✅ [AgentHub Gateway] 管理 API 已监听 ${ADMIN_BIND}:${ADMIN_PORT}（${authDesc}）`);
 }
 
 // ===== 管理 API =====
@@ -171,10 +178,10 @@ function handle(fn) {
 
 function adminAuth(req, res, next) {
   // 非 /api 前缀 = UI 静态资源与 SPA 入口（前端代码无敏感），免凭据。
-  // 注意不能用 app.use("/api", adminAuth) 表达：express 会剥掉挂载前缀，PUBLIC_PATHS
-  // 与探针判定将全部失配，HEALTHCHECK 401 会把容器判成不健康
-  if (!req.path.startsWith("/api/")) return next();
-  if (PUBLIC_PATHS.has(req.path)) return next();
+  // 统一小写比较：Express 4 默认大小写不敏感路由，不归一化时 /API/rpc 会绕过 startsWith("/api/")
+  const lowerPath = String(req.path || "").toLowerCase();
+  if (!lowerPath.startsWith("/api/")) return next();
+  if (PUBLIC_PATHS.has(lowerPath)) return next();
   if (!ADMIN_TOKEN && !ADMIN_READONLY_TOKEN) {
     req.adminScope = "full"; // 无令牌 = 仅回环可达，等同全权（保持既有语义）
     return next();
@@ -199,7 +206,8 @@ function registerProbes(app) {
   app.get("/api/readyz", (req, res) => {
     let ready = false;
     try {
-      ready = store.CHANNELS.some((c) => adapters.channelOn(c.id) && pool.poolSummary(c.id).onlineCount > 0);
+      const chList = typeof store.channelList === "function" ? store.channelList() : store.CHANNELS;
+      ready = chList.some((c) => adapters.channelOn(c.id) && pool.poolSummary(c.id).onlineCount > 0);
     } catch { /* 库异常按未就绪 */ }
     res.status(ready ? 200 : 503).json({ ok: ready });
   });
@@ -234,8 +242,8 @@ function registerKeyRoutes(app) {
   app.post("/api/keys", (req, res) => {
     if (!requireFull(req, res)) return;
     try {
-      const { name, route, routeOrder, dailyQuota, rateLimit } = req.body || {};
-      const r = store.createKey({ name, route, routeOrder, dailyQuota, rateLimit });
+      const { name, route, routeOrder, dailyQuota, rateLimit, allowedChannels, allowedModels } = req.body || {};
+      const r = store.createKey({ name, route, routeOrder, dailyQuota, rateLimit, allowedChannels, allowedModels });
       res.status(201).json({ ok: true, id: r.id, secret: r.secret });
     } catch (e) {
       res.status(400).json({ ok: false, message: String((e && e.message) || e) }); // 参数非法 = 400
@@ -306,8 +314,9 @@ function registerConfigRoutes(app) {
     const r = config.saveSharedWebdav(req.body || {});
     res.status(r.ok ? 200 : 400).json(r.ok ? { ok: true, webdav: config.maskedSharedWebdav() } : r);
   }));
-  // 备份：VACUUM INTO 一致性快照（WAL 下直接拷 stats.db 会丢最近事务）
+  // 备份：VACUUM INTO 一致性快照（WAL 下直接拷 stats.db 会丢最近事务）；含全部凭据，仅完整令牌可下
   app.get("/api/backup", handle((req, res) => {
+    if (!requireFull(req, res)) return;
     const target = path.join(os.tmpdir(), `agenthub-stats-${Date.now()}-${crypto.randomBytes(4).toString("hex")}.db`);
     try {
       store.vacuumInto(target);
@@ -328,7 +337,7 @@ function registerRpcRoutes(app) {
       platform: platform.form(),
       version: platform.version(),
       modules: ["proxy"],
-      features: { serviceControl: false, sse: false, fileDialog: false },
+      features: { serviceControl: false, sse: true, fileDialog: false },
       // deny 的文案随清单下发（前端不重复维护提示语）
       commands: Object.fromEntries(
         [...commandTable.keys()].map((cmd) => {
@@ -355,7 +364,13 @@ function registerRpcRoutes(app) {
       return;
     }
     // 桌面 handler 统一形如 (event, args)，且全部不使用 event（实测 0 处），传 null 即可
-    res.json(await handler(null, req.body.args || {}));
+    const out = await handler(null, req.body.args || {});
+    // 只读令牌查 Key 列表时与 GET /api/keys 同口径：绝不回传明文 secret
+    if (req.adminScope === "read" && cmd === "proxy_keys_list" && Array.isArray(out)) {
+      res.json(out.map((k) => (k && typeof k === "object" ? Object.assign({}, k, { secret: undefined }) : k)));
+      return;
+    }
+    res.json(out);
   }));
 }
 
@@ -410,6 +425,7 @@ function registerUiRoutes(app) {
 
 function startAdmin() {
   const app = express();
+  app.set("case sensitive routing", true);
   app.use(express.json({ limit: BODY_LIMIT }));
   app.use(adminAuth);
   registerProbes(app);

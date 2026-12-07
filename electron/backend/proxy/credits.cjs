@@ -58,17 +58,18 @@ async function ensureFreshSecrets(acc, secrets) {
 
 /** 单账号额度刷新：成功回写余额缓存 + credits_history 日快照 */
 async function refreshAccount(id) {
-  const acc = store.getAccount(id);
-  if (!acc) throw new Error("账号不存在");
+  const rawAcc = store.getAccount(id);
+  if (!rawAcc) throw new Error("账号不存在");
+  const acc = store.accountView(rawAcc);
   const adapter = adapters.get(acc.channel);
   if (!adapter) throw new Error(`未知渠道 ${acc.channel}`);
   if (!creditsCapable(acc.channel)) throw new Error(noCreditsMessage(acc.channel));
-  let secrets = store.accountSecrets(acc);
+  let secrets = store.accountSecrets(rawAcc);
   if (!secrets.token) throw new Error("该账号没有凭据");
 
-  let r = await adapter.queryCredits(acc, secrets).catch((e) => ({ error: String((e && e.message) || e) }));
-  // 临期预刷新（RefreshSkew 语义）：JWT 到期前窗口内先刷 token，避免下次对话首请求吃 401
+  // 临期预刷新（RefreshSkew 语义）：JWT 到期前窗口内先刷 token，避免本次查询和下次对话吃 401 且避免双重刷新
   secrets = await ensureFreshSecrets(acc, secrets);
+  let r = await adapter.queryCredits(acc, secrets).catch((e) => ({ error: String((e && e.message) || e) }));
   if (r.unavailable) {
     // 积分服务对该账号不开放（实测 Trae pay/ug 域 code 1001，但同一 token 对话域正常）：
     // 不是凭证失效，账号保持可用，余额不动，只把原因带回去展示。
@@ -91,7 +92,7 @@ async function refreshAccount(id) {
     const rr = await adapters.refreshTokenLocked(acc.channel, acc, secrets).catch(() => ({ ok: false }));
     if (rr.ok) {
       if (!rr.noPersist) store.updateAccount(acc.id, { token: rr.token, refreshToken: rr.refreshToken });
-      secrets = { token: rr.token, refreshToken: rr.refreshToken };
+      secrets = { ...secrets, token: rr.token, refreshToken: rr.refreshToken };
       r = await adapter.queryCredits(acc, secrets).catch((e) => ({ error: String((e && e.message) || e) }));
     }
     if (r.authError) {
@@ -108,7 +109,7 @@ async function refreshAccount(id) {
   // 逐包明细：adapter 返回 packages 时落库，并以包集为单一事实源派生账号级 credits/expiresAt——
   // 剩余 = Σ未过期包剩余，最近到期 = min(剩余>0 且未过期 的包到期)。返回里没有 packages 的渠道
   // （上游接口就不拆包）走原口径，账号级聚合值不受影响。
-  let credits = r.credits;
+  let credits = typeof r.credits === "number" ? r.credits : (typeof r.available === "number" ? r.available : undefined);
   // adapter 明确返回的 expiresAt（含 0 = 无到期/长期有效）要信；只有字段缺省（undefined/null）
   // 才沿用库里旧值。0 被 || 当成缺省会把旧到期时间永久回填——AutoClaw 积分无到期、接口恒回 0，
   // 登录写入的 token 有效期（约 24h）因此清不掉，被 pickAccount 判「余额已到期」锁死（#152）

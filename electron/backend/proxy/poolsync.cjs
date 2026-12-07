@@ -26,7 +26,6 @@
 const fs = require("node:fs");
 const path = require("path");
 const crypto = require("node:crypto");
-const zlib = require("node:zlib");
 const config = require("../config.cjs");
 const store = require("./store.cjs");
 const webdav = require("../webdav.cjs");
@@ -179,6 +178,13 @@ function prepareMetaForExport(meta, channel) {
       };
     } catch { /* 解密异常保留原样 */ }
   }
+  // 解密本机信封加密的 meta 凭据字段（ModelScope Cookie / OAuth 密钥等），随 AES 加密归档跨设备可用
+  for (const secretKey of ["msCookie", "oauthClientSecret"]) {
+    if (typeof cloned[secretKey] === "string" && cloned[secretKey] && config.isEncrypted(cloned[secretKey])) {
+      const plain = config.decryptSecret(cloned[secretKey]);
+      if (plain) cloned[secretKey] = plain;
+    }
+  }
   return cloned;
 }
 
@@ -202,6 +208,11 @@ function restoreMetaForLocal(meta, channel) {
         };
       }
     } catch { /* 封信异常保留原样 */ }
+  }
+  for (const secretKey of ["msCookie", "oauthClientSecret"]) {
+    if (typeof cloned[secretKey] === "string" && cloned[secretKey] && !config.isEncrypted(cloned[secretKey])) {
+      try { cloned[secretKey] = config.encryptSecret(cloned[secretKey]); } catch { /* 加密不可用保持原样 */ }
+    }
   }
   return cloned;
 }
@@ -752,15 +763,17 @@ async function run(opts) {
       ? "回传本机号池（刷新后凭据已轮换）…"
       : (channel ? `打包上传本机号池（仅 ${store.channelDisplay(channel)}）…` : "打包上传本机号池…"));
     checkAborted();
-    const snapshot = exportPool(channel);
-    const zipBuf = encodeArchive(snapshot, w.passphrase);
-    const hash = sha1(zipBuf);
+    // 始终导出本机完整号池写入 archives/${myId}.zip，避免单渠道同步覆盖掉本机其他渠道的远端备份
+    const snapshot = exportPool();
+    // 对稳定载荷计算 hash（排除 exportedAt 与加密随机 IV），上传去重才能真正命中
+    const hash = sha1(Buffer.from(JSON.stringify({ accounts: snapshot.accounts })));
     const fp = keyFingerprint(w.passphrase);
-    const remoteKey = `${w.endpoint}|${w.root}|${channel || "*"}|${fp}`;
-    // 上传跳过条件：内容 hash 一致 + 同远端 + 同渠道范围 + 同密码 + 打包时间晚于密码改动时间
+    const remoteKey = `${w.endpoint}|${w.root}|*|${fp}`;
+    // 上传跳过条件：内容 hash 一致 + 同远端 + 同密码 + 打包时间晚于密码改动时间
     if (persisted.uploadedHash === hash && persisted.uploadedFor === remoteKey && persisted.lastSyncAt >= persisted.keyChangeAt) {
       result.skippedUpload = true;
     } else {
+      const zipBuf = encodeArchive(snapshot, w.passphrase);
       await webdav.put(remoteUrl(w, POOL_DIR, "archives", `${myId}.zip`), w, zipBuf);
       persisted.uploadedHash = hash;
       persisted.uploadedFor = remoteKey;
@@ -837,19 +850,14 @@ async function backupAnchorMid() {
   const mid = String(anchor.remoteMid || "");
   if (!mid) return { action: "skipped", reason: "锚定指纹未初始化" };
   const w = wd();
-  const payload = JSON.stringify({
-    v: 1,
-    deviceMid: mid,
-    deviceName: deviceName(),
-    updatedAt: Date.now(),
-    appVersion: appVersion(),
-  });
-  const hash = sha1(Buffer.from(payload));
+  const stableAnchor = { v: 1, deviceMid: mid, deviceName: deviceName(), appVersion: appVersion() };
+  const hash = sha1(Buffer.from(JSON.stringify(stableAnchor)));
   const st = loadPersisted();
   const forRemote = `${w.endpoint}${w.root}`;
   if (st.uploadedAnchorHash === hash && st.uploadedAnchorFor === forRemote) {
     return { action: "unchanged" };
   }
+  const payload = JSON.stringify({ ...stableAnchor, updatedAt: Date.now() });
   await webdav.ensureDir(remoteUrl(w, POOL_DIR, ANCHOR_REMOTE_DIR), w);
   await webdav.put(remoteUrl(w, POOL_DIR, ANCHOR_REMOTE_DIR, `${deviceId() || "local"}.json`), w, payload);
   savePersisted({ ...st, uploadedAnchorHash: hash, uploadedAnchorFor: forRemote });
@@ -888,9 +896,7 @@ module.exports = { run, cancel, progress, configured, noteRemoved, noteKeyRemove
   // 共享配置同步（自测与诊断用；主流程在 run() 内部调用 runSharedSync）
   exportShared, applyShared, encodeEnvelope, decodeEnvelope, runSharedSync,
   // 号池归档封套（自测用：与共享配置共用同一 encode/decodeEnvelope，去重后靠这组断言守住行为）
-  encodeArchive, decodeArchive,
-  // 合并仲裁（自测用：改名/备注的用户编辑时钟回归，见 scripts/test-pool-edit-clock.cjs）
-  mergeSnapshot };
+  encodeArchive, decodeArchive };
 const SHARED_FILE = "shared-config.json";
 const SHARED_FORMAT = "agenthub-proxy-shared@1";
 // 跨设备应当一致的配置项。设备专属的 port / bind / 并发 / 限速 / 签到开关刻意不含：
@@ -919,6 +925,8 @@ function exportShared() {
     .map((k) => ({
       id: k.id, name: k.name, secret: k.secret, route: k.route, routeOrder: k.routeOrder || "",
       dailyQuota: k.dailyQuota, rateLimit: k.rateLimit,
+      allowedChannels: Array.isArray(k.allowedChannels) ? k.allowedChannels : [],
+      allowedModels: Array.isArray(k.allowedModels) ? k.allowedModels : [],
       enabled: k.enabled, createdAt: k.createdAt,
       updatedAt: k.updatedAt || 0, // LWW 仲裁：改名/改配额/启停靠它传播到其他设备（issue #92）
     }));
@@ -1140,11 +1148,12 @@ async function runSharedSync(w, persisted, result) {
   } catch (e) { result.sharedKeyTombError = String((e && e.message) || e); /* 墓碑同步失败不影响本轮其余部分，留痕可诊断 */ }
   try {
     const shared = exportShared();
-    // hash 只覆盖内容（不含 exportedAt），否则每次同步都因时间戳不同而重传
-    const stable = sha1(Buffer.from(JSON.stringify({ config: shared.config, keys: shared.keys, catalog: shared.catalog })));
+    // hash 覆盖内容 + 远端与密钥指纹，换服务器或换密码时确保重传
+    const sharedRemoteKey = `${w.endpoint}|${w.root}|${keyFingerprint(phrase)}`;
+    const stable = sha1(Buffer.from(JSON.stringify({ config: shared.config, keys: shared.keys, catalog: shared.catalog, remote: sharedRemoteKey })));
     if (!remoteReadOk) {
       result.sharedUploadSkipped = true;
-    } else if (persisted.sharedHash !== stable) {
+    } else if (persisted.sharedHash !== stable || persisted.lastSyncAt < persisted.keyChangeAt) {
       await webdav.put(remoteUrl(w, POOL_DIR, SHARED_FILE), w, encodeEnvelope(shared, phrase));
       persisted.sharedHash = stable;
       result.sharedUploaded = true;

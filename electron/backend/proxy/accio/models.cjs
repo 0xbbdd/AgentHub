@@ -173,7 +173,7 @@ async function refresh(channel, env, force) {
   const token = String((env && env.token) || "").trim();
   if (!token) return { ok: false, message: "该账号没有凭据" };
   const slot = cacheOf(channel);
-  if (!force && slot.at > 0 && Date.now() - slot.at < CACHE_TTL_MS) return { ok: true, unchanged: true };
+  if (!force && slot.at > 0 && Date.now() - slot.at < CACHE_TTL_MS) return { ok: true, unchanged: true, models: slot.models, count: slot.models.length };
 
   const body = { token, supportAutoModel: true };
   let lastError = "";
@@ -207,7 +207,7 @@ async function refresh(channel, env, force) {
 
   slot.at = Date.now();
   slot.models = models;
-  return { ok: true, added: models.length, count: models.length };
+  return { ok: true, models, added: models.length, count: models.length };
 }
 
 module.exports = { list, resolve, refresh, parseCatalog, normalizeEntry, effortPlacement, fallbackModels };

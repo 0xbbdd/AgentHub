@@ -41,6 +41,7 @@ const READ = new Set([
   "proxy_checkin_status",
   "proxy_scan",
   "proxy_autoclaw_captcha_config",
+  "proxy_codearts_welfare_preview",
 ]);
 
 const SERVICE_CONTROL_REASON = "网关在容器里由编排管理，不能从界面启停——请用 docker restart 或 compose 命令";

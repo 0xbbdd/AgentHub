@@ -3241,6 +3241,9 @@ async function beginOAuth(channel, onDone, helpers, opts) {
   if (ch === "catpaw") {
     throw new Error("CatPaw 不支持 OAuth 登录：请先在 CatPaw 客户端登录，再用「从本机软件导入」读取登录态（或粘贴登录态 JSON）");
   }
+  if (ch === "loomy") {
+    throw new Error("Loomy 不支持网页 OAuth 登录：请用「手机验证码登录」");
+  }
   return beginWorkBuddyOAuth(ch, onDone);
 }
 
@@ -3407,7 +3410,9 @@ async function beginAccioOAuth(channel, onDone) {
     timer: setTimeout(() => finishOAuth({ ok: false, message: "登录超时（6 分钟），请重新发起" }), 6 * 60 * 1000),
     submit: async (input) => {
       try {
-        return await settle(input);
+        const r = await settle(input);
+        finishOAuth(r);
+        return r;
       } catch (e) {
         return { ok: false, message: String((e && e.message) || e) };
       }
@@ -3596,7 +3601,9 @@ async function beginCodeArtsOAuth(channel, onDone) {
     submit: async (input) => {
       try {
         const q = typeof input === "string" ? new URLSearchParams(input.split("?")[1] || "") : new URLSearchParams(input || {});
-        return await settle(q);
+        const r = await settle(q);
+        finishOAuth(r);
+        return r;
       } catch (e) {
         return { ok: false, message: String((e && e.message) || e) };
       }
@@ -3622,6 +3629,7 @@ async function loomyLoginWithCode(phone, code, msgid) {
     store.updateAccount(existing.id, {
       token: cred.session,
       status: "online",
+      expiresAt: Date.now() + 14 * 24 * 3600 * 1000,
       coolUntil: 0,
       coolReason: "",
       meta: { ...(existing.meta || {}), ...meta },

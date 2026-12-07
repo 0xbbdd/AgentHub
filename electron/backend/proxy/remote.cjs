@@ -45,8 +45,8 @@ function sanitizeBaseUrl(raw) {
 }
 
 function isPrivateHost(host) {
-  const h = String(host || "").toLowerCase();
-  if (h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]") return true;
+  const h = String(host || "").toLowerCase().replace(/^\[|\]$/g, "");
+  if (h === "localhost" || h === "127.0.0.1" || h === "::1") return true;
   if (/^10\.\d+\.\d+\.\d+$/.test(h)) return true;
   if (/^192\.168\.\d+\.\d+$/.test(h)) return true;
   if (/^172\.(1[6-9]|2\d|3[01])\.\d+\.\d+$/.test(h)) return true;

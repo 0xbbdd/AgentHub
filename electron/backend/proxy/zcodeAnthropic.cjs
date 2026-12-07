@@ -248,7 +248,14 @@ function createSseBridge(emit) {
       return;
     }
     if (type === "content_block_stop") {
-      return; // tool_use 收尾无需动作（arguments 已按增量发出）
+      // 无参工具调用可能没有 input_json_delta，在 block 结束时补发工具头与空对象参数，避免静默丢失
+      const idx = Number(data.index) || 0;
+      const acc = toolAcc.get(idx);
+      if (acc && !acc.emittedHead) {
+        emitToolHead(idx);
+        emit({ type: "delta", delta: { tool_calls: [{ index: acc.toolIndex, function: { arguments: "{}" } }] } });
+      }
+      return;
     }
     if (type === "message_delta") {
       const usage = data.usage || {};

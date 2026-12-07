@@ -69,15 +69,16 @@ async function queryBalance(env, fetchImpl) {
     wallets[1].limit = dailyLimit;
   }
   // credits 固定两行（与 wallets 同序同口径）：永久在前、每日在后；daily:true 是界面「每日重置」判据
-  const credits = [
+  const creditItems = [
     { name: "永久积分", remain: permanent },
     { name: "每日赠送积分", remain: daily, daily: true },
   ];
   return {
+    credits: permanent + daily,
     available: permanent + daily,
     unit: "积分",
     wallets,
-    credits,
+    creditItems,
     raw: payload,
   };
 }

@@ -76,7 +76,8 @@ async function refreshToken(env) {
     const { jwtDecode } = require("../util.cjs");
     const payload = jwtDecode(token);
     if (payload && payload.exp) expiresAt = Number(payload.exp) * 1000;
-    if (payload && payload.user_id) userId = String(payload.user_id);
+    const uid = payload && (payload.uid || (payload.payload && payload.payload.user_id));
+    if (uid) userId = String(uid);
   } catch { /* 非 JWT 形态：到期未知，不阻断 */ }
   return { ok: true, token, refreshToken: nextRt, expiresAt, userId, noPersist: true };
 }

@@ -115,6 +115,7 @@ async function queryBalance(channel, env) {
   if (countdown != null && countdown > 0) wallet.detail = `${humanizeSeconds(countdown)} 后重置`;
 
   return {
+    credits: typeof remain === "number" ? remain : -1,
     available: null, // 上游只有百分比，没有绝对剩余量（按契约给 null）
     unit: "%",
     wallets: [wallet],

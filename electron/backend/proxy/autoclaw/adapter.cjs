@@ -231,8 +231,6 @@ function makeAutoClaw(channel, deps) {
             emit({ type: "error", status: 502, code: chunk.error.code, message: msg });
             return;
           }
-          // 上游 sse_model_rewrite：响应帧 model 回写为客户端请求名（chunk 里是路由 ID，会暴露内部命名）
-          if (chunk.model) chunk.model = String(model || "");
           const choice = Array.isArray(chunk.choices) && chunk.choices[0];
           if (choice) {
             if (choice.delta && Object.keys(choice.delta).length) {

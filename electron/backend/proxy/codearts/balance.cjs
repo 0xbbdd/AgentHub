@@ -92,7 +92,7 @@ async function queryBalance(base, credential) {
   for (const w of wallets) {
     if (typeof w.balance === "number" && w.balance >= 0) available += w.balance;
   }
-  return { available, unit: "", wallets };
+  return { credits: available, available, unit: "", wallets };
 }
 
 module.exports = { queryBalance };

@@ -31,6 +31,22 @@ const hostPlatform = require("../platform/index.cjs");
  * Cosy-MachineOS 的取值口径：客户端用 Windows 内核版本号（实测 "10.0.26200.0"）。
  * os.release() 直接给这个值；非 Windows 平台回落到 platform+arch（服务端只做存在性校验）。
  */
+function campaignHeaders(c, account, secrets, risk, U) {
+  return {
+    Authorization: `Bearer ${secrets.token}`,
+    Accept: "application/json",
+    "User-Agent": c.userAgent || "Qoder",
+    "Cosy-ClientType": "10",
+    "Cosy-Version": c.cosyVersion || "0.4.3",
+    "Cosy-MachineId": (account.meta && account.meta.machineId) || account.machineId || "",
+    "Cosy-MachineOS": osVersion(),
+    "Cosy-MachineHostname": U.byteSafeHeaderValue(os.hostname()),
+    "Cosy-MachineToken": risk.machineToken,
+    "Cosy-MachineType": risk.machineType,
+    "Cosy-MachineCode": risk.machineCode,
+  };
+}
+
 function osVersion() {
   try {
     return hostPlatform.hostFingerprint();
@@ -394,7 +410,7 @@ function makeQoder(product, deps) {
       }
       const models = [...seen.values()];
       if (!models.length) return { ok: false, message: "目录为空（结构可能已变更）" };
-      return { ok: true, models, scene: DEFAULT_SCENE, modelCount: Object.keys(seen).length };
+      return { ok: true, models, scene: DEFAULT_SCENE, modelCount: seen.size };
     },
 
     /** 非签名基础头（签名头由 chat() 内 wasm 产出，禁止在此构造） */
@@ -652,19 +668,7 @@ function makeQoder(product, deps) {
         // 风控身份拿不到（客户端未装/已卸载）→ 如实回报，不降级尝试（降级必然 401/静默 false）
         return { ok: false, unavailable: true, message: "需安装 Qoder 客户端（领取接口要求其风控身份 runtime-info.exe）" };
       }
-      const hdrs = {
-        Authorization: `Bearer ${secrets.token}`,
-        Accept: "application/json",
-        "User-Agent": c.userAgent || "Qoder",
-        "Cosy-ClientType": "10",
-        "Cosy-Version": c.cosyVersion || "0.4.3",
-        "Cosy-MachineId": (account.meta && account.meta.machineId) || account.machineId || "",
-        "Cosy-MachineOS": osVersion(),
-        "Cosy-MachineHostname": U.byteSafeHeaderValue(os.hostname()),
-        "Cosy-MachineToken": risk.machineToken,
-        "Cosy-MachineType": risk.machineType,
-        "Cosy-MachineCode": risk.machineCode,
-      };
+      const hdrs = campaignHeaders(c, account, secrets, risk, U);
       const listUrl = `${String(base).replace(/\/+$/, "")}/sash/api/v1/me/campaigns?forceRefresh=true`;
       let list;
       try {
@@ -765,19 +769,7 @@ function makeQoder(product, deps) {
       const uid = (account && account.uid) || "";
       const risk = auth.readRiskIdentity ? auth.readRiskIdentity(product, uid) : null;
       if (!risk) return { unavailable: true, message: "需安装 Qoder 客户端（风控身份不可用）" };
-      const hdrs = {
-        Authorization: `Bearer ${secrets.token}`,
-        Accept: "application/json",
-        "User-Agent": c.userAgent || "Qoder",
-        "Cosy-ClientType": "10",
-        "Cosy-Version": c.cosyVersion || "0.4.3",
-        "Cosy-MachineId": (account.meta && account.meta.machineId) || account.machineId || "",
-        "Cosy-MachineOS": osVersion(),
-        "Cosy-MachineHostname": U.byteSafeHeaderValue(os.hostname()),
-        "Cosy-MachineToken": risk.machineToken,
-        "Cosy-MachineType": risk.machineType,
-        "Cosy-MachineCode": risk.machineCode,
-      };
+      const hdrs = campaignHeaders(c, account, secrets, risk, U);
       try {
         const list = await httpJson(`${String(base).replace(/\/+$/, "")}/sash/api/v1/me/campaigns?forceRefresh=true`, { method: "GET", headers: hdrs });
         if (list.status === 401 || list.status === 403) return { authError: true, message: "凭证失效" };

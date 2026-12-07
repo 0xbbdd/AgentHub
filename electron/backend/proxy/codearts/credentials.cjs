@@ -57,20 +57,32 @@ function credentialFrom(account, secrets) {
   };
 }
 
+function parseExpiryMs(v) {
+  if (typeof v === "number") return Number.isFinite(v) && v > 0 ? v : 0;
+  if (typeof v === "string" && v.trim()) {
+    const n = Number(v);
+    if (Number.isFinite(n) && n > 0) return n;
+    const p = Date.parse(v);
+    return Number.isFinite(p) && p > 0 ? p : 0;
+  }
+  return 0;
+}
+
 /** 凭据整块 → store 的两个加密列。DPoP 私钥与 PKCE verifier 也在整块里：
  *  只存 AK/SK/STS 的账号一小时后必然续不回来，等于一次性凭据。 */
 function toStoreFields(credential) {
+  const expiresMs = parseExpiryMs(credential.expires_at);
   return {
     token: JSON.stringify({
       accessKeyId: credential.access_key_id,
       secretAccessKey: credential.secret_access_key,
       securityToken: credential.security_token,
       refreshToken: credential.refresh_token,
-      expiresAt: credential.expires_at,
+      expiresAt: expiresMs,
       oauthContext: credential.oauth_context || null,
     }),
     refreshToken: credential.refresh_token,
-    expiresAt: credential.expires_at,
+    expiresAt: expiresMs,
   };
 }
 
@@ -92,6 +104,7 @@ function inheritIdentity(fresh, existing) {
   const fromJwt = oauth.identityFromRefreshToken(fresh.refresh_token);
   return {
     ...fresh,
+    expires_at: parseExpiryMs(fresh.expires_at),
     domain_id: fresh.domain_id || (fromJwt && fromJwt.domain_id) || existing.domain_id || "",
     user_id: fresh.user_id || (fromJwt && fromJwt.user_id) || existing.user_id || "",
     user_name: fresh.user_name || (fromJwt && fromJwt.user_name) || existing.user_name || "",

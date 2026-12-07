@@ -180,12 +180,16 @@ function makeCodeArts(deps) {
         throw e;
       }
 
+      let emittedFinish = false;
       try {
         await pumpSse(resp, (_event, raw) => {
           if (!settled) { settled = true; cancelTimer(); }
           if (!raw) return;
           if (raw === streamFault.DONE_SENTINEL) {
-            emit({ type: "finish", reason: toolAccum.length ? "tool_calls" : "stop" });
+            if (!emittedFinish) {
+              emittedFinish = true;
+              emit({ type: "finish", reason: toolAccum.length ? "tool_calls" : "stop" });
+            }
             return;
           }
           // 流内错误信封：不能当内容发出去（判错就丢账号）
@@ -212,9 +216,9 @@ function makeCodeArts(deps) {
           }
           if (Array.isArray(delta.tool_calls)) {
             for (const call of delta.tool_calls) {
-              const idx = Number(call.index) || toolAccum.length;
-              toolAccum[idx] = toolAccum[idx] || { id: "", name: "", arguments: "" };
-              const slot = toolAccum[idx];
+              const rawIdx = call.index != null && Number.isFinite(Number(call.index)) ? Number(call.index) : toolAccum.length;
+              toolAccum[rawIdx] = toolAccum[rawIdx] || { id: "", name: "", arguments: "" };
+              const slot = toolAccum[rawIdx];
               if (call.id) slot.id = call.id;
               if (call.function && call.function.name) slot.name = call.function.name;
               if (call.function && typeof call.function.arguments === "string") slot.arguments += call.function.arguments;
@@ -225,6 +229,7 @@ function makeCodeArts(deps) {
             }
           }
           if (choice && choice.finish_reason) {
+            emittedFinish = true;
             emit({ type: "finish", reason: choice.finish_reason });
           }
           if (chunk.usage) {
@@ -252,12 +257,12 @@ function makeCodeArts(deps) {
       return result;
     },
 
-    // 上游错误分类（扩展点）：额度 → 403 换号；限流 → 429；AK/SK 失效 → 401 续期
+    // 上游错误分类（扩展点）：对齐 server.cjs 规范枚举
     classifyError(e) {
       const status = Number(e && e.status) || 0;
-      if (status === 403 || (e && e.code === "insufficient_quota")) return { kind: "quota", switchable: true, status: 403 };
-      if (status === 429) return { kind: "quota", switchable: true, status: 429 };
-      if (status === 401 || status === 403) return { kind: "auth", switchable: false, status: 401 };
+      if (status === 403 || (e && e.code === "insufficient_quota")) return { kind: "credit", switchable: true, status: 402 };
+      if (status === 429) return { kind: "rate", switchable: true, status: 429 };
+      if (status === 401) return { kind: "relogin", switchable: true, status: 401 };
       return null;
     },
 
@@ -265,7 +270,7 @@ function makeCodeArts(deps) {
     async fetchModels(account, secrets, opts) {
       const c = cfg();
       const base = String(c.base || "https://snap-access.cn-north-4.myhuaweicloud.com").replace(/\/+$/, "");
-      const fresh = await credentials.ensureFresh(account, secrets, false);
+      const fresh = await credentialOf(account, secrets, false);
       if (!fresh.ok) return { ok: false, message: fresh.message };
       const credential = fresh.credential;
       if (!credentials.valid(credential)) return { ok: false, message: "CodeArts 账号缺少可用的临时凭据，请重新登录" };
@@ -293,11 +298,17 @@ function makeCodeArts(deps) {
         const url = `${base}/v1/model/builtin`;
         const payload = null;
         const signed = signer.sign("GET", url, [["Content-Type", "application/json"], ["Agent-Type", "PromptCenter"]], Buffer.alloc(0), credential, false);
-        const resp = await (globalThis.fetch)(url, { method: "GET", headers: Object.fromEntries(signed) });
-        if (resp.ok) {
-          const data = await resp.json().catch(() => null);
-          const list = data && Array.isArray(data.models) ? data.models : (Array.isArray(data) ? data : []);
-          for (const m of list) builtinModels.push({ id: m.model_id || m.id, name: m.model_name || m.name, images: m.multimodal === true });
+        const ac = new AbortController();
+        const timer = setTimeout(() => ac.abort(), 15000);
+        try {
+          const resp = await (globalThis.fetch)(url, { method: "GET", headers: Object.fromEntries(signed), signal: ac.signal });
+          if (resp.ok) {
+            const data = await resp.json().catch(() => null);
+            const list = data && Array.isArray(data.models) ? data.models : (Array.isArray(data) ? data : []);
+            for (const m of list) builtinModels.push({ id: m.model_id || m.id, name: m.model_name || m.name, images: m.multimodal === true });
+          }
+        } finally {
+          clearTimeout(timer);
         }
       } catch { /* builtin 源失败不阻断 */ }
 
@@ -323,9 +334,10 @@ function makeCodeArts(deps) {
         try { all = JSON.parse(fs.readFileSync(file, "utf8")); } catch { /* 新建 */ }
         all[channel] = { syncedAt: Date.now(), models: merged };
         fs.writeFileSync(file, JSON.stringify(all, null, 2), "utf8");
+        if (typeof rules.reload === "function") rules.reload("catalog.json");
       } catch { /* 落盘失败不阻断，内存态已生效 */ }
 
-      return { ok: true, added: merged.length, count: merged.length };
+      return { ok: true, models: merged, added: merged.length, count: merged.length };
     },
 
     // 额度查询：两份账（订阅统计 + 福利池），见 balance.cjs

@@ -337,7 +337,7 @@ async function attemptChat(channel, acc, model, body, emit, meta) {
         store.updateAccount(acc.id, r.noPersist
           ? { status: "online", coolUntil: 0, coolReason: "" }
           : { token: r.token, refreshToken: r.refreshToken, status: "online", coolUntil: 0, coolReason: "" });
-        return await send({ token: r.token, refreshToken: r.refreshToken });
+        return await send({ ...secrets, token: r.token, refreshToken: r.refreshToken });
       }
       // 触发计数与冷却交给 catch 侧的 applyCool 统一处理（classifyUpstream → relogin），
       // 这里只如实抛出：是短冷却重试还是判废由计数决定
@@ -589,7 +589,9 @@ function applyCool(accId, model, cls, message) {
       pool.coolAccountModel(accId, model, 6 * 3600000, message, { backoff: true, baseMs: 6 * 3600000, capMs: 24 * 3600000 }); // 11102：6h 起指数封顶 24h
       return;
     case "rate": {
-      const until = cls.resetMs || (cls.retryAfterMs || 0) || (Date.now() + pool.softBackoffMs(accId));
+      const until = cls.resetMs
+        || (cls.retryAfterMs > 0 ? Date.now() + cls.retryAfterMs : 0)
+        || (Date.now() + pool.softBackoffMs(accId));
       pool.coolAccountMs(accId, until, message);
       return;
     }
@@ -1126,6 +1128,7 @@ async function handleChat(req, res, settings, surface, convNotes) {
             // 就地收尾，本轮以错误结束，由客户端下一次请求自然重试
             if (sentDelta || ttftMs) {
               fatalErr = Object.assign(new Error(`上游流已输出后中断：${String((e && e.message) || "未知错误").slice(0, 200)}`), { status: 502 });
+              lastErr = fatalErr;
               markAttempt("interrupted");
               break;
             }
@@ -1409,7 +1412,20 @@ function buildApp(settings) {
 
   // 官方文档把 count_tokens 列为可选（缺了客户端退化成字符估算）。这里用网关自己的
   // length/4 口径实现——与客户端兜底同量级，胜在 /status 与统计页能看到同一个数。
-  app.post("/v1/messages/count_tokens", (req, res) => res.json(anthropicIn.countTokens(req.body || {})));
+  app.post("/v1/messages/count_tokens", (req, res) => {
+    if (settings().enableAnthropic === false) {
+      return res.status(404).json({ type: "error", error: { type: "not_found_error", message: "该网关未启用 /v1/messages" } });
+    }
+    const keyed = ANTHROPIC_SURFACE.readKey(req) || {};
+    if (keyed.error) {
+      return res.status(401).json({ type: "error", error: { type: "authentication_error", message: keyed.error } });
+    }
+    const key = keyed.key ? store.findKeyBySecret(keyed.key) : null;
+    if (!key || !key.enabled) {
+      return res.status(401).json({ type: "error", error: { type: "authentication_error", message: key ? "API Key 已停用" : "无效的 API Key" } });
+    }
+    return res.json(anthropicIn.countTokens(req.body || {}));
+  });
 
   // Responses 入口（Codex CLI）：Codex 已删除 wire_api="chat"，没有这一层就只能靠 CC Switch 翻译。
   // enableResponses 与 enableAnthropic 同性质——默认开的紧急止血开关，关掉即回到「该端点不存在」。
@@ -1454,9 +1470,10 @@ function buildApp(settings) {
     res.json({ object: "list", data: adapters.listableModels(st).filter((m) => (m.sources || []).some(channelHasAnyAccount)) });
   });
 
-  // 探活：无健康渠道时 503（只看启用渠道：全关时探活如实报不可用）
+  // 探活：无健康渠道时 503（只看启用渠道，含自定义供应商）
   app.get("/healthz", (_req, res) => {
-    const healthy = store.CHANNELS.some((c) => adapters.channelOn(c.id) && pool.poolSummary(c.id).onlineCount > 0);
+    const chList = typeof store.channelList === "function" ? store.channelList() : store.CHANNELS;
+    const healthy = chList.some((c) => adapters.channelOn(c.id) && pool.poolSummary(c.id).onlineCount > 0);
     res.status(healthy ? 200 : 503).json({ ok: healthy });
   });
 

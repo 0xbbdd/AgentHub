@@ -253,14 +253,7 @@ function create(ctx) {
       const delta = d || {};
       const substantive = util.hasConsumableDelta(delta);
       if (substantive) flushDeferred();
-      if (!wantStream) {
-        // 非流式也要完整走一遍同样的累积逻辑，只是不写字节：
-        // 写字节的两条分支（textDelta 等）在 opened=false 时只会进 deferred，endOk 前统一丢弃
-        if (delta.reasoning_content) thinkingDelta(delta.reasoning_content);
-        if (delta.content) textDelta(delta.content);
-        if (Array.isArray(delta.tool_calls) && delta.tool_calls.length) toolDelta(delta.tool_calls);
-        return substantive;
-      }
+      // 流式与非流式共用同一累积逻辑（非流式在 opened=false 时只进 deferred，endOk 前统一丢弃）
       if (delta.reasoning_content) thinkingDelta(delta.reasoning_content);
       if (delta.content) textDelta(delta.content);
       if (Array.isArray(delta.tool_calls) && delta.tool_calls.length) toolDelta(delta.tool_calls);
@@ -344,10 +337,12 @@ function create(ctx) {
      */
     endErr(status, message) {
       const type = ERROR_TYPE_BY_STATUS[Number(status)] || "api_error";
-      if (wantStream && res.headersSent) {
-        flushDeferred();
-        terminated = true;
-        write(ev("error", errObj(message, type)));
+      if (res.headersSent) {
+        if (wantStream) {
+          flushDeferred();
+          terminated = true;
+          write(ev("error", errObj(message, type)));
+        }
         if (!res.writableEnded) res.end();
         return;
       }

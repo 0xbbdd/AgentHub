@@ -189,12 +189,27 @@ function proxyUri(item) {
   const user = item.username ? encodeURIComponent(item.username) : "";
   const pass = item.passwordEnc ? encodeURIComponent(config.decryptSecret(item.passwordEnc) || "") : "";
   const auth = user ? `${user}${pass ? `:${pass}` : ""}@` : "";
-  return `${protocol}://${auth}${item.host}:${port}`;
+  const rawHost = String(item.host).trim();
+  const host = rawHost.includes(":") && !rawHost.startsWith("[") ? `[${rawHost}]` : rawHost;
+  return `${protocol}://${auth}${host}:${port}`;
 }
 
-/** 缓存键：协议 + 主机 + 端口（不含凭证，理由见模块头） */
+/** 缓存键：按 id + 协议/主机/端口 + 凭据摘要隔离（不含明文密码，避免同 host:port 凭据串用或改密残留） */
 function cacheKey(item) {
-  return `${item.protocol === "socks5" ? "socks5" : "http"}://${item.host}:${Number(item.port)}`;
+  const credHash = item && (item.username || item.passwordEnc)
+    ? crypto.createHash("sha256").update(`${item.username || ""}\0${item.passwordEnc || ""}`).digest("hex").slice(0, 12)
+    : "";
+  return `${item.protocol === "socks5" ? "socks5" : "http"}://${item.host}:${Number(item.port)}#${credHash}`;
+}
+
+function evictAgent(item) {
+  if (!item) return;
+  const key = cacheKey(item);
+  const hit = agents.get(key);
+  if (hit) {
+    agents.delete(key);
+    try { hit?.agent?.close?.(); } catch { /* ignore */ }
+  }
 }
 
 // ===== 出口选择 =====
@@ -383,6 +398,8 @@ function save(raw) {
     if (typeof raw.password === "string" && raw.password !== "") next.passwordEnc = config.encryptSecret(raw.password);
     state.items[idx] = next;
     writeState(state);
+    evictAgent(cur);
+    evictAgent(next);
     oplog.log("info", "网络代理", `已更新出口「${fields.name}」（${fields.protocol} ${fields.host}:${fields.port}）`);
     return { ok: true, item: describe(next) };
   }
@@ -412,6 +429,7 @@ function remove(raw) {
     if (state.mode === "fixed") state.mode = "off";
   }
   writeState(state);
+  evictAgent(gone);
   oplog.log("info", "网络代理", `已删除出口「${gone.name || id}」`);
   return { ok: true };
 }
@@ -436,10 +454,12 @@ async function test(raw) {
     const item = state.items.find((it) => it.id === id);
     if (!item) throw new Error("代理不存在（可能已被删除）");
     const result = await testEgress(item, state.settings);
-    const idx = state.items.findIndex((it) => it.id === id);
+    // 重新读取最新状态再写回，避免 21s 探测期间的并发 save/remove/toggle 被旧快照覆盖
+    const latest = readState();
+    const idx = latest.items.findIndex((it) => it.id === id);
     if (idx >= 0) {
-      state.items[idx] = { ...state.items[idx], lastTest: { ...result, at: Date.now() } };
-      writeState(state);
+      latest.items[idx] = { ...latest.items[idx], lastTest: { ...result, at: Date.now() } };
+      writeState(latest);
     }
     oplog.log(result.success ? "info" : "warn", "网络代理",
       `测试出口「${item.name || id}」${result.success ? `通过（HTTP ${result.status}${result.ip ? ` · 出口 ${result.ip}` : ""} · ${result.durationMs}ms）` : `失败：${result.error}`}`);

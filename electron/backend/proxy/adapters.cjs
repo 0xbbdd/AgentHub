@@ -1606,7 +1606,9 @@ function makeWorkBuddy(channelId) {
         if (s && !bases.includes(s)) bases.push(s);
       }
       let creds = secrets;
+      let lastRes = { ok: false, status: 0, data: null, message: "上游无可用响应" };
       for (let pass = 0; pass < 2; pass++) {
+        let saw401 = false;
         for (const base of bases) {
           for (const p of paths) {
             const r = await httpJson(`${base}${p}`, {
@@ -1614,16 +1616,27 @@ function makeWorkBuddy(channelId) {
               headers: this.billingHeaders(account, creds),
               body: body || "{}",
             }).catch((e) => ({ ok: false, status: 0, data: null, message: String((e && e.message) || e) }));
-            if (r.status === 401 && pass === 0) break; // 换 token 后重来
-            return r;
+            lastRes = r;
+            if (r.status === 401 && pass === 0) {
+              saw401 = true;
+              break; // 换 token 后重来
+            }
+            if (r.ok || (r.status && r.status !== 404 && r.status < 500)) return r;
           }
+          if (saw401) break;
         }
+        if (!saw401) return lastRes;
         // 401 走单飞刷新（与 server/credits 侧共享互斥，防并发轮换互相践踏）
         const rr = await refreshTokenLocked(this.id, account, creds).catch(() => ({ ok: false }));
         if (!rr.ok) return { ok: false, status: 401, data: null, message: rr.message };
-        creds = { token: rr.token, refreshToken: rr.refreshToken };
+        if (!rr.noPersist && account && account.id) {
+          try {
+            require("./store.cjs").updateAccount(account.id, { token: rr.token, refreshToken: rr.refreshToken });
+          } catch { /* 回写失败不阻断本次请求 */ }
+        }
+        creds = { ...creds, token: rr.token, refreshToken: rr.refreshToken };
       }
-      return { ok: false, status: 0, data: null, message: "上游无可用响应" };
+      return lastRes;
     },
 
     // ===== 国际版每日活跃（keepalive）=====
@@ -1950,16 +1963,7 @@ function raccoonIdentity(account) {
   };
 }
 
-/** HTTP header 值只能是 latin-1（ByteString）：非 ASCII 码点一律百分号编码。
- *  否则中文标题会让 Node fetch 直接抛
- *    Cannot convert argument to a ByteString because the character at index 0 has a value of 24110 ...
- *  请求根本没发出去，却因 catch 分支把账号罚进冷却（表现为「渠道冷却 / 池中无可用账号」）。
- *  用 Array.from 按码点迭代，避免把 emoji 的代理对拆成孤立 surrogate 使 encodeURIComponent 抛 URIError。 */
-function latin1HeaderValue(v) {
-  return Array.from(String(v == null ? "" : v))
-    .map((ch) => (/[\x20-\x7E]/.test(ch) ? ch : encodeURIComponent(ch)))
-    .join("");
-}
+const latin1HeaderValue = util.byteSafeHeaderValue;
 
 /** LLM 请求头（box-agent 链路）：六头 + 会话关联头 + Bearer。仅 x-client-* 给官方域用 */
 function raccoonChatHeaders(c, account, secrets, sessionId, turnId, title) {
@@ -5089,7 +5093,6 @@ function mergedModels(cfg) {
  *  原实现命中即 return，用户一旦给某模型配了反向映射，它的备选就只剩映射里的渠道（issue #78）。 */
 function modelOwners(model, cfg) {
   const c = cfg || proxyConfig();
-  const rev = c.modelReverseAliases || {};
   const lower = String(model || "").toLowerCase();
   const mapped = [];
   const entry = reverseAliasEntry(model, c);

@@ -34,7 +34,7 @@ const refreshMod = require("./refresh.cjs");
 const balance = require("./balance.cjs");
 
 function makeAccio(channel, deps) {
-  const { fetchStream, pumpSse, httpJson, rules, util, firstByteBudgetMs } = deps;
+  const { fetchStream, pumpSse, rules, firstByteBudgetMs } = deps;
   const cfg = () => (rules.get("headers.json") || {})[channel] || {};
   const region = endpoints.regionOf(channel);
 
@@ -164,8 +164,8 @@ function makeAccio(channel, deps) {
               emit({ type: "delta", delta: { reasoning_content: delta.text } });
             } else if (delta.kind === "tool_call") {
               const d = {};
-              if (delta.id !== undefined) d.tool_calls = [{ index: delta.index, id: delta.id, type: "function", function: { name: delta.name || "", arguments: "" } }];
-              else if (delta.name !== undefined) d.tool_calls = [{ index: delta.index, type: "function", function: { name: delta.name, arguments: "" } }];
+              if (delta.id !== undefined) d.tool_calls = [{ index: delta.index, id: delta.id, type: "function", function: { name: delta.name || "", arguments: delta.arguments || "" } }];
+              else if (delta.name !== undefined) d.tool_calls = [{ index: delta.index, type: "function", function: { name: delta.name, arguments: delta.arguments || "" } }];
               else d.tool_calls = [{ index: delta.index, function: { arguments: delta.arguments || "" } }];
               emit({ type: "delta", delta: d });
             }
@@ -185,13 +185,13 @@ function makeAccio(channel, deps) {
       throw Object.assign(new Error("Accio 走会话式转发，不走单请求路径（内部错误：编排层未按 stateful 分流）"), { status: 503 });
     },
 
-    // 上游错误分类（扩展点）：401/403 → auth；429 → quota；额度文案 → quota
+    // 上游错误分类（扩展点）：对齐 server.cjs 规范枚举，确保 401 走 3 次判废且可换号、429 走限流冷却
     classifyError(e) {
       const status = Number(e && e.status) || 0;
-      if (status === 401 || status === 403) return { kind: "auth", switchable: false, status: 401 };
-      if (status === 429) return { kind: "quota", switchable: true, status: 429 };
+      if (status === 401 || status === 403) return { kind: "relogin", switchable: true, status: 401 };
+      if (status === 429) return { kind: "rate", switchable: true, status: 429 };
       const kind = protocol.classifyUpstreamError(status, (e && e.message) || "");
-      if (kind === "quota") return { kind: "quota", switchable: true, status: 429 };
+      if (kind === "quota") return { kind: "credit", switchable: true, status: 402 };
       return null;
     },
 

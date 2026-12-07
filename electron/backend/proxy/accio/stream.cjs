@@ -219,33 +219,4 @@ class Translator {
   }
 }
 
-// SSE 帧：data: {json}\n\n / 流结束帧 data: [DONE]\n\n
-function sseFrame(value) {
-  return `data: ${value}\n\n`;
-}
-function sseDone() {
-  return "data: [DONE]\n\n";
-}
-
-// 逐行缓冲（跨分片半行拼接）；首帧预读换手时必须 takePending 交出半行尾巴，否则续传方会把后半截当新行、这一帧静默丢掉
-class LineBuffer {
-  constructor() { this.pending = ""; }
-  push(chunk) {
-    this.pending += String(chunk || "");
-    const lines = [];
-    let index;
-    while ((index = this.pending.indexOf("\n")) >= 0) {
-      const line = this.pending.slice(0, index + 1);
-      this.pending = this.pending.slice(index + 1);
-      lines.push(line.replace(/[\r\n]+$/, ""));
-    }
-    return lines;
-  }
-  takePending() {
-    const p = this.pending;
-    this.pending = "";
-    return p;
-  }
-}
-
-module.exports = { parseFrame, frameIsError, frameErrorText, parseUsage, Translator, sseFrame, sseDone, LineBuffer };
+module.exports = { parseFrame, frameIsError, frameErrorText, parseUsage, Translator };

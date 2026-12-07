@@ -53,8 +53,8 @@ function splitRateSuffix(name) {
   const num = inner.startsWith("x") || inner.startsWith("X") ? inner.slice(1).trim() : null;
   if (!num || !/[0-9]/.test(num) || !/^[0-9.]+$/.test(num)) return { name, rate: null };
   const cleaned = body.trimEnd();
-  const rate = `x${num}`;
-  return { name: cleaned || name, rate };
+  const rate = Number(num);
+  return { name: cleaned || name, rate: Number.isFinite(rate) && rate > 0 ? rate : null };
 }
 
 function capsBool(caps, key) {
@@ -127,7 +127,7 @@ function entries(rulesDir, channel) {
 async function refresh(env, rulesDir, channel, force, fetchImpl) {
   const session = String((env && env.session) || "").trim();
   if (!session) return { ok: false, message: "该账号没有凭据" };
-  if (!force && cache.at > 0 && Date.now() - cache.at < TTL_MS) return { ok: true, unchanged: true };
+  if (!force && cache.at > 0 && Date.now() - cache.at < TTL_MS) return { ok: true, unchanged: true, models: cache.models, count: cache.models.length };
   let payload;
   try {
     payload = await client.tokenRequest("GET", MODELS_PATH, session, null, "模型目录查询", fetchImpl);
@@ -148,7 +148,7 @@ async function refresh(env, rulesDir, channel, force, fetchImpl) {
     all[channel] = { syncedAt: cache.at, models };
     fs.writeFileSync(file, JSON.stringify(all, null, 2), "utf8");
   } catch { /* 落盘失败不阻断，内存态已生效 */ }
-  return { ok: true, added: count, count };
+  return { ok: true, models, added: count, count };
 }
 
 module.exports = { list, entries, refresh, parseModels, mapEntry, splitRateSuffix, isReasoningModel };

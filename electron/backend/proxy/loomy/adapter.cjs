@@ -59,7 +59,9 @@ function makeLoomy(deps) {
     async fetchModels(account, secrets, opts) {
       const session = sessionOf(secrets);
       if (!session) return { ok: false, message: "该账号没有凭据" };
-      return models.refresh({ session }, rules.rulesDir(), channel, !!(opts && opts.force));
+      const r = await models.refresh({ session }, rules.rulesDir(), channel, !!(opts && opts.force));
+      if (r && r.ok && !r.unchanged && typeof rules.reload === "function") rules.reload("catalog.json");
+      return r;
     },
 
     /** 对话主流程：OpenAI 兼容 SSE，body 原样透传（model 即上游 id，无改写）。
@@ -69,7 +71,7 @@ function makeLoomy(deps) {
       const session = sessionOf(secrets);
       if (!session) throw Object.assign(new Error("Loomy 账号缺少 session，无法转发（请重新登录）"), { status: 401 });
 
-      const requestedModel = String((body && body.model) || model || "");
+      const requestedModel = String(model || (body && body.model) || "");
       let payload = body;
       if (images.prefersTagFormat(requestedModel)) {
         const rewritten = images.rewriteToTag(body);
@@ -82,7 +84,7 @@ function makeLoomy(deps) {
       const c = cfg();
       const base = String(c.modelBase || endpoints.modelBaseUrl()).replace(/\/+$/, "");
       const url = `${base}/chat/completions`;
-      const bodyText = JSON.stringify({ ...payload, stream: true });
+      const bodyText = JSON.stringify({ ...payload, model: requestedModel, stream: true });
       const firstByteMs = firstByteBudgetMs(bodyText);
 
       const { resp, cancelTimer } = await fetchStream(url, {
@@ -144,14 +146,14 @@ function makeLoomy(deps) {
       return result;
     },
 
-    // 上游错误分类：401/403 或业务码 020002/100002 → TokenExpired；429 → QuotaLimited；其余 → Other
+    // 上游错误分类：对齐 server.cjs 规范枚举
     classifyError(e) {
       const status = Number(e && e.status) || 0;
       const bodyCode = e && e.code;
       if (status === 401 || status === 403 || client.isAuthErrorCode(String(bodyCode || ""))) {
-        return { kind: "auth", switchable: false, status: 401 };
+        return { kind: "relogin", switchable: true, status: 401 };
       }
-      if (status === 429) return { kind: "quota", switchable: true, status: 429 };
+      if (status === 429) return { kind: "rate", switchable: true, status: 429 };
       return null;
     },
 
