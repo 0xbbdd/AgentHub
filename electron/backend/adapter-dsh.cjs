@@ -47,9 +47,7 @@ const FLOW_SITE = "direct";
 // 子进程解析超时：首扫全量实测秒级，余量给到 5 分钟；超时 kill 后已回报的文件照常入账
 const WORKER_TIMEOUT_MS = 5 * 60 * 1000;
 
-function homeDir() {
-  return process.env.USERPROFILE || process.env.HOME || ".";
-}
+const { homeDir, localDateStr } = require("./adapter-utils.cjs");
 
 function defaultDir() {
   return path.join(homeDir(), ".dsh");
@@ -182,13 +180,6 @@ function localDayStart(day) {
   if (m < 1 || m > 12 || d < 1 || d > 31) return null;
   const value = new Date(y, m - 1, d).getTime();
   return Number.isFinite(value) ? value : null;
-}
-
-/** 本地日期字符串 YYYY-MM-DD（与 session_rollups.day 同一口径） */
-function localDateStr(ms) {
-  const d = new Date(ms);
-  const p = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
 /** 流水聚合桶 → 统一用量记录（id 与账本行同构，同键覆盖幂等） */
@@ -544,6 +535,7 @@ async function extractSessions(dir, deviceId, deviceName, index) {
           windowsHide: true,
           env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
         });
+        child.stdin.on("error", () => { /* worker 立即崩溃时的 EPIPE 不应抛成未捕获异常 */ });
         child.stdin.write(JSON.stringify({
           files: chunk.map((item) => ({ rel: item.rel, file: item.file, version: item.version, sessionId: item.sessionId })),
         }));
@@ -603,16 +595,13 @@ async function extractSessions(dir, deviceId, deviceName, index) {
           resolve({ out: cOut, settled: cSettled, failed: true, err });
         }, WORKER_TIMEOUT_MS);
         timer.unref?.();
-        child.on("close", (code) => {
+        child.on("close", (code, signal) => {
           clearTimeout(timer);
           if (timedOut) return; // 超时分支已 resolve（kill 后 close 会再触发一次）
-          // 非零退出 = 子进程原生崩溃/异常结束：已回报文件照常入账，未完成文件本轮放弃
-          if (code !== 0 && code !== null) failed = true;
-          // node 子进程死亡不触发 app.on("child-process-gone")（那只覆盖 Chromium 子进程）——
-          // 实测 worker 连崩 25 次（crashpad 25 个同签名 dump）而主进程日志零痕迹。
-          // 非零退出在这里落取证日志：chunk 序号、文件区间、退出码、已入账数，下次排查一眼定位。
-          if (code !== 0 && code !== null) {
-            crashlog.write("dsh-worker-exit", `chunk=${chunkIdx + 1}/${chunks.length} files=${chunk.length} rel=[${(chunk[0] && chunk[0].rel) || "?"} .. ${(chunk[chunk.length - 1] && chunk[chunk.length - 1].rel) || "?"}] code=${code} settled=${cSettled.size} stderr=${err.trim().slice(-160)}`);
+          // 非零退出或被信号终止 = 子进程原生崩溃/异常结束：已回报文件照常入账，未完成文件本轮放弃
+          if (code !== 0) {
+            failed = true;
+            crashlog.write("dsh-worker-exit", `chunk=${chunkIdx + 1}/${chunks.length} files=${chunk.length} rel=[${(chunk[0] && chunk[0].rel) || "?"} .. ${(chunk[chunk.length - 1] && chunk[chunk.length - 1].rel) || "?"}] code=${code} signal=${signal || ""} settled=${cSettled.size} stderr=${err.trim().slice(-160)}`);
           }
           resolve({ out: cOut, settled: cSettled, failed, err });
         });

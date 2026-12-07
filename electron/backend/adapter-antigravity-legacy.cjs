@@ -64,6 +64,7 @@ const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const { rmTempDir, sweepStale } = require("./temp-util.cjs");
 const { roamingAppData, localAppData } = require("./platform-paths.cjs");
+const { homeDir, num } = require("./adapter-utils.cjs");
 
 const CONV_DIR_NAME = "conversations";
 const LEGACY_SOURCE_ID = "antigravity-legacy";
@@ -97,10 +98,6 @@ const MIGRATION_SOURCES = [
   // 不会在提取阶段统计）
 ];
 
-function homeDir() {
-  return process.env.USERPROFILE || process.env.HOME || ".";
-}
-
 function expandExternal(p) {
   const s = String(p || "").trim();
   if (!s) return "";
@@ -111,11 +108,6 @@ function expandExternal(p) {
   if (upper.startsWith("%APPDATA%")) return path.join(appdata, s.slice(9));
   if (upper.startsWith("%LOCALAPPDATA%")) return path.join(localAppdata, s.slice(14));
   return path.isAbsolute(s) ? s : path.join(home, s);
-}
-
-function num(v) {
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 // ---------- 语言服务器探测 ----------
@@ -480,7 +472,12 @@ function makeLegacyAdapter() {
       return null;
     },
     validate(dir) {
-      return !!dir && fs.existsSync(dir) && fs.readdirSync(dir).some((f) => f.endsWith(".pb"));
+      if (!dir || !fs.existsSync(dir)) return false;
+      try {
+        return fs.readdirSync(dir).some((f) => f.endsWith(".pb"));
+      } catch {
+        return false;
+      }
     },
     getDeviceId,
     extract(dir, deviceId, deviceName, sinceMs) {

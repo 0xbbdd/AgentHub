@@ -28,14 +28,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { normalizeModel } = require("./adapter-zcode.cjs");
 const { openReadOnly } = require("./temp-util.cjs");
+const { homeDir, num } = require("./adapter-utils.cjs");
 
 const ID = "mimo";
 const NAME = "Xiaomi MiMo";
 const PROVIDER = "小米 MiMo";
-
-function homeDir() {
-  return process.env.USERPROFILE || process.env.HOME || ".";
-}
 
 /** 数据目录（默认 ~/.local/share/mimocode） */
 function defaultDir() {
@@ -68,12 +65,6 @@ function getDeviceId(dir) {
   } catch {
     return null;
   }
-}
-
-/** 非负有限数字，非法返回 0（与 grok/opensquilla 同款兜底） */
-function num(v) {
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 /** 一条 assistant 消息 → 事件记录；tokens 缺失/五桶全 0/时间非法返回 null */

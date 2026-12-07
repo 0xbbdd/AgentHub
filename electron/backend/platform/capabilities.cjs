@@ -25,10 +25,6 @@ function cap(win32, darwin, linux, reasons = {}) {
   };
 }
 
-function notApplicable() {
-  return cap("not-applicable", "not-applicable", "not-applicable");
-}
-
 function reasonFor(spec, platform) {
   if (!spec || !spec.reasons) return "";
   return String(spec.reasons[platform] || spec.reasons.default || "");

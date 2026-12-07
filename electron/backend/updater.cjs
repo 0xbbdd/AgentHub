@@ -423,6 +423,7 @@ async function check(manual) {
 function download() {
   smokeLog(`download called status=${status.status} portable=${isPortable()} updater=${!!autoUpdater}`);
   if (isPortable() || status.status !== "available" || !autoUpdater) return status;
+  setStatus({ status: "downloading", progress: 0, error: "" });
   autoUpdater.downloadUpdate().catch((error) => smokeLog(`downloadUpdate rejected: ${(error && error.message) || error}`));
   return status;
 }

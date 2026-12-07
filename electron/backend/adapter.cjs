@@ -55,7 +55,7 @@ function expandPath(p) {
   const appdata = roamingAppData(home);
   const localAppdata = localAppData(home);
   if (s.slice(0, 9).toUpperCase() === "%APPDATA%") return path.join(appdata, s.slice(9));
-  if (s.slice(0, 15).toUpperCase() === "%LOCALAPPDATA%") return path.join(localAppdata, s.slice(15));
+  if (s.slice(0, 14).toUpperCase() === "%LOCALAPPDATA%") return path.join(localAppdata, s.slice(14));
   if (s.startsWith("~")) return path.join(home, s.slice(1));
   return path.isAbsolute(s) ? s : path.join(home, s);
 }

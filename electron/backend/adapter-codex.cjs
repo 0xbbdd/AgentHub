@@ -18,13 +18,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { normalizeModel, providerName } = require("./adapter-zcode.cjs");
+const { homeDir } = require("./adapter-utils.cjs");
 
 const ID = "codex";
 const NAME = "Codex";
-
-function homeDir() {
-  return process.env.USERPROFILE || process.env.HOME || ".";
-}
 
 function defaultDir() {
   return path.join(homeDir(), ".codex");

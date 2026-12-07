@@ -323,9 +323,9 @@ function resolveContentConflict(item, choice, cfg) {
     if (!fs.existsSync(central)) return { ok: false, message: "中央版已不存在，无法保留中央版" };
     const backed = hub.toTrash(toolCopy, skill);
     const r = mounter.mount(skill, dir, cfg.mountMode, skill);
-    if (r.action === "mounted" || r.action === "already") {
+    if (r.action === "mounted" || r.action === "already" || r.action === "copied") {
       hub.setMount(skill, toolId, path.join(dir, skill), cfg.mountMode === "copy" ? "copy" : mounter.linkType(), true);
-      noteHistory(skill, `冲突裁决：保留中央版，${toolId} 版进回收站（${path.basename(backed)}）`);
+      hub.noteHistory(skill, `冲突裁决：保留中央版，${toolId} 版进回收站（${path.basename(backed)}）`);
       return { ok: true, message: "已保留中央版并挂载" };
     }
     return { ok: false, message: "挂载失败：" + (r.message || r.action) };
@@ -345,7 +345,7 @@ function resolveContentConflict(item, choice, cfg) {
     // 不然 mounter 必报 conflict-real-dir，裁决"成功"了但实际没挂上
     hub.toTrash(toolCopy, skill);
     const r = mounter.mount(skill, dir, cfg.mountMode, skill);
-    if (r.action === "mounted" || r.action === "already") {
+    if (r.action === "mounted" || r.action === "already" || r.action === "copied") {
       hub.setMount(skill, toolId, path.join(dir, skill), cfg.mountMode === "copy" ? "copy" : mounter.linkType(), true);
       return { ok: true, message: "已用工具版覆盖中央并分发到其他挂载点" };
     }
@@ -371,10 +371,10 @@ function resolveContentConflict(item, choice, cfg) {
     // 冲突，裁决永远收口不了，还会把 watch 自动同步永久卡死。进回收站后按新名建挂载。
     hub.toTrash(toolCopy, skill);
     const mr = mounter.mount(newName, dir, cfg.mountMode, skill);
-    if (mr.action === "mounted" || mr.action === "already") {
+    if (mr.action === "mounted" || mr.action === "already" || mr.action === "copied") {
       hub.setMount(newName, toolId, path.join(dir, skill), cfg.mountMode === "copy" ? "copy" : mounter.linkType(), true);
     }
-    noteHistory(skill, `冲突裁决：双保留，${toolId} 版改名收纳为 ${newName}，原位置转挂载`);
+    hub.noteHistory(skill, `冲突裁决：双保留，${toolId} 版改名收纳为 ${newName}，原位置转挂载`);
     return { ok: true, message: `工具版已改名收纳为 ${newName}，原位置已转挂载` };
   }
 
@@ -453,7 +453,7 @@ function resolveDiffLinkConflict(item, choice, cfg) {
       return { ok: false, message: `原链接已移入回收站（${path.basename(backed)}），但重挂失败：${r.message || r.action}` };
     }
     hub.setMount(skill, toolId, path.join(dir, skill), cfg.mountMode === "copy" ? "copy" : mounter.linkType(), true);
-    noteHistory(skill, `冲突裁决：重建链接指向中央，${toolId} 版原链接进回收站（${path.basename(backed)}）`);
+    hub.noteHistory(skill, `冲突裁决：重建链接指向中央，${toolId} 版原链接进回收站（${path.basename(backed)}）`);
     return { ok: true, message: `已重建为指向中央的链接（原链接在 ${path.basename(backed)}，可还原）` };
   };
 
@@ -540,20 +540,13 @@ function resolveNormConflict(item, choice, cfg) {
         return { ok: false, message: `b 已并入 ${aName}，但 ${bEntry.tool} 处挂载失败：${r.message || r.action}` };
       }
     }
-    noteHistory(aName, `L2 裁决：确认 ${bName} 为同一技能，原目录改挂到 ${aName}`);
+    hub.noteHistory(aName, `L2 裁决：确认 ${bName} 为同一技能，原目录改挂到 ${aName}`);
     return { ok: true, message: `已合并：${bName} → ${aName}` };
   }
   if (choice === "different") {
     return { ok: true, message: "已标记为不同技能" };
   }
   return { ok: false, message: "未知裁决选项：" + choice };
-}
-
-function noteHistory(skill, detail) {
-  const m = hub.loadManifest();
-  if (!m.skills[skill]) return;
-  m.skills[skill].mergeHistory.push({ at: new Date().toISOString(), action: "conflict-resolved", detail });
-  hub.saveManifest(m);
 }
 
 // 启停开关就是摘掉/重建某个工具上的挂载

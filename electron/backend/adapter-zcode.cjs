@@ -15,13 +15,10 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
+const { homeDir } = require("./adapter-utils.cjs");
 
 const ID = "zcode";
 const NAME = "ZCode";
-
-function homeDir() {
-  return process.env.USERPROFILE || process.env.HOME || ".";
-}
 
 /** 数据目录（默认 ~/.zcode） */
 function defaultDir() {

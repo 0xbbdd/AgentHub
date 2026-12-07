@@ -281,6 +281,7 @@ async function uploadSkillDir(cfg, localDir, remoteRel) {
 
 // 散目录递归下载（旧版布局与回退路径共用）
 async function downloadLooseDir(cfg, remoteRel, destDir) {
+  fs.mkdirSync(destDir, { recursive: true });
   const entries = await webdav.list(remoteUrl(cfg, remoteRel), cfg.webdav);
   let n = 0;
   for (const e of entries) {
@@ -396,6 +397,9 @@ async function run(cfg) {
     setStage("pull", `远端台账 ${Object.keys(remoteManifest.skills).length} 个技能，本机 ${Object.keys(localManifest.skills).length} 个`, 16);
 
     const plan = await computePlan(localManifest, remoteManifest, remoteSkills, rstate);
+    for (const a of plan.realigns) {
+      rstate.base[a.name] = a.hash;
+    }
     log(`计划：下载 ${plan.downloads.length} · 上传 ${plan.uploads.length} · 冲突 ${plan.conflicts.length} · 删远端 ${plan.deleteRemote.length} · 删本机 ${plan.deleteLocal.length}`);
 
     // ---- 冲突检出：远端版下载到暂存供裁决 ----
@@ -766,7 +770,7 @@ function resolveRemoteConflict(item, choice, cfg) {
   if (choice === "keepLocal") {
     fs.rmSync(staging, { recursive: true, force: true });
     settleBase(name, item.remoteHash);
-    noteHistory(name, "跨设备冲突裁决：保留本机版，下次同步推送到远端");
+    hub.noteHistory(name, "跨设备冲突裁决：保留本机版，下次同步推送到远端");
     return { ok: true, message: "已保留本机版，下次同步将推送到远端" };
   }
   if (choice === "keepRemote") {
@@ -790,7 +794,6 @@ function resolveRemoteConflict(item, choice, cfg) {
     hub.saveManifest(m);
     fs.rmSync(staging, { recursive: true, force: true });
     settleBase(name, item.remoteHash);
-    noteHistory(name, "跨设备冲突裁决：采用远端版覆盖本机");
     return { ok: true, message: "已采用远端版覆盖本机（旧版进回收站）" };
   }
   if (choice === "keepBoth") {
@@ -809,17 +812,10 @@ function resolveRemoteConflict(item, choice, cfg) {
     if (r.action !== "imported") return { ok: false, message: r.message || "改名收纳失败" };
     fs.rmSync(staging, { recursive: true, force: true });
     settleBase(name, item.remoteHash);
-    noteHistory(name, `跨设备冲突裁决：双保留，远端版收纳为 ${newName}，本机版下次同步推送`);
+    hub.noteHistory(name, `跨设备冲突裁决：双保留，远端版收纳为 ${newName}，本机版下次同步推送`);
     return { ok: true, message: `本机版保留，远端版已收纳为 ${newName}` };
   }
   return { ok: false, message: "未知裁决选项：" + choice };
-}
-
-function noteHistory(skill, detail) {
-  const m = hub.loadManifest();
-  if (!m.skills[skill]) return;
-  m.skills[skill].mergeHistory.push({ at: new Date().toISOString(), action: "conflict-resolved", detail });
-  hub.saveManifest(m);
 }
 
 /** 供同步中心复用的互斥检查：WebDAV 同步进行中时本地 sync_execute 应拒绝 */

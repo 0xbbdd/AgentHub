@@ -101,11 +101,10 @@ function setMount(name, tool, mountPath, type, enabled) {
   saveManifest(m);
 }
 
-function removeMount(name, mountPath) {
+function noteHistory(skill, detail, action = "conflict-resolved") {
   const m = loadManifest();
-  const s = m.skills[name];
-  if (!s) return;
-  s.mounts = (s.mounts || []).filter((x) => x.path !== mountPath);
+  if (!m.skills[skill]) return;
+  m.skills[skill].mergeHistory.push({ at: new Date().toISOString(), action, detail });
   saveManifest(m);
 }
 
@@ -258,6 +257,6 @@ module.exports = {
   hubDir: config.hubDir, ensureHub: config.ensureHub,
   skillsDir, trashDir, reportsDir,
   manifestFile, loadManifest, saveManifest,
-  importSkill, setMount, removeMount,
+  importSkill, setMount, noteHistory,
   toTrash, listTrash, restoreFromTrash, purgeTrash, removeSkill, dirSize, hubExtra,
 };

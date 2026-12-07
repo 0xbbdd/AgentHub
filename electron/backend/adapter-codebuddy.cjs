@@ -23,13 +23,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { localAppData } = require("./platform-paths.cjs");
 const { normalizeModel, providerName } = require("./adapter-zcode.cjs");
+const { num, toMs } = require("./adapter-utils.cjs");
 
 const ID = "codebuddy";
 const NAME = "CodeBuddy";
-
-function homeDir() {
-  return process.env.USERPROFILE || process.env.HOME || ".";
-}
 
 /**
  * 候选数据根（按优先级）。环境变量供自测注入（reasonix 同款约定）；
@@ -116,26 +113,6 @@ function findHistoryDirs(root) {
     }
   }
   return out;
-}
-
-/** 时间戳兼容读取：毫秒 / 秒 / ISO 字符串；无法解析返回 null */
-function toMs(v) {
-  const n = Number(v);
-  if (Number.isFinite(n) && n > 0) {
-    // 秒级时间戳（< 1e12 ≈ 2001-09 的毫秒值）换算为毫秒
-    return n < 1e12 ? Math.floor(n * 1000) : Math.floor(n);
-  }
-  if (typeof v === "string" && v.trim()) {
-    const t = new Date(v).getTime();
-    if (!Number.isNaN(t)) return t;
-  }
-  return null;
-}
-
-/** 非负有限数字，非法返回 0（db 层 safeToken 之外的适配器侧兜底） */
-function num(v) {
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 /**

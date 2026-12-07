@@ -33,13 +33,10 @@ const path = require("node:path");
 const { roamingAppData } = require("./platform-paths.cjs");
 const { DatabaseSync } = require("node:sqlite");
 const { normalizeModel } = require("./adapter-zcode.cjs");
+const { num } = require("./adapter-utils.cjs");
 
 const ID = "opensquilla";
 const NAME = "OpenSquilla";
-
-function homeDir() {
-  return process.env.USERPROFILE || process.env.HOME || ".";
-}
 
 function appDataDir() {
   return roamingAppData();
@@ -93,12 +90,6 @@ function getDeviceId(root) {
     /* 继续回退 */
   }
   return null;
-}
-
-/** 非负有限数字，非法返回 0（db 层 safeToken 之外的适配器侧兜底） */
-function num(v) {
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 /**

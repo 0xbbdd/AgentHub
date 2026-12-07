@@ -36,13 +36,10 @@ const path = require("node:path");
 const { roamingAppData } = require("./platform-paths.cjs");
 const { DatabaseSync } = require("node:sqlite");
 const { normalizeModel, providerByModel } = require("./adapter-zcode.cjs");
+const { intNum: num, toMs } = require("./adapter-utils.cjs");
 
 const ID = "autoclaw";
 const NAME = "AutoClaw";
-
-function homeDir() {
-  return process.env.USERPROFILE || process.env.HOME || ".";
-}
 
 function appDataDir() {
   return roamingAppData();
@@ -120,22 +117,6 @@ function getDeviceId(dir) {
     }
   }
   return null;
-}
-
-/** 非负整数兜底（与 grok/opensquilla 同款） */
-function num(v) {
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
-}
-
-/** 时间戳兼容读取：epoch ms 数字 / ISO 字符串；非法返回 null */
-function toMs(v) {
-  if (v === null || v === undefined) return null;
-  if (typeof v === "number") return Number.isFinite(v) && v > 0 ? Math.floor(v) : null;
-  const s = String(v).trim();
-  if (!s) return null;
-  const iso = Date.parse(s);
-  return Number.isNaN(iso) ? null : iso;
 }
 
 /** usage_json 解析：四桶 + totalTokens；结构非法返回 null。

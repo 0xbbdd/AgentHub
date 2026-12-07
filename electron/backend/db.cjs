@@ -514,9 +514,14 @@ function pruneLogs(keep = 1000) {
 const billingFx = { displayCurrency: "CNY", usdToCny: 7.2 };
 
 function setBillingFx(displayCurrency, usdToCny) {
-  billingFx.displayCurrency = displayCurrency === "USD" ? "USD" : "CNY";
+  const nextCur = displayCurrency === "USD" ? "USD" : "CNY";
   const r = Number(usdToCny);
-  billingFx.usdToCny = isFinite(r) && r > 0 ? r : 7.2;
+  const nextRate = isFinite(r) && r > 0 ? r : 7.2;
+  if (billingFx.displayCurrency !== nextCur || billingFx.usdToCny !== nextRate) {
+    billingFx.displayCurrency = nextCur;
+    billingFx.usdToCny = nextRate;
+    _invalidateAggCache();
+  }
 }
 
 /** 原生币种成本 → 显示币种成本 */
@@ -795,19 +800,19 @@ function replacePrices(prices, clockMs, aliases) {
     }
     setMeta("prices_local_updated", String(Math.floor(Number(clockMs) || Date.now())));
     db.exec("COMMIT");
-    // 价格与别名整表替换：v_record_cost 匹配结果全变，聚合缓存整体失效
-    _invalidateAggCache();
-    // 托底：旧版客户端（不认识 newapi 来源）上传的价格表会整表覆盖掉本地 New API 价格段。
-    // 清掉拉取锚点，让下一轮同步立即重拉恢复——不清锚点的话哈希比对会认为「远端没变」而跳过，
-    // 价格段就永久消失、费用静默回落到远程/内置价。只在真的丢过段时触发，不会反复拉取。
-    if (hadNewApi > 0 && !remoteHasNewApi) {
-      setMeta("newapi_pricing_hash", "");
-      setMeta("newapi_pricing_at", "0");
-      addLog("merge", "warn", "价格表同步来自旧版本客户端，New API 价格段被整表覆盖，将在下轮同步自动重新拉取");
-    }
   } catch (e) {
     db.exec("ROLLBACK");
     throw e;
+  }
+  // 价格与别名整表替换：v_record_cost 匹配结果全变，聚合缓存整体失效
+  _invalidateAggCache();
+  // 托底：旧版客户端（不认识 newapi 来源）上传的价格表会整表覆盖掉本地 New API 价格段。
+  // 清掉拉取锚点，让下一轮同步立即重拉恢复——不清锚点的话哈希比对会认为「远端没变」而跳过，
+  // 价格段就永久消失、费用静默回落到远程/内置价。只在真的丢过段时触发，不会反复拉取。
+  if (hadNewApi > 0 && !remoteHasNewApi) {
+    setMeta("newapi_pricing_hash", "");
+    setMeta("newapi_pricing_at", "0");
+    addLog("merge", "warn", "价格表同步来自旧版本客户端，New API 价格段被整表覆盖，将在下轮同步自动重新拉取");
   }
 }
 
@@ -1477,7 +1482,7 @@ function clearLocalCache(localDeviceId) {
     db.prepare("DELETE FROM usage_record").run();
     db.prepare("DELETE FROM checkpoint").run();
     db.prepare("DELETE FROM device_meta WHERE device_id != ?").run(localDeviceId ?? "");
-    db.prepare("DELETE FROM meta WHERE key LIKE 'uploaded:%' OR key LIKE 'merged:%'").run();
+    db.prepare("DELETE FROM meta WHERE key LIKE 'uploaded:%' OR key LIKE 'merged:%' OR key IN ('codex_archived_index', 'dsh_sessions_index')").run();
     db.exec("COMMIT");
     // 明细清空：全部聚合结果作废
     _invalidateAggCache();

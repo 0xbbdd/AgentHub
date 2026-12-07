@@ -25,29 +25,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { normalizeModel, providerName } = require("./adapter-zcode.cjs");
-
-function homeDir() {
-  return process.env.USERPROFILE || process.env.HOME || ".";
-}
-
-/** 时间戳兼容读取：毫秒 / 秒 / ISO 字符串；无法解析返回 null（同 codebuddy 约定） */
-function toMs(v) {
-  const n = Number(v);
-  if (Number.isFinite(n) && n > 0) {
-    return n < 1e12 ? Math.floor(n * 1000) : Math.floor(n);
-  }
-  if (typeof v === "string" && v.trim()) {
-    const t = new Date(v).getTime();
-    if (!Number.isNaN(t)) return t;
-  }
-  return null;
-}
-
-/** 非负有限数字，非法返回 0（db 层 safeToken 之外的适配器侧兜底） */
-function num(v) {
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : 0;
-}
+const { homeDir, num, toMs } = require("./adapter-utils.cjs");
 
 /** credits 额度点：缺失/非法返回 null（官方模型有值，BYOK 为 null，不入 0 假数据） */
 function creditsOf(usage) {

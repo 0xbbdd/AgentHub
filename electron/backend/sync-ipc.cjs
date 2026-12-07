@@ -30,11 +30,7 @@ function applyBillingFx(cfg) {
   db.setBillingFx(b.displayCurrency, b.usdToCny);
 }
 
-/** 数据源在配置中的启用状态 */
-function sourceEnabled(cfg, id) {
-  const s = (cfg.sources || []).find((item) => item.source === id);
-  return !!s && s.enabled;
-}
+const sourceEnabled = config.sourceEnabled;
 
 /** 同步/备份/恢复/本地统计任一进行中：危险操作（切目录、清缓存、删设备）统一据此拒绝 */
 function syncBusy() {
@@ -74,7 +70,7 @@ function registerSync(ctx) {
       if (args.config && args.config.update && typeof args.config.update === "object") {
         // notifiedVersion 磁盘权威值在框架 config.cjs（updater 实际读写处）
         const fwConfig = require("./config.cjs");
-        const diskVersion = fwConfig.getUpdateNotified ? fwConfig.getUpdateNotified() : config.getUpdateNotified();
+        const diskVersion = fwConfig.getUpdateNotified();
         if (diskVersion && args.config.update.notifiedVersion !== diskVersion) {
           args.config.update.notifiedVersion = diskVersion;
         }

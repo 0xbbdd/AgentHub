@@ -46,7 +46,7 @@ const KEY_ALIAS = {
   backspace: "Backspace", delete: "Delete", insert: "Insert",
   home: "Home", end: "End", pageup: "PageUp", pagedown: "PageDown",
   up: "Up", down: "Down", left: "Left", right: "Right",
-  plus: "Plus", numpadadd: "numadd", numpadsub: "numsub",
+  "+": "Plus", plus: "Plus", numpadadd: "numadd", numpadsub: "numsub",
 };
 
 /** 单字符键是否可作主键：字母、数字、以及一组安全符号 */
@@ -69,10 +69,10 @@ function normalize(input) {
   const parts = raw.split("+").map((s) => s.trim()).filter((s) => s !== "");
   // "Alt++" 这类：分隔符本身是加号键时会被拆出空段，这里把空段还原为 "+" 主键
   if (raw.includes("++")) {
-    // 例如 "Ctrl++" → ["Ctrl", "", ""]：补一个 "+" 主键
-    const cleaned = raw.split("+").filter((s) => s.trim() !== "");
+    // 例如 "Ctrl++" → ["Ctrl", "+"]；"Ctrl+Alt++" → ["Ctrl", "Alt", "+"]
+    const cleaned = raw.split("+").map((s) => s.trim()).filter((s) => s !== "");
     parts.length = 0;
-    parts.push(...cleaned.slice(0, -1), "+");
+    parts.push(...cleaned, "+");
   }
   if (!parts.length) return { ok: false, message: "快捷键不能为空" };
 

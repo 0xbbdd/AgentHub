@@ -149,7 +149,11 @@ function open(dbPath) {
   const out = [null];
   const rc = lib.sqlite3_open(dbPath, out);
   if (rc !== SQLITE_OK || !out[0]) {
-    throw new Error(`SQLCipher 打开失败: ${lib.sqlite3_errmsg(out[0]) || `rc=${rc}`}`);
+    const errMsg = out[0] ? lib.sqlite3_errmsg(out[0]) : "";
+    if (out[0]) {
+      try { lib.sqlite3_close(out[0]); } catch { /* ignore */ }
+    }
+    throw new Error(`SQLCipher 打开失败: ${errMsg || `rc=${rc}`}`);
   }
   const db = out[0];
   try {

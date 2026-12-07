@@ -317,7 +317,10 @@ async function test(cfg) {
 /** 网络层异常分类（与 webdav.cjs 同口径） */
 function networkKind(e) {
   if (!e) return "网络错误";
-  if (e.name === "AbortError") return "已取消";
+  if (e.name === "AbortError") {
+    const sig = activeSignal();
+    return sig && sig.aborted ? "已取消" : "连接超时";
+  }
   const msg = String(e.message || "");
   if (/ENOTFOUND|getaddrinfo/i.test(msg)) return "DNS 解析失败（地址域名无法解析）";
   if (/ECONNREFUSED/i.test(msg)) return "连接被拒绝（目标服务未启动或端口不通）";

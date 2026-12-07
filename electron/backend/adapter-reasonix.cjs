@@ -36,9 +36,7 @@ const NAME = "Reasonix";
 // 记账文件名：仅合法日期参与扫描（与官方「只有日期命名的账本会被发现」一致）
 const STATS_FILE_RE = /^(\d{4})-(\d{2})-(\d{2})\.jsonl$/i;
 
-function homeDir() {
-  return process.env.USERPROFILE || process.env.HOME || ".";
-}
+const { homeDir, num, toMs, localDateStr } = require("./adapter-utils.cjs");
 
 /**
  * 候选 state root（按优先级）。环境变量支持 ~ 展开与相对路径。
@@ -124,43 +122,14 @@ function pick(obj, keys) {
   return undefined;
 }
 
-/** 转非负数字；非法值返回 0 */
-function num(v) {
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : 0;
-}
-
 // ---------------------------------------------------------------------------
 
 /** 时间戳候选键（同步抽取时的行级过滤与记录映射共用，避免两处漂移） */
 const TS_KEYS = ["ts", "timestamp", "time", "at", "createdAt", "created_at", "startedAt", "started_at", "completedAt", "ratedAt"];
 
-/**
- * 时间戳兼容：epoch 秒 / epoch 毫秒 / ISO 字符串。
- * 量级判定：小于 1e11 视为秒（1e11 秒 ≈ 公元 5138 年，远超合理范围）。
- */
-function toMs(v) {
-  if (typeof v === "number") {
-    if (!Number.isFinite(v) || v <= 0) return null;
-    return v < 1e11 ? Math.floor(v * 1000) : Math.floor(v);
-  }
-  if (typeof v === "string" && v.trim()) {
-    const t = Date.parse(v);
-    return Number.isNaN(t) ? null : t;
-  }
-  return null;
-}
-
 /** 取账本行的时间戳（ms）；缺失或非法返回 null（此时调用方回退账本日期） */
 function recordTs(rec) {
   return toMs(pick(rec, TS_KEYS));
-}
-
-/** 本地日期字符串 YYYY-MM-DD（与账本文件名同一口径） */
-function localDateStr(ms) {
-  const d = new Date(ms);
-  const p = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
 /** 枚举账本文件：按日期倒序无关，最终按文件日期升序返回 */

@@ -200,7 +200,7 @@ function scanDir(dir, toolId) {
       try {
         target = fs.readlinkSync(abs);
       } catch {}
-      mounts.push({ tool: toolId, name: e.name, path: abs, target, valid: fs.existsSync(target) });
+      mounts.push({ tool: toolId, name: e.name, path: abs, target, valid: fs.existsSync(abs) });
       continue;
     }
     if (!st.isDirectory()) continue;

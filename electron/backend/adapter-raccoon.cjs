@@ -21,13 +21,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { roamingAppData } = require("./platform-paths.cjs");
 const { normalizeModel } = require("./adapter-zcode.cjs");
+const { homeDir } = require("./adapter-utils.cjs");
 
 const ID = "raccoon";
 const NAME = "商汤小浣熊";
-
-function homeDir() {
-  return process.env.USERPROFILE || process.env.HOME || ".";
-}
 
 /** 数据目录（默认 ~/.box-agent） */
 function defaultDir() {

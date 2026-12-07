@@ -34,19 +34,10 @@ const { roamingAppData } = require("./platform-paths.cjs");
 const sqlcipher = require("./sqlcipher.cjs");
 const { normalizeModel, providerName } = require("./adapter-zcode.cjs");
 const { rmTempDir, sweepStale } = require("./temp-util.cjs");
-
-function homeDir() {
-  return process.env.USERPROFILE || process.env.HOME || ".";
-}
+const { num } = require("./adapter-utils.cjs");
 
 function appDataDir() {
   return roamingAppData();
-}
-
-/** 非负有限数字，非法返回 0（db 层 safeToken 之外的适配器侧兜底） */
-function num(v) {
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 /**

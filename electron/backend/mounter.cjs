@@ -31,7 +31,7 @@ function linkType() {
 
 // junction 的 readlink 会带 \\?\ 前缀和尾部反斜杠，比较前去掉；Windows 不区分大小写
 function normalizeTarget(t) {
-  const s = String(t || "").replace(/^\\\?\\/, "").replace(/[\\/]+$/, "");
+  const s = String(t || "").replace(/^\\\\\?\\/, "").replace(/[\\/]+$/, "");
   return hostPlatform.isWindows() ? s.toLowerCase() : s;
 }
 

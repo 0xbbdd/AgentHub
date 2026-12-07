@@ -64,7 +64,7 @@ function tick() {
     // 同步进行中先跳过且不推进记账，让命中条件在下一 tick 依然成立，结束后自然补跑
     if (remotesync.isRunning()) return;
     const config = require("./config.cjs"); // 延迟 require 避免循环依赖
-    const cfg = config.loadConfig();
+    const cfg = config.skillsSyncConfig();
     if (!remotesync.configured(cfg)) return; // 没配 WebDAV 不触发
     const rstate = remotesync.loadRemoteState();
     if (shouldRun(cfg, rstate)) {

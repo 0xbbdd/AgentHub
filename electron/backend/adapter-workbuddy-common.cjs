@@ -26,23 +26,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { normalizeModel, providerName } = require("./adapter-zcode.cjs");
-
-function homeDir() {
-  return process.env.USERPROFILE || process.env.HOME || ".";
-}
-
-/** 时间戳兼容读取：epoch 秒 / epoch 毫秒 / ISO 字符串（小于 1e11 按秒计，与 reasonix 同口径） */
-function toMs(v) {
-  if (typeof v === "number") {
-    if (!Number.isFinite(v) || v <= 0) return null;
-    return v < 1e11 ? Math.floor(v * 1000) : Math.floor(v);
-  }
-  if (typeof v === "string" && v.trim()) {
-    const t = new Date(v).getTime();
-    return Number.isNaN(t) ? null : t;
-  }
-  return null;
-}
+const { homeDir, toMs } = require("./adapter-utils.cjs");
 
 /**
  * 工厂：以 id / 展示名 / 目录名参数化 WorkBuddy 系适配器。

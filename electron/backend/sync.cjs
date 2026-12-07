@@ -146,10 +146,7 @@ function decodeShard(buf, name) {
   return recs;
 }
 
-function sourceEnabled(cfg, id) {
-  const s = (cfg.sources || []).find((x) => x.source === id);
-  return !!s && s.enabled;
-}
+const sourceEnabled = config.sourceEnabled;
 
 function enabledSourceIds(cfg) {
   return adapter.sources.filter((src) => sourceEnabled(cfg, src.id)).map((src) => src.id);
@@ -178,15 +175,15 @@ async function ensureRoots(wd) {
  * 先写临时文件再原子改名（恢复入口永远不会读到半个包）。
  * 只取固定两个文件名、不做目录递归，因此备份目录=数据缓存目录时也不会自我打包。
  */
-async function packageBackup(cfg) {
-  emit({ stage: "package", percent: 30, message: "正在生成本机备份…" });
+async function packageBackup(cfg, { quiet = false } = {}) {
+  if (!quiet) emit({ stage: "package", percent: 30, message: "正在生成本机备份…" });
   log("package", "info", "开始生成备份压缩包");
   const dir = config.resolveBackupDir(cfg);
   fs.mkdirSync(dir, { recursive: true });
   // 时间戳先写库再 checkpoint 进快照：还原后「上次备份时间」不回退到旧值
   db.setMeta("local_backup_at", String(Date.now()));
   db.close(); // 内部先 wal_checkpoint(TRUNCATE)，关闭后重开，主库文件即为完整快照
-  if (state.cancelled) throw new Error("已取消");
+  if (!quiet && state.cancelled) throw new Error("已取消");
   const entries = [{ name: "dosage-sync.sqlite", data: fs.readFileSync(config.dbPath()) }];
   const configFile = config.configPath();
   if (fs.existsSync(configFile)) entries.push({ name: "config.json", data: fs.readFileSync(configFile) });
@@ -198,7 +195,7 @@ async function packageBackup(cfg) {
   fs.writeFileSync(tmp, zipBuf);
   fs.renameSync(tmp, target);
   log("package", "ok", `备份压缩包已生成：${target}`, `${entries.length} 个文件 · ${(zipBuf.length / 1048576).toFixed(2)} MB`);
-  emit({ percent: 55, message: "备份压缩包已生成" });
+  if (!quiet) emit({ percent: 55, message: "备份压缩包已生成" });
 }
 
 /** 备份失败错误归类：给用户可行动的中文提示，不暴露完整本机路径 */
@@ -310,8 +307,8 @@ async function collectLocal(cfg, opts = {}) {
   log("extract", "info", "开始获取本地数据");
   if (activeSources.length === 0) log("extract", "info", "没有启用的数据源，跳过抽取");
   for (let sourceIndex = 0; sourceIndex < activeSources.length; sourceIndex++) {
-    // 逐源检查取消：上传/拉取循环均有同等检查，多源抽取耗时不应例外
-    if (!quiet && state.cancelled) return finish("cancelled");
+    // 逐源检查取消：上传/拉取循环均有同等检查，多源抽取耗时不应例外（由调用方统一 finish）
+    if (!quiet && state.cancelled) return { deviceId, deviceName, deviceSources };
     const sourceId = activeSources[sourceIndex];
     const src = adapter.byId(sourceId);
     const sourceCfg = (cfg.sources || []).find((item) => item.source === sourceId);
@@ -468,7 +465,7 @@ async function pushRemote(cfg, deviceId, deviceName, deviceSources) {
         if (na && na.enabled && na.baseUrl) {
           const intervalMs = Math.max(1, Number(na.intervalHours) || 24) * 3600000;
           const lastAt = Number(db.getMeta("newapi_pricing_at") || 0);
-          if (Date.now() - lastAt > intervalMs) {
+          if (Date.now() - lastAt > intervalMs && !billing.newApiInCooldown()) {
             const r = await billing.pullNewApiPricing({
               baseUrl: na.baseUrl, token: na.token, group: na.group,
               proxy: (cfg.billing && cfg.billing.importProxy) || "",
@@ -523,7 +520,7 @@ async function pushRemote(cfg, deviceId, deviceName, deviceSources) {
       let uploadedCount = 0;
       for (let i = 0; i < days.length; i++) {
         const day = days[i];
-        if (state.cancelled) return finish("cancelled");
+        if (state.cancelled) return;
         const dayRecs = db.getRecordsByDay(deviceId, day);
         const fileName = `${day}.jsonl.gz`;
         const payload = encodeShard(dayRecs);
@@ -550,7 +547,7 @@ async function pushRemote(cfg, deviceId, deviceName, deviceSources) {
       );
       log("upload", "info", `分片上传完成：${uploadedCount}/${days.length} 个有变化（其余内容未变化已跳过）`);
 
-  if (state.cancelled) return finish("cancelled");
+  if (state.cancelled) return;
 
   // 4. 拉取
   emit({ stage: "download", percent: 55, message: "正在拉取其他设备…" });
@@ -600,7 +597,7 @@ async function pushRemote(cfg, deviceId, deviceName, deviceSources) {
       let fileCount = 0;
       const mergedDevices = new Set();
       for (let idx = 0; idx < pending.length; idx++) {
-        if (state.cancelled) return finish("cancelled");
+        if (state.cancelled) return;
         const p = pending[idx];
         const buf = await webdav.get(p.url, cfg.webdav);
         if (!buf) continue;
@@ -632,7 +629,7 @@ async function pushRemote(cfg, deviceId, deviceName, deviceSources) {
       // 设备元数据
       for (const other of deviceFiles) {
         if (other === deviceId) continue;
-        if (state.cancelled) return finish("cancelled");
+        if (state.cancelled) return;
         const metaUrl = webdav.joinUrl(cfg.webdav.endpoint, cfg.webdav.root, `${DEVICES_DIR}/${other}.json`);
         const metaText = await webdav.getText(metaUrl, cfg.webdav);
         let devName = other;
@@ -747,7 +744,7 @@ async function runLocal(cfg) {
     // 未配置 WebDAV 时本地统计即完整动作，顺带刷新本机备份压缩包；失败只记日志不阻断
     if (!webdavReady(cfg)) {
       try {
-        await packageBackup(cfg);
+        await packageBackup(cfg, { quiet: true });
       } catch (e) {
         log("package", "error", "备份压缩包生成失败（不影响本地统计）", describeBackupError(e));
       }
@@ -814,6 +811,7 @@ function finish(result) {
     if (onFinish) onFinish(true, state.message);
     return { ok: true };
   }
+  state.cancelled = false;
   state.stage = "cancelled";
   state.message = "已取消";
   log("done", "info", "同步已取消");

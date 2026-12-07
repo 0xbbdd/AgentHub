@@ -25,14 +25,11 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { normalizeModel } = require("./adapter-zcode.cjs");
+const { homeDir, num } = require("./adapter-utils.cjs");
 
 const ID = "grok";
 const NAME = "Grok";
 const PROVIDER = "xAI";
-
-function homeDir() {
-  return process.env.USERPROFILE || process.env.HOME || ".";
-}
 
 function defaultDir() {
   return path.join(homeDir(), ".grok");
@@ -86,12 +83,6 @@ function findUsageFiles(dir) {
     }
   }
   return out;
-}
-
-/** 非负有限数字，非法返回 0（与 opensquilla 同款兜底） */
-function num(v) {
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 /** ISO 时间串 → 毫秒；非法返回 null */

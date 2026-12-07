@@ -127,11 +127,9 @@ function clampBounds(bounds, displays, fallback) {
 
   // 落在屏幕外（显示器被拔掉/换分辨率）：挪到主屏工作区内，并保证整窗可见
   const wa = primary.workArea;
-  const nx = Math.max(wa.x, Math.min(x, wa.x + wa.width - MIN_VISIBLE));
-  const ny = Math.max(wa.y, Math.min(y, wa.y + wa.height - MIN_VISIBLE));
   return {
-    x: Math.max(wa.x, Math.min(nx, wa.x + wa.width - width)),
-    y: Math.max(wa.y, Math.min(ny, wa.y + wa.height - height)),
+    x: Math.max(wa.x, Math.min(x, wa.x + wa.width - width)),
+    y: Math.max(wa.y, Math.min(y, wa.y + wa.height - height)),
     width,
     height,
     adjusted: true,

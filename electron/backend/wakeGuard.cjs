@@ -174,6 +174,9 @@ function periodicAllowed(now) {
  * @param {object} opts { powerMonitor, log }  log(kind, detail) 可选，用于留痕
  * @returns {{ok:boolean, message?:string}}
  */
+let powerMonitorRef = null;
+let boundListeners = [];
+
 function start(opts) {
   if (started) return { ok: true, message: "已在监听" };
   const pm = opts && opts.powerMonitor;
@@ -184,22 +187,26 @@ function start(opts) {
       try { logFn(kind, detail); } catch { /* 留痕失败不影响主流程 */ }
     }
   };
+  const onResume = () => {
+    noteResume();
+    note("power-resume", `唤醒：静默窗 ${QUIET_MS}ms，签到门槛 ${CHECKIN_MIN_AWAKE_MS}ms`);
+  };
+  const onSuspend = () => {
+    noteSuspend();
+    note("power-suspend", "进入休眠/待机");
+  };
+  const onUnlock = () => note("power-unlock", "解锁屏幕");
   try {
     // resume 后要重排的任务由各自 tick 自行判断（本模块只提供时间基准）
-    pm.on("resume", () => {
-      noteResume();
-      note("power-resume", `唤醒：静默窗 ${QUIET_MS}ms，签到门槛 ${CHECKIN_MIN_AWAKE_MS}ms`);
-    });
-    pm.on("suspend", () => {
-      noteSuspend();
-      note("power-suspend", "进入休眠/待机");
-    });
+    pm.on("resume", onResume);
+    pm.on("suspend", onSuspend);
+    boundListeners = [["resume", onResume], ["suspend", onSuspend]];
     // 锁屏/解锁不属于睡眠，但解锁时刻用户即将操作：不设静默窗，只留痕便于排查
-    if (typeof pm.on === "function") {
-      try {
-        pm.on("unlock-screen", () => note("power-unlock", "解锁屏幕"));
-      } catch { /* 平台不支持则忽略 */ }
-    }
+    try {
+      pm.on("unlock-screen", onUnlock);
+      boundListeners.push(["unlock-screen", onUnlock]);
+    } catch { /* 平台不支持则忽略 */ }
+    powerMonitorRef = pm;
     started = true;
     return { ok: true };
   } catch (e) {
@@ -208,6 +215,13 @@ function start(opts) {
 }
 
 function stop() {
+  if (powerMonitorRef && typeof powerMonitorRef.removeListener === "function") {
+    for (const [ev, fn] of boundListeners) {
+      try { powerMonitorRef.removeListener(ev, fn); } catch { /* ignore */ }
+    }
+  }
+  boundListeners = [];
+  powerMonitorRef = null;
   started = false;
   logFn = null;
 }

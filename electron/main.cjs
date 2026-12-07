@@ -421,10 +421,10 @@ function onShortcutToggle() {
 // ===== 技能仓库：WebDAV 定时同步 =====
 
 function triggerSync() {
-  const cfg = config.loadConfig();
+  const cfg = config.skillsSyncConfig();
   if (remotesync.isRunning()) return;
   if (!remotesync.configured(cfg)) {
-    notify("AgentHub", "请先在「技能仓库 · WebDAV 同步」页配置服务器地址和账号");
+    notify("AgentHub", "请先在「配置中心 · 数据存储」配置服务器地址和账号");
     return;
   }
   remotesync.run(cfg).catch(() => {});
@@ -515,13 +515,13 @@ function buildTrayMenu() {
     { type: "separator" },
     ...(on("skills") ? [{
       label: "立即同步技能",
-      enabled: remotesync.configured(cfg) && !running,
+      enabled: remotesync.configured(config.skillsSyncConfig(cfg)) && !running,
       click: triggerSync,
     }] : []),
     ...(on("sync") ? [{ label: "立即同步用量", click: triggerUsageSync }] : []),
     ...(on("skills") ? [{
       label: scheduler.isPaused() ? "恢复定时同步" : "暂停定时同步",
-      enabled: remotesync.configured(cfg) && !!(cfg.schedule && (cfg.schedule.hourly || cfg.schedule.daily)),
+      enabled: remotesync.configured(config.skillsSyncConfig(cfg)) && !!(cfg.schedule && (cfg.schedule.hourly || cfg.schedule.daily)),
       click: () => { scheduler.setPaused(!scheduler.isPaused()); refreshTrayMenu(); },
     }] : []),
     ...(on("sync") ? [{
@@ -553,7 +553,11 @@ function registerModuleToggle() {
         return { ok: false, message: "至少保留一个启用的板块" };
       }
       cfg.modules = next;
+      // 与 memory_toggle 同口径双写旧字段 memory.enabled：loadConfig 会把旧字段 false
+      // 迁到 modules.memory.enabled=false，必须在同一次保存中同步双写，否则重读会把新字段打回
+      if (m === "memory") cfg.memory = { ...(cfg.memory || {}), enabled };
       config.saveConfig(cfg);
+      ipc.refreshConfigCache();
       // 运行时启停：关 = 停后台设施（定时器/监听/服务/库）；开 = 重新拉起（各处均幂等）
       if (m === "skills") {
         if (enabled) { scheduler.start(); watch.start(); }
@@ -575,14 +579,6 @@ function registerModuleToggle() {
         // restoreOnLaunch 分支，无需改写用户设置。
         await proxy.setRuntime(enabled);
       } else if (m === "memory") {
-        // 与 memory_toggle 同口径双写旧字段 memory.enabled：loadConfig 每次都会执行
-        // 「旧字段 false → modules.memory.enabled=false」的迁移，只写新字段的话
-        // 旧字段残留的 false 会把刚启用的开关在下一次任意 loadConfig 时打回（审查整改）
-        try {
-          const c2 = config.loadConfig();
-          c2.memory = { ...(c2.memory || {}), enabled };
-          config.saveConfig(c2);
-        } catch { /* 双写失败时迁移仍以旧字段为准，行为退化为旧版一致 */ }
         if (enabled) await memory.boot().catch((e) => __crashLog("memory-boot-failed", __describe(e)));
         else await memory.shutdown().catch(() => {});
       }
@@ -790,7 +786,7 @@ if (!gotLock) {
       const hasAuth = (w) => !!(w && w.endpoint && w.username && w.password);
       __crashLog(
         "sync-config",
-        `usage=${hasEndpoint(usageBoot.webdav) ? "yes" : "no"} skills=${hasAuth(bootCfg.webdav) ? "yes" : "no"} ` +
+        `usage=${hasEndpoint(usageBoot.webdav) ? "yes" : "no"} skills=${hasAuth(config.moduleWebdav("skills")) ? "yes" : "no"} ` +
           `memory=${hasEndpoint(config.moduleWebdav("memory")) ? "yes" : "no"} pool=${hasAuth(config.moduleWebdav("proxy")) ? "yes" : "no"} ` +
           `usageMode=${usageBoot.mode || "auto"}`,
       );
@@ -835,7 +831,8 @@ if (!gotLock) {
     updater.init({ onShowWindow: showWindow, onTrayRefresh: refreshTrayMenu });
     // 全局快捷键（默认 Alt+`，两键）：冲突则弹气泡并持续重试，解除后自动恢复。
     // 设置页改键后经 ipc.onConfigSaved 钩子重新注册，无需重启。
-    ipc.onConfigSaved(() => {
+    ipc.onConfigSaved((saved) => {
+      try { applyNativeTheme(saved && saved.theme); } catch { /* 窗口销毁竞态忽略 */ }
       try { setupShortcut(); } catch (e) { __crashLog("shortcut-reload-failed", __describe(e)); }
     });
     try { setupShortcut(); } catch (e) { __crashLog("shortcut-setup-failed", __describe(e)); }

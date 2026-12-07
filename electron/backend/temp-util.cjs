@@ -47,7 +47,7 @@ function sweepStale(prefix, except) {
     if (!e.isDirectory() || !e.name.startsWith(prefix)) continue;
     const dir = path.join(os.tmpdir(), e.name);
     if (dir === except) continue;
-    rmTempDir(dir);
+    if (rmTempDir(dir)) pendingExitCleanup.delete(dir);
   }
 }
 

@@ -27,17 +27,8 @@
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
-const { rmTempDir, sweepStale, openReadOnly } = require("./temp-util.cjs");
-
-function homeDir() {
-  return process.env.USERPROFILE || process.env.HOME || ".";
-}
-
-/** 非负有限数字，非法返回 0（db 层 safeToken 之外的适配器侧兜底） */
-function num(v) {
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : 0;
-}
+const { openReadOnly } = require("./temp-util.cjs");
+const { homeDir, num } = require("./adapter-utils.cjs");
 
 /** credits 额度点：缺失/非法返回 null（不造 0 假数据），与 Qoder creditsOf 同约定 */
 function creditsVal(v) {

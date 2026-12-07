@@ -216,11 +216,21 @@ async function listDav(url, cfg) {
   if (res.status === 207 || res.status === 200) {
     const xml = await res.text();
     const entries = parseEntries(xml);
+    let selfPath = "";
+    try { selfPath = decodeURIComponent(new URL(url).pathname).replace(/\/+$/, ""); } catch { /* ignore */ }
     const result = [];
     const seen = new Set();
     for (const e of entries) {
       if (seen.has(e.href)) continue;
       seen.add(e.href);
+      // RFC 4918 PROPFIND Depth:1 首条通常是被查询目录自身，按完整路径剔除
+      let entryPath = "";
+      try {
+        entryPath = decodeURIComponent(/^https?:\/\//i.test(e.href) ? new URL(e.href).pathname : e.href).replace(/\/+$/, "");
+      } catch {
+        entryPath = String(e.href).replace(/\/+$/, "");
+      }
+      if (selfPath && entryPath === selfPath) continue;
       result.push({
         href: e.href,
         name: decodeURIComponent(String(e.href).split("/").filter(Boolean).pop() || ""),
