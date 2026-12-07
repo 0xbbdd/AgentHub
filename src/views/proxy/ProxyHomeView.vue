@@ -14,7 +14,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import * as api from "../../api/ipc";
 import type { ProxyGatewayStatus, ProxyUsageRow } from "../../types";
 import { useAppStore } from "../../stores/app";
-import { fmtInt, fmtK, fmtMs, fmtTime, statusCls, fmtBalance, balanceUnit, isQoderChannel } from "./format";
+import { fmtInt, fmtK, fmtMs, fmtTime, fmtBalance, balanceUnit, isQoderChannel } from "./format";
 import { coalesceAsync } from "../../utils/timing";
 
 const app = useAppStore();
@@ -29,8 +29,9 @@ let pollTimer: ReturnType<typeof setInterval> | undefined;
 async function refresh() {
   if (!st.value) loading.value = true;
   try {
-    st.value = await api.proxyStatus();
-    recent.value = await api.proxyRecent(8);
+    const [nextSt, nextRecent] = await Promise.all([api.proxyStatus(), api.proxyRecent(8)]);
+    st.value = nextSt;
+    recent.value = nextRecent;
     err.value = "";
   } catch (e) {
     err.value = String((e as Error).message || e);
@@ -380,12 +381,6 @@ onUnmounted(() => {
 .btn-stop:hover {
   border-color: var(--danger);
   background: var(--danger-dim);
-}
-/* 渠道数不固定：按可用宽度自适应排布，接多少渠道都不挤 */
-.grid-3 {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 12px;
 }
 .big-num {
   font-family: var(--font-ui);

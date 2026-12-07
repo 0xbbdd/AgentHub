@@ -11,7 +11,7 @@
 <script setup lang="ts">
 // 技能仓库 · 中央技能库
 import { ref, computed, onMounted, onUnmounted, watch } from "vue";
-import { listSkills, repairMounts, removeSkill, adoptHubSkill, watchStatus, type SkillRow, type WatchStatus } from "../../api/ipc";
+import { listSkills, repairMounts, adoptHubSkill, watchStatus, type SkillRow, type WatchStatus } from "../../api/ipc";
 import { useAppStore } from "../../stores/app";
 import { fmtTime } from "../../utils/format";
 
@@ -122,13 +122,6 @@ async function doRepair() {
   await load();
 }
 
-async function doRemove(name: string) {
-  if (!confirm(`确定把技能 ${name} 移到回收站吗？\n真身将移入 .trash 保留 7 天，各工具挂载点会在下次同步清理。`)) return;
-  const r = await removeSkill(name).catch(() => null);
-  actionMsg.value = r?.ok ? `${name} 已移入回收站（7 天内可还原）` : r?.message || "操作失败";
-  await load();
-}
-
 // 纳管中央未登记目录：只补账，不动任何文件
 async function doAdopt(name: string) {
   actionMsg.value = `正在纳管 ${name}…`;
@@ -218,18 +211,19 @@ onUnmounted(stopCountdown);
       <!-- key 带序号：两个工具目录里同名异容的技能是两条行（L2 场景），key 不能只用 name -->
       <div class="sk-skill-card" v-for="(s, i) in filtered" :key="s.name + '#' + i" @click="openCard(s)">
         <div class="s-top">
-          <el-tooltip :content="dotOf(s).label" placement="top">
-            <div class="s-icon"><span class="s-dot" :style="{ color: dotOf(s).color }"></span></div>
-          </el-tooltip>
+          <div class="s-icon" :title="dotOf(s).label"><span class="s-dot" :style="{ color: dotOf(s).color }"></span></div>
           <span class="s-name">{{ s.name }}</span>
           <span class="sk-badge ok" v-if="s.mounts.some((m) => m.enabled)"><i class="ph ph-check-circle"></i>已挂载</span>
           <span class="sk-badge mute" v-else-if="s.inManifest"><i class="ph ph-minus-circle"></i>未挂载</span>
           <span class="sk-badge warn" v-else-if="s.origin === 'hub-extra'"><i class="ph ph-eye-slash"></i>中央未登记</span>
           <span class="sk-badge warn" v-else-if="s.origin === 'system'"><i class="ph ph-shield-check"></i>系统自带</span>
           <span class="sk-badge info" v-else><i class="ph ph-download-simple"></i>待收纳</span>
-          <el-tooltip v-if="s.origin === 'hub-extra' && !s.mounts.length" content="补登记进 manifest（只记账，不动文件）" placement="top">
-            <button class="btn btn-ghost btn-sm" @click.stop="doAdopt(s.name)"><i class="ph ph-clipboard-text"></i>纳管</button>
-          </el-tooltip>
+          <button
+            v-if="s.origin === 'hub-extra' && !s.mounts.length"
+            class="btn btn-ghost btn-sm"
+            title="补登记进 manifest（只记账，不动文件）"
+            @click.stop="doAdopt(s.name)"
+          ><i class="ph ph-clipboard-text"></i>纳管</button>
         </div>
         <div class="s-desc">{{ s.description || "（无描述，建议补齐 SKILL.md 的 description 字段）" }}</div>
         <div class="s-meta">

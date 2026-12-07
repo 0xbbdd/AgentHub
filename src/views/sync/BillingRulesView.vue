@@ -11,12 +11,15 @@
 <script setup lang="ts">
 import { onMounted, ref, reactive, computed, watch } from "vue";
 import { useSyncStore } from "../../stores/sync";
+import { useAppStore } from "../../stores/app";
 import { formatToken, formatInteger, formatDateTime } from "../../composables/useFormat";
 import { toast as ElMessage } from "../../utils/toast";
 import * as api from "../../api/sync";
 import type { PriceRow, PriceEntry, UnpricedModel, ImportPreview, ImportPreviewItem, RemotePricingConfig, ModelAlias, NewApiPricingStatus, NewApiPreview, NewApiPreviewItem } from "../../types/sync";
 
 const app = useSyncStore();
+const framework = useAppStore();
+const active = computed(() => framework.activeModule === "sync" && framework.activePage === "billing");
 
 // ===== New API 站点价格源（来源 newapi：手动 > New API > 远程 > 内置）=====
 const naPulling = ref(false);
@@ -619,14 +622,14 @@ onMounted(async () => {
   await Promise.all([loadPrices(), loadUnpriced(), loadRemoteStatus(), loadNaStatus(), loadAliases()]);
 });
 
-// 视图常驻：同步结束（他机价格表合并 / 价格源顺带拉取）或切回本页时刷新
+// 视图常驻：同步结束（他机价格表合并 / 价格源顺带拉取）或切回本页时刷新（仅前台激活时触发）
 let wasRunning = app.sync.running;
 watch(() => app.sync.running, (now) => {
-  if (wasRunning && !now) { loadPrices(); loadUnpriced(); loadRemoteStatus(); loadNaStatus(); loadAliases(); }
+  if (wasRunning && !now && active.value) { loadPrices(); loadUnpriced(); loadRemoteStatus(); loadNaStatus(); loadAliases(); }
   wasRunning = now;
 });
-watch(() => app.activePage, (p) => {
-  if (p === "billing") { loadPrices(); loadUnpriced(); loadRemoteStatus(); loadNaStatus(); loadAliases(); }
+watch(active, (on) => {
+  if (on) { loadPrices(); loadUnpriced(); loadRemoteStatus(); loadNaStatus(); loadAliases(); }
 });
 </script>
 

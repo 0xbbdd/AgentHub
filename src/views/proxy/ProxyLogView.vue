@@ -80,16 +80,15 @@ onMounted(() => {
   loadOps();
 });
 
-// v-show 常驻页：切回该页时刷新（新操作随时产生，重进页面就要看到最新）
-watch(
-  () => app.activePage,
-  (p) => {
-    if (p === "proxylog") {
-      load();
-      loadOps();
-    }
+const active = computed(() => app.activeModule === "proxy" && app.activePage === "proxylog");
+
+// v-show 常驻页：切回该页时刷新（同时校验模块与页签，避免其它模块切页误触发）
+watch(active, (on) => {
+  if (on) {
+    load();
+    loadOps();
   }
-);
+});
 
 function pickLevel(v: string) { filter.level = v || ""; page.value = 0; load(); }
 function pickOp(v: string) { filter.op = v || ""; page.value = 0; load(); }
@@ -216,12 +215,10 @@ const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize))
   align-items: flex-end;
   margin-bottom: 14px;
   padding: 12px 14px;
-  background: var(--glass-bg);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  background: var(--panel);
   border: 1px solid var(--glass-border);
   border-radius: 14px;
-  box-shadow: var(--glass-shadow);
+  box-shadow: none;
 }
 .log-fgroup {
   display: flex;

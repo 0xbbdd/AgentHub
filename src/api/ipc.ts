@@ -119,36 +119,66 @@ const LOCAL_ONLY_CMDS = new Set([
   "remote_test",
 ]);
 
+/** 幂等只读高频命令的在途合流表：同一刻 Sidebar 与正文页同时发起相同查询时复用同一趟 IPC，
+ *  不缓存已完成结果（始终返回最新响应），只消除并发点击/切页时的双倍主进程开销。 */
+const INFLIGHT_DEDUPE_CMDS = new Set([
+  "proxy_status",
+  "proxy_pool",
+  "proxy_ide_status",
+  "proxy_models",
+  "skills_side_stats",
+  "memory_status",
+  "memory_stats",
+  "memory_projects",
+  "get_platform_capabilities",
+]);
+const inflightCalls = new Map<string, Promise<unknown>>();
+
 async function call<T>(cmd: string, args?: Record<string, unknown>, timeoutMs: number = DEFAULT_TIMEOUT_MS): Promise<T> {
-  if (isElectron()) {
-    // 远程模式：命令经主进程转发到远程网关（令牌不进渲染进程，地址校验也在主进程）
-    if (remoteActive() && !LOCAL_ONLY_CMDS.has(cmd)) {
-      const res = await invokeWithTimeout(
-        window.agenthub!.invoke("remote_invoke", { cmd, args: toPlain(args) }),
-        cmd,
-        timeoutMs + 5_000, // 远程多一跳网络往返，看门狗同步放宽
-      );
+  const plainArgs = toPlain(args);
+  const dedupeKey = INFLIGHT_DEDUPE_CMDS.has(cmd)
+    ? `${remoteActive() && !LOCAL_ONLY_CMDS.has(cmd) ? "R" : "L"}:${cmd}:${plainArgs === undefined ? "" : JSON.stringify(plainArgs)}`
+    : "";
+  if (dedupeKey) {
+    const existing = inflightCalls.get(dedupeKey);
+    if (existing) return existing as Promise<T>;
+  }
+  const run = (async (): Promise<T> => {
+    if (isElectron()) {
+      // 远程模式：命令经主进程转发到远程网关（令牌不进渲染进程，地址校验也在主进程）
+      if (remoteActive() && !LOCAL_ONLY_CMDS.has(cmd)) {
+        const res = await invokeWithTimeout(
+          window.agenthub!.invoke("remote_invoke", { cmd, args: plainArgs }),
+          cmd,
+          timeoutMs + 5_000, // 远程多一跳网络往返，看门狗同步放宽
+        );
+        return unwrapResult<T>(cmd, res);
+      }
+      const res = await invokeWithTimeout(window.agenthub!.invoke(cmd, plainArgs), cmd, timeoutMs);
       return unwrapResult<T>(cmd, res);
     }
-    const res = await invokeWithTimeout(window.agenthub!.invoke(cmd, toPlain(args)), cmd, timeoutMs);
-    return unwrapResult<T>(cmd, res);
-  }
-  // Web 托管形态：deny 命令在调用层拦下（一个函数覆盖全部调用点），文案由服务端能力清单下发
-  if (isWebTransport()) {
-    const denied = denyReason(cmd);
-    if (denied) throw new Error(denied);
-    const res = await invokeWithTimeout(webInvoke(cmd, toPlain(args)), cmd, timeoutMs);
-    return unwrapResult<T>(cmd, res);
-  }
-  // 浏览器回退：直接走 mock
-  const { mock } = await import("./mock");
-  return (await mock.invoke(cmd, args)) as T;
+    // Web 托管形态：deny 命令在调用层拦下（一个函数覆盖全部调用点），文案由服务端能力清单下发
+    if (isWebTransport()) {
+      const denied = denyReason(cmd);
+      if (denied) throw new Error(denied);
+      const res = await invokeWithTimeout(webInvoke(cmd, plainArgs), cmd, timeoutMs);
+      return unwrapResult<T>(cmd, res);
+    }
+    // 浏览器回退：直接走 mock
+    const { mock } = await import("./mock");
+    return (await mock.invoke(cmd, args)) as T;
+  })();
+  if (!dedupeKey) return run;
+  inflightCalls.set(dedupeKey, run);
+  return run.finally(() => {
+    if (inflightCalls.get(dedupeKey) === run) inflightCalls.delete(dedupeKey);
+  });
 }
 
 // ===== 框架：配置 =====
 export const loadConfig = () => call<AppConfig>("load_config");
 export const saveConfig = (cfg: AppConfig) =>
-  call<{ ok: boolean; message: string }>("save_config", { config: JSON.parse(JSON.stringify(cfg)) });
+  call<{ ok: boolean; message: string }>("save_config", { config: cfg });
 
 // ===== 框架：其它 =====
 export const getAppVersion = () => call<string>("get_app_version");

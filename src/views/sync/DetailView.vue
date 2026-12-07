@@ -99,6 +99,8 @@ onMounted(() => {
   usage.refreshDevices();
 });
 
+let optionsDirty = false;
+
 watch(() => app.activeSource, () => {
   filter.from = "";
   filter.to = "";
@@ -107,7 +109,11 @@ watch(() => app.activeSource, () => {
   filter.device = null;
   filter.status = null;
   page.value = 0;
-  if (!active.value) return;
+  if (!active.value) {
+    optionsDirty = true;
+    return;
+  }
+  optionsDirty = false;
   load();
   loadOptions();
   usage.refreshDevices();
@@ -128,9 +134,16 @@ watch(() => app.sync.running, (now, prev) => {
   }
 });
 
-// 在计费规则页改价/导入后切回明细时刷新（费用列随价格版本重算，视图常驻需手动触发）
-watch(() => app.activePage, (p) => {
-  if (p === "detail") load();
+// 在计费规则页改价/导入或切换数据源后切回明细时刷新（同时校验模块与页签）
+watch(active, (on) => {
+  if (on) {
+    load();
+    if (optionsDirty) {
+      optionsDirty = false;
+      loadOptions();
+      usage.refreshDevices();
+    }
+  }
 });
 
 function pickModel(v: string) { filter.model = v || null; page.value = 0; load(); }
@@ -317,12 +330,10 @@ const totalPages = () => Math.max(1, Math.ceil(usage.recordsTotal / pageSize));
   z-index: 10;
   margin-bottom: 14px;
   padding: 12px 14px;
-  background: var(--glass-bg);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  background: var(--panel);
   border: 1px solid var(--glass-border);
   border-radius: 14px;
-  box-shadow: var(--glass-shadow);
+  box-shadow: none;
 }
 
 /* 明细列表去掉内部行分隔线：行距与 hover 底色承担区分 */

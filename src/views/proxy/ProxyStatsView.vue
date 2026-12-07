@@ -13,7 +13,7 @@
      （设置 · 反代网关「余额历史 / 请求流水保留」，默认 90 天），本页「清理」按当前值立即删一轮。
      时间区间统摄全页：KPI / 趋势 / 排行 / 各 Key / 明细全部吃同一个 { from, to }。 -->
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import * as api from "../../api/ipc";
 import type { ProxyStatsOverview, ProxyStatsDetail, ProxyStatsDim, ProxyStatsKeyRow } from "../../types";
 import { useAppStore } from "../../stores/app";
@@ -144,20 +144,28 @@ const totalPages = computed(() => Math.max(1, Math.ceil((detail.value?.total || 
 const rateCls = (r: number) => (r < 95 ? "rate-bad" : r < 99 ? "rate-warn" : "");
 
 // ===== 取数 =====
+let ovSeq = 0;
+let detailSeq = 0;
+
 async function refresh() {
   const { from, to } = range.value;
+  const seq = ++ovSeq;
   try {
-    ov.value = await api.proxyStatsOverview({ from, to, granularity: "auto" });
+    const res = await api.proxyStatsOverview({ from, to, granularity: "auto" });
+    if (seq !== ovSeq) return;
+    ov.value = res;
     err.value = "";
   } catch (e) {
+    if (seq !== ovSeq) return;
     err.value = String((e as Error).message || e);
   }
 }
 
 async function loadDetail() {
   const { from, to } = range.value;
+  const seq = ++detailSeq;
   try {
-    detail.value = await api.proxyStatsDetail({
+    const res = await api.proxyStatsDetail({
       from,
       to,
       page: page.value,
@@ -167,7 +175,10 @@ async function loadDetail() {
       channel: filters.channel || undefined,
       status: filters.status || undefined,
     });
+    if (seq !== detailSeq) return;
+    detail.value = res;
   } catch (e) {
+    if (seq !== detailSeq) return;
     err.value = String((e as Error).message || e);
   }
 }
@@ -186,25 +197,31 @@ function goPage(p: number) {
 const detailRef = ref<HTMLElement | null>(null);
 let searchTimer = 0;
 
+let suppressFilterWatch = false;
+
 function applyFilter() {
+  window.clearTimeout(searchTimer);
   page.value = 1;
   loadDetail();
 }
 function resetFilters() {
+  suppressFilterWatch = true;
   filters.key = "";
   filters.model = "";
   filters.channel = "";
   filters.status = "";
+  void nextTick(() => { suppressFilterWatch = false; });
   applyFilter();
 }
 
 /** 从各 Key 用量表下钻：把 Key 的 keyId 灌进明细筛选下拉并滚过去 */
 function drillToKey(k: ProxyStatsKeyRow) {
+  suppressFilterWatch = true;
   filters.key = k.keyId;
   filters.channel = "";
   filters.status = "";
-  page.value = 1;
-  loadDetail();
+  void nextTick(() => { suppressFilterWatch = false; });
+  applyFilter();
   detailRef.value?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
@@ -253,11 +270,15 @@ watch([preset, customRange], () => {
 });
 // 文本搜索防抖 300ms（每次敲键都打一次 IPC 太浪费）
 watch(() => filters.model, () => {
+  if (suppressFilterWatch) return;
   window.clearTimeout(searchTimer);
   searchTimer = window.setTimeout(applyFilter, 300);
 });
 // 下拉筛选（Key / 渠道 / 状态）都是点选，选中立即刷新
-watch([() => filters.key, () => filters.channel, () => filters.status], applyFilter);
+watch([() => filters.key, () => filters.channel, () => filters.status], () => {
+  if (suppressFilterWatch) return;
+  applyFilter();
+});
 
 watch(active, (on) => {
   if (on) scheduleRefresh();
@@ -549,12 +570,10 @@ onUnmounted(() => {
   gap: 10px;
   margin-bottom: 12px;
   padding: 10px 14px;
-  background: var(--glass-a);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  background: var(--panel);
   border: 1px solid var(--glass-bd);
   border-radius: 14px;
-  box-shadow: var(--glass-shadow);
+  box-shadow: none;
 }
 .stats-filters .spacer {
   flex: 1;

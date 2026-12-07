@@ -201,8 +201,12 @@ function editReverseAlias(name: string, targetMap: Record<string, string>) {
 
 async function refresh() {
   try {
-    models.value = await api.proxyModels();
-    channels.value = await api.proxyPool().catch(() => channels.value);
+    const [nextModels, nextChannels] = await Promise.all([
+      api.proxyModels(),
+      api.proxyPool().catch(() => channels.value),
+    ]);
+    models.value = nextModels;
+    channels.value = nextChannels;
     // 渠道启闭：当前页签指向被关闭的渠道时回落「全部」（上游启闭后模型页立即跟随）
     if (activeTab.value && !channels.value.some((c) => c.id === activeTab.value)) activeTab.value = "";
     err.value = "";
@@ -225,12 +229,21 @@ async function persist(successMsg: string) {
 /** 启停开关：默认开；关闭即写入 disabledModels 落盘（软件记录，重启保持） */
 async function toggleEnabled(m: ProxyModel, v: string | number | boolean) {
   const on = !!v;
+  const prev = m.enabled;
+  m.enabled = on;
   const list = new Set(app.config.proxy.disabledModels || []);
   if (on) list.delete(m.id);
   else list.add(m.id);
   app.config.proxy.disabledModels = [...list];
-  await persist(on ? `已启用 ${m.id}` : `已禁用 ${m.id}`);
-  await refresh();
+  const r = await app.save();
+  if (r && r.ok === false) {
+    m.enabled = prev;
+    err.value = r.message || "保存失败";
+    await refresh();
+    return;
+  }
+  msg.value = on ? `已启用 ${m.id}` : `已禁用 ${m.id}`;
+  setTimeout(() => (msg.value = ""), 2000);
 }
 
 // ===== 批量启停：作用范围恒为「当前筛选出的可见模型」，不是整个目录 =====
@@ -284,12 +297,21 @@ async function applyBulk(mode: "on" | "off" | "invert") {
 }
 
 async function setOverride(m: ProxyModel, v: string) {
+  const prev = m.override;
+  m.override = v as "" | ProxyChannelId;
   const ov = { ...(app.config.proxy.modelOverrides || {}) };
   if (v) ov[m.id] = v as ProxyChannelId;
   else delete ov[m.id];
   app.config.proxy.modelOverrides = ov;
-  await persist(v ? `${m.id} → 固定走 ${channelName(v)}` : `${m.id} 恢复自动路由`);
-  await refresh();
+  const r = await app.save();
+  if (r && r.ok === false) {
+    m.override = prev;
+    err.value = r.message || "保存失败";
+    await refresh();
+    return;
+  }
+  msg.value = v ? `${m.id} → 固定走 ${channelName(v)}` : `${m.id} 恢复自动路由`;
+  setTimeout(() => (msg.value = ""), 2000);
 }
 
 async function addAlias() {
@@ -486,105 +508,79 @@ onMounted(refresh);
               <tbody>
                 <tr v-for="(m, i) in rows" :key="m.id" :style="{ '--i': i }">
                   <td style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
-                    <el-tooltip :content="m.id" placement="top">
-                      <div class="mono" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ m.id }}</div>
-                    </el-tooltip>
-                    <el-tooltip v-if="m.name && m.name !== m.id" :content="m.name" placement="top">
-                      <div class="model-name" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ m.name }}</div>
-                    </el-tooltip>
+                    <div class="mono" :title="m.id" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ m.id }}</div>
+                    <div v-if="m.name && m.name !== m.id" class="model-name" :title="m.name" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ m.name }}</div>
                   </td>
                   <td>
                     <div class="custom-cell">
                       <!-- 非编辑态显示 K/M 缩写（131K / 1M），聚焦时才展开成完整数字：
-                           列宽只有 90px，直接显示 131072 必然被裁。tooltip 同步显示精确值 -->
-                      <el-tooltip :content="ctxTip(m)" placement="top">
-                        <input
-                          type="text"
-                          class="f-input custom-input"
-                          style="width: 62px"
-                          :value="ctxDraft[m.id] ?? ctxDisplay(m)"
-                          placeholder="自动"
-                          @focus="ctxDraft[m.id] = String(ctxValue(m) || '')"
-                          @input="ctxDraft[m.id] = ($event.target as HTMLInputElement).value"
-                          @change="commitCtx(m)"
-                          @blur="commitCtx(m)"
-                          @keydown.enter="($event.target as HTMLInputElement).blur()"
-                        />
-                      </el-tooltip>
-                      <el-tooltip v-if="(app.config.proxy.modelCustom || {})[m.id]?.contextLength" content="已自定义覆盖上下文" placement="top">
-                        <span class="custom-badge">自</span>
-                      </el-tooltip>
+                           列宽只有 90px，直接显示 131072 必然被裁。原生 title 显示精确值，避免逐行挂载 Popper -->
+                      <input
+                        type="text"
+                        class="f-input custom-input"
+                        style="width: 62px"
+                        :title="ctxTip(m)"
+                        :value="ctxDraft[m.id] ?? ctxDisplay(m)"
+                        placeholder="自动"
+                        @focus="ctxDraft[m.id] = String(ctxValue(m) || '')"
+                        @input="ctxDraft[m.id] = ($event.target as HTMLInputElement).value"
+                        @change="commitCtx(m)"
+                        @blur="commitCtx(m)"
+                        @keydown.enter="($event.target as HTMLInputElement).blur()"
+                      />
+                      <span v-if="(app.config.proxy.modelCustom || {})[m.id]?.contextLength" class="custom-badge" title="已自定义覆盖上下文">自</span>
                     </div>
                   </td>
                   <td>
                     <div class="custom-cell">
-                      <el-tooltip content="自定义思考强度，直接注入出站请求参数" placement="top">
-                        <span>
-                          <el-select
-                            class="f-el-select custom-el-select"
-                            popper-class="glass-popper"
-                            :persistent="false"
-                            :model-value="(app.config.proxy.modelCustom || {})[m.id]?.reasoningEffort || ''"
-                            style="width: 90px"
-                            placeholder="默认"
-                            @update:model-value="(v: string) => updateModelCustom(m, { reasoningEffort: v })"
-                          >
-                            <el-option v-for="opt in REASONING_EFFORT_OPTIONS" :key="opt.value" :value="opt.value" :label="opt.label" />
-                          </el-select>
-                        </span>
-                      </el-tooltip>
-                      <el-tooltip v-if="(app.config.proxy.modelCustom || {})[m.id]?.reasoningEffort" content="已自定义覆盖思考强度" placement="top">
-                        <span class="custom-badge">自</span>
-                      </el-tooltip>
+                      <select
+                        class="f-select custom-native-select"
+                        style="width: 90px"
+                        title="自定义思考强度，直接注入出站请求参数"
+                        :value="(app.config.proxy.modelCustom || {})[m.id]?.reasoningEffort || ''"
+                        @change="updateModelCustom(m, { reasoningEffort: ($event.target as HTMLSelectElement).value })"
+                      >
+                        <option v-for="opt in REASONING_EFFORT_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+                      </select>
+                      <span v-if="(app.config.proxy.modelCustom || {})[m.id]?.reasoningEffort" class="custom-badge" title="已自定义覆盖思考强度">自</span>
                     </div>
                   </td>
                   <td class="mono">{{ fmtRate(m.rate) }}</td>
-                  <!-- 能力/来源渠道：列宽固定且内容可多值，悬停展开完整清单 -->
+                  <!-- 能力/来源渠道：列宽固定且内容可多值，悬停原生 title 展开完整清单，避免每行多枚 Popper 拖慢点击 -->
                   <td>
-                    <el-tooltip placement="top" :show-after="120" :disabled="!capabilityTags(m).length" popper-class="glass-popper qa-tip">
-                      <template #content>
-                        <div class="tip-title">模型能力</div>
-                        <div v-for="n in capabilityNames(m)" :key="n" class="tip-line">· {{ n }}</div>
-                        <div v-if="ctxValue(m)" class="tip-line">· 上下文 {{ fmtCtx(ctxValue(m)) }}（{{ ctxValue(m).toLocaleString("en-US") }}）</div>
-                      </template>
-                      <span class="tip-host" :class="{ 'can-tip': capabilityTags(m).length }">
-                        <span v-for="t in capabilityTags(m)" :key="t" class="tag tag-dim" style="margin-right: 3px; font-size: 10px; padding: 1px 4px">{{ t }}</span>
-                        <span v-if="!capabilityTags(m).length" style="color: var(--text-3)">—</span>
-                      </span>
-                    </el-tooltip>
+                    <span
+                      class="tip-host"
+                      :class="{ 'can-tip': capabilityTags(m).length }"
+                      :title="capabilityTags(m).length ? ['模型能力', ...capabilityNames(m).map((n) => '· ' + n), ...(ctxValue(m) ? [`· 上下文 ${fmtCtx(ctxValue(m))}（${ctxValue(m).toLocaleString('en-US')}）`] : [])].join('\n') : undefined"
+                    >
+                      <span v-for="t in capabilityTags(m)" :key="t" class="tag tag-dim" style="margin-right: 3px; font-size: 10px; padding: 1px 4px">{{ t }}</span>
+                      <span v-if="!capabilityTags(m).length" style="color: var(--text-3)">—</span>
+                    </span>
                   </td>
                   <td v-if="!activeTab">
-                    <el-tooltip placement="top" :show-after="120" :disabled="m.sources.length <= 1" popper-class="glass-popper qa-tip">
-                      <template #content>
-                        <div class="tip-title">来源渠道（{{ m.sources.length }}）</div>
-                        <div v-for="s in m.sources" :key="s" class="tip-line">· {{ channelName(s) }}</div>
-                      </template>
-                      <span class="tip-host" :class="{ 'can-tip': m.sources.length > 1 }">
-                        <span v-for="s in m.sources" :key="s" class="tag tag-dim" style="margin-right: 3px; font-size: 10px; padding: 1px 4px">{{ channelName(s) }}</span>
-                      </span>
-                    </el-tooltip>
+                    <span
+                      class="tip-host"
+                      :class="{ 'can-tip': m.sources.length > 1 }"
+                      :title="m.sources.length > 1 ? [`来源渠道（${m.sources.length}）`, ...m.sources.map((s) => '· ' + channelName(s))].join('\n') : undefined"
+                    >
+                      <span v-for="s in m.sources" :key="s" class="tag tag-dim" style="margin-right: 3px; font-size: 10px; padding: 1px 4px">{{ channelName(s) }}</span>
+                    </span>
                   </td>
                   <td>
-                    <el-tooltip :content="m.sources.length === 1 ? '单源模型强制走所属渠道，无需覆盖' : ''" :disabled="m.sources.length !== 1" placement="top">
-                      <span>
-                        <el-select
-                          class="f-el-select"
-                          popper-class="glass-popper"
-                          :persistent="false"
-                          style="width: 100px"
-                          :model-value="m.override"
-                          :disabled="!m.enabled || m.sources.length === 1"
-                          @update:model-value="(v: string) => setOverride(m, v)"
-                        >
-                          <el-option
-                            v-for="o in CHANNEL_OPTIONS.filter((o) => !o.value || m.sources.includes(o.value as ProxyChannelId))"
-                            :key="o.value"
-                            :value="o.value"
-                            :label="o.label"
-                          />
-                        </el-select>
-                      </span>
-                    </el-tooltip>
+                    <select
+                      class="f-select custom-native-select"
+                      style="width: 100px"
+                      :title="m.sources.length === 1 ? '单源模型强制走所属渠道，无需覆盖' : undefined"
+                      :value="m.override"
+                      :disabled="!m.enabled || m.sources.length === 1"
+                      @change="setOverride(m, ($event.target as HTMLSelectElement).value)"
+                    >
+                      <option
+                        v-for="o in CHANNEL_OPTIONS.filter((o) => !o.value || m.sources.includes(o.value as ProxyChannelId))"
+                        :key="o.value"
+                        :value="o.value"
+                      >{{ o.label }}</option>
+                    </select>
                   </td>
                   <td style="text-align: center">
                     <div
@@ -792,13 +788,16 @@ onMounted(refresh);
 }
 
 /* ===== 路由与切换规则弹窗 ===== */
+.custom-native-select {
+  height: 28px;
+  padding: 0 6px;
+  font-size: 12px;
+}
 .p-mask {
   position: fixed;
   inset: 0;
   z-index: 999;
-  background: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(0, 0, 0, 0.58);
   display: flex;
   align-items: center;
   justify-content: center;

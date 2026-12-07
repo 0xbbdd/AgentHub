@@ -246,7 +246,7 @@ const SMS_PROFILES: Partial<Record<ProxyChannelId, SmsProfile>> = {
     phoneRe: /^1[3-9]\d{9}$/,
   },
 };
-function addTabAllowed(key: AddMethod, channel: ProxyChannelId = activeChannel.value): boolean {
+function addTabAllowed(key: AddMethod, channel: ProxyChannelId = addChannel.value || activeChannel.value): boolean {
   // 容器形态：服务端 deny 的入口直接隐藏，避免用户点了才看到错误文案
   if (key === "oauth" && commandMode("proxy_oauth_begin") === "deny") return false;
   if (key === "file" && commandMode("proxy_account_import_file") === "deny") return false;
@@ -281,8 +281,8 @@ const METHOD_TABS = computed(
       { key: "paste" as const, label: "粘贴 JSON", icon: "ph-clipboard-text" },
     ]
       // ModelScope 的「粘贴」是令牌而非 JSON，标签如实改名（避免误导用户去粘 JSON）
-      .map((t) => (activeChannel.value === "modelscope" && t.key === "paste" ? { ...t, label: "粘贴令牌", icon: "ph-key" } : t))
-      .filter((t) => addTabAllowed(t.key)) as { key: AddMethod; label: string; icon: string }[]
+      .map((t) => ((addChannel.value || activeChannel.value) === "modelscope" && t.key === "paste" ? { ...t, label: "粘贴令牌", icon: "ph-key" } : t))
+      .filter((t) => addTabAllowed(t.key, addChannel.value || activeChannel.value)) as { key: AddMethod; label: string; icon: string }[]
 );
 
 // OAuth 面板文案按渠道切换（两种登录形态完全不同，说清楚用户才知道要做什么）
@@ -499,12 +499,16 @@ async function checkZcodeReward() {
 async function refresh() {
   if (!pool.value.length) loading.value = true;
   try {
-    pool.value = await api.proxyPool();
+    const [nextPool, nextIde] = await Promise.all([
+      api.proxyPool(),
+      api.proxyIdeStatus().catch(() => null),
+    ]);
+    pool.value = nextPool;
     // 渠道启闭：当前渠道被关闭时回落第一个启用渠道（上游启闭后号池页立即跟随）
     if (pool.value.length && !pool.value.some((c) => c.id === activeChannel.value)) {
       activeChannel.value = pool.value[0].id as ProxyChannelId;
     }
-    ideStatus.value = await api.proxyIdeStatus().catch(() => null);
+    ideStatus.value = nextIde;
     void checkZcodeReward();
   } catch (e) {
     toast(String((e as Error).message || e), "err");
@@ -962,7 +966,11 @@ function ideSupported(acc: ProxyAccount) {
   if (!ideStatus.value) return true;
   if (acc.channel === "raccoon") return ideStatus.value.raccoonInstalled !== false;
   if (acc.channel === "zcode") return ideStatus.value.zcodeInstalled !== false;
-  return acc.channel === "workbuddy_ai" ? ideStatus.value.workbuddyAiInstalled !== false : ideStatus.value.workbuddyInstalled !== false;
+  if (acc.channel === "qoder") return ideStatus.value.qoderInstalled !== false;
+  if (acc.channel === "qoder_intl") return ideStatus.value.qoderIntlInstalled !== false;
+  if (acc.channel === "workbuddy_ai") return ideStatus.value.workbuddyAiInstalled !== false;
+  if (acc.channel === "workbuddy") return ideStatus.value.workbuddyInstalled !== false;
+  return false;
 }
 
 function ideTitle(acc: ProxyAccount) {
@@ -1478,7 +1486,13 @@ function tickNow() {
   const t = todayStr();
   if (t !== today.value) today.value = t; // 跨天：行内签到三态自动回退（模板吃响应式的 today）
   const needs = pool.value.some(
-    (c) => (c.health && c.health.until > now.value) || c.accounts.some((a) => a.status === "cooling" && a.coolUntil)
+    (c) =>
+      (c.health && c.health.until > now.value) ||
+      c.accounts.some(
+        (a) =>
+          (a.status === "cooling" && a.coolUntil) ||
+          (a.modelCool || []).some((m) => m.until > now.value)
+      )
   );
   if (needs) now.value = Date.now();
 }
@@ -1821,20 +1835,23 @@ onUnmounted(() => {
                     <input type="checkbox" :checked="selectedIds.has(acc.id)" @change="toggleSelect(acc.id)" />
                   </td>
                   <td class="acc-cell">
-                    <el-tooltip
+                    <button
                       v-if="acc.packages && acc.packages.length"
-                      :content="(expandedIds.has(acc.id) ? '收起' : '展开') + pkgFallbackName(acc.channel) + '明细'"
-                      placement="top"
+                      class="pkg-caret"
+                      :class="{ open: expandedIds.has(acc.id) }"
+                      :title="(expandedIds.has(acc.id) ? '收起' : '展开') + pkgFallbackName(acc.channel) + '明细'"
+                      @click="togglePkg(acc.id)"
                     >
-                      <button class="pkg-caret" :class="{ open: expandedIds.has(acc.id) }" @click="togglePkg(acc.id)">
-                        <!-- inline SVG 代替 icon font：字形光栅化按整物理像素吸附（中心差只有 ±0.5 物理px 两个台阶），
-                             SVG 几何真居中且位置连续，任意 DPI 下都与 checkbox 同线 -->
-                        <svg viewBox="0 0 24 24" width="14" height="14"><path d="M9 5 L15 12 L9 19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                      </button>
-                    </el-tooltip>
-                    <el-tooltip v-if="renamingId !== acc.id" :content="acc.name + '（点击重命名）'" placement="top">
-                      <span class="acc-name" @click="startRename(acc)">{{ acc.name || "（未命名账号）" }}</span>
-                    </el-tooltip>
+                      <!-- inline SVG 代替 icon font：字形光栅化按整物理像素吸附（中心差只有 ±0.5 物理px 两个台阶），
+                           SVG 几何真居中且位置连续，任意 DPI 下都与 checkbox 同线 -->
+                      <svg viewBox="0 0 24 24" width="14" height="14"><path d="M9 5 L15 12 L9 19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </button>
+                    <span
+                      v-if="renamingId !== acc.id"
+                      class="acc-name"
+                      :title="(acc.name || '（未命名账号）') + '（点击重命名）'"
+                      @click="startRename(acc)"
+                    >{{ acc.name || "（未命名账号）" }}</span>
                     <input
                       v-else
                       v-model="renameText"
@@ -1847,47 +1864,41 @@ onUnmounted(() => {
                       <span class="acc-sub">
                       <span class="acc-src">{{ SOURCE_NAMES[acc.source] || acc.source }}</span>
                       <i>·</i>
-                      <el-tooltip :content="acc.uid ? '点击查看完整 UID' : ''" :disabled="!acc.uid" placement="top">
-                        <button class="acc-uid mono" :disabled="!acc.uid" @click="uidRow = acc">
-                          {{ acc.uid ? "UID" : "无 UID" }}
-                        </button>
-                      </el-tooltip>
+                      <button
+                        class="acc-uid mono"
+                        :disabled="!acc.uid"
+                        :title="acc.uid ? '点击查看完整 UID' : undefined"
+                        @click="uidRow = acc"
+                      >
+                        {{ acc.uid ? "UID" : "无 UID" }}
+                      </button>
                       <template v-if="acc.note">
                         <i>·</i>
-                        <el-tooltip :content="`${acc.note}（点击编辑备注）`" placement="top">
-                          <span class="acc-note" @click="openNote(acc)">{{ acc.note }}</span>
-                        </el-tooltip>
+                        <span class="acc-note" :title="`${acc.note}（点击编辑备注）`" @click="openNote(acc)">{{ acc.note }}</span>
                       </template>
                       <template v-if="acc.liveHere">
                         <i>·</i>
-                        <el-tooltip :content="`${ch.display} 客户端在本机当前登录的就是这个账号`" placement="top">
-                          <span class="tag tag-info acc-live"><i class="ph ph-desktop-tower"></i>本机登录</span>
-                        </el-tooltip>
+                        <span class="tag tag-info acc-live" :title="`${ch.display} 客户端在本机当前登录的就是这个账号`"><i class="ph ph-desktop-tower"></i>本机登录</span>
                       </template>
                     </span>
                   </td>
                   <td>
                     <!-- 状态标签：使用 pill 样式 -->
-                    <el-tooltip :content="hasFreshError(acc) ? '点击查看最近一次上游错误' : ''" :disabled="!hasFreshError(acc)" placement="top">
-                      <span
-                        class="pill status-tag"
-                        :class="[isNeedCaptcha(acc) ? 'warn' : acc.status === 'online' ? 'ok' : acc.status === 'cooling' ? 'warn' : acc.status === 'disabled' ? 'blue' : 'err', { 'has-err': hasFreshError(acc) }]"
-                        @click="hasFreshError(acc) && (errRow = acc)"
-                      >
-                        {{ isNeedCaptcha(acc) ? "需过码" : (ACCOUNT_STATUS[acc.status]?.text || acc.status) }}
-                      </span>
-                    </el-tooltip>
+                    <span
+                      class="pill status-tag"
+                      :title="hasFreshError(acc) ? '点击查看最近一次上游错误' : undefined"
+                      :class="[isNeedCaptcha(acc) ? 'warn' : acc.status === 'online' ? 'ok' : acc.status === 'cooling' ? 'warn' : acc.status === 'disabled' ? 'blue' : 'err', { 'has-err': hasFreshError(acc) }]"
+                      @click="hasFreshError(acc) && (errRow = acc)"
+                    >
+                      {{ isNeedCaptcha(acc) ? "需过码" : (ACCOUNT_STATUS[acc.status]?.text || acc.status) }}
+                    </span>
                     <!-- 冷却剩余时间：秒级跳动，到点自动归零消失（状态派生在主进程惰性完成） -->
                     <span v-if="coolLeft(acc)" class="cool-left mono">剩 {{ coolLeft(acc) }}</span>
                     <!-- 模型级冷却（6004/11102 不落账号状态）：悬浮看逐模型明细 -->
-                    <el-tooltip v-if="modelCoolLeft(acc)" :content="modelCoolTitle(acc)" placement="top">
-                      <span class="cool-left mono">模型冷却剩 {{ modelCoolLeft(acc) }}</span>
-                    </el-tooltip>
+                    <span v-if="modelCoolLeft(acc)" class="cool-left mono" :title="modelCoolTitle(acc)">模型冷却剩 {{ modelCoolLeft(acc) }}</span>
                   </td>
                   <td class="mono num">
-                    <el-tooltip :content="acc.channel === 'zcode' && acc.credits > 0 ? `${fmtInt(acc.credits)} Tokens` : ''" :disabled="!(acc.channel === 'zcode' && acc.credits > 0)" placement="top">
-                      <span>{{ acc.hasToken ? (acc.credits === -1 ? "不限" : fmtBalance(acc.credits, acc.channel)) : "-" }}</span>
-                    </el-tooltip>
+                    <span :title="acc.channel === 'zcode' && acc.credits > 0 ? `${fmtInt(acc.credits)} Tokens` : undefined">{{ acc.hasToken ? (acc.credits === -1 ? "不限" : fmtBalance(acc.credits, acc.channel)) : "-" }}</span>
                   </td>
                   <td class="mono">{{ acc.expiresAt ? fmtDate(acc.expiresAt) : "-" }}</td>
                   <td class="mono num">{{ acc.todayReq }} 次 · {{ fmtK(acc.todayTokens) }}</td>
@@ -1895,88 +1906,65 @@ onUnmounted(() => {
                     <button class="btn-link btn-sm" :disabled="refreshingId === acc.id" @click="refreshOne(acc)">
                       {{ refreshingId === acc.id ? "刷新中…" : "刷新" }}
                     </button>
-                    <el-tooltip
+                    <button
                       v-if="acc.hasToken && acc.channel !== 'zcode' && !NO_CHECKIN_CHANNELS.includes(acc.channel)"
-                      :content="checkinRowTitle(acc)"
-                      placement="top"
+                      class="btn-link btn-sm"
+                      :title="checkinRowTitle(acc)"
+                      :class="{ 'ck-done': checkinRowState(acc) === 'done', 'ck-fail': checkinRowState(acc) === 'fail' }"
+                      :disabled="checkinBusy && checkinRowState(acc) === 'todo'"
+                      @click="onRowCheckin(acc)"
                     >
-                      <button
-                        class="btn-link btn-sm"
-                        :class="{ 'ck-done': checkinRowState(acc) === 'done', 'ck-fail': checkinRowState(acc) === 'fail' }"
-                        :disabled="checkinBusy && checkinRowState(acc) === 'todo'"
-                        @click="onRowCheckin(acc)"
-                      >
-                        {{ checkinRowText(acc) }}
-                      </button>
-                    </el-tooltip>
-                    <el-tooltip
+                      {{ checkinRowText(acc) }}
+                    </button>
+                    <button
                       v-if="acc.channel === 'zcode'"
-                      :content="isNeedCaptcha(acc) ? '触发了上游阿里云人机校验，点击弹出验证码窗口进行过码' : '手动完成一次阿里云人机校验以刷新上游风控信誉'"
-                      placement="top"
+                      class="btn-link btn-sm"
+                      :title="isNeedCaptcha(acc) ? '触发了上游阿里云人机校验，点击弹出验证码窗口进行过码' : '手动完成一次阿里云人机校验以刷新上游风控信誉'"
+                      :class="{ 'btn-captcha-warn': isNeedCaptcha(acc) }"
+                      :disabled="solvingCaptchaId === acc.id"
+                      @click="runSolveCaptcha(acc)"
                     >
-                      <button
-                        class="btn-link btn-sm"
-                        :class="{ 'btn-captcha-warn': isNeedCaptcha(acc) }"
-                        :disabled="solvingCaptchaId === acc.id"
-                        @click="runSolveCaptcha(acc)"
-                      >
-                        {{ solvingCaptchaId === acc.id ? "过码中…" : (isNeedCaptcha(acc) ? "需过码" : "过码") }}
-                      </button>
-                    </el-tooltip>
-                    <el-tooltip
+                      {{ solvingCaptchaId === acc.id ? "过码中…" : (isNeedCaptcha(acc) ? "需过码" : "过码") }}
+                    </button>
+                    <button
                       v-if="acc.channel === 'zcode'"
-                      content="领取模式（人工操作）：把本机指纹临时借出为该账号专属指纹并重启客户端，之后在官方客户端里点「限时可领取」人工领取周末套餐；领完回工具栏点「恢复本机指纹」。期间手机远程不可用"
-                      placement="top"
+                      class="btn-link btn-sm"
+                      title="领取模式（人工操作）：把本机指纹临时借出为该账号专属指纹并重启客户端，之后在官方客户端里点「限时可领取」人工领取周末套餐；领完回工具栏点「恢复本机指纹」。期间手机远程不可用"
+                      :disabled="ideSwitching === acc.id"
+                      @click="enterClaimMode(acc)"
                     >
-                      <button
-                        class="btn-link btn-sm"
-                        :disabled="ideSwitching === acc.id"
-                        @click="enterClaimMode(acc)"
-                      >
-                        {{ ideSwitching === acc.id ? "处理中…" : "领取模式" }}
-                      </button>
-                    </el-tooltip>
-                    <el-tooltip :content="ideTitle(acc)" :disabled="!ideTitle(acc)" placement="top">
-                      <button
-                        class="btn-link btn-sm"
-                        :disabled="ideSwitching === acc.id || !ideSupported(acc)"
-                        @click="ideSwitch(acc)"
-                      >
-                        {{ ideSwitching === acc.id ? "切换中…" : "切换" }}
-                      </button>
-                    </el-tooltip>
-                    <el-tooltip
+                      {{ ideSwitching === acc.id ? "处理中…" : "领取模式" }}
+                    </button>
+                    <button
+                      class="btn-link btn-sm"
+                      :title="ideTitle(acc) || undefined"
+                      :disabled="ideSwitching === acc.id || !ideSupported(acc)"
+                      @click="ideSwitch(acc)"
+                    >
+                      {{ ideSwitching === acc.id ? "切换中…" : "切换" }}
+                    </button>
+                    <button
                       v-if="acc.status === 'cooling' || (acc.modelCool && acc.modelCool.length)"
-                      :content="acc.status === 'cooling'
+                      class="btn-link btn-sm"
+                      :title="acc.status === 'cooling'
                         ? '立即结束冷却，账号马上回到可用调度（同时豁免其模型级冷却）'
                         : '该账号部分模型在冷却中（6004 限流/11102 不支持），解除后这些模型立即恢复可用'"
-                      placement="top"
+                      :disabled="coolOffId === acc.id"
+                      @click="releaseCool(acc)"
                     >
-                      <button
-                        class="btn-link btn-sm"
-                        :disabled="coolOffId === acc.id"
-                        @click="releaseCool(acc)"
-                      >
-                        {{ coolOffId === acc.id ? "解除中…" : "解冷却" }}
-                      </button>
-                    </el-tooltip>
-                    <el-tooltip
+                      {{ coolOffId === acc.id ? "解除中…" : "解冷却" }}
+                    </button>
+                    <button
                       v-if="acc.status === 'relogin'"
-                      content="该账号登录态已过期，点击重新授权登录以恢复在线"
-                      placement="top"
+                      class="btn-link btn-sm"
+                      title="该账号登录态已过期，点击重新授权登录以恢复在线"
+                      style="color: var(--warn, #e5b454);"
+                      @click="reauthAccount(acc)"
                     >
-                      <button
-                        class="btn-link btn-sm"
-                        style="color: var(--warn, #e5b454);"
-                        @click="reauthAccount(acc)"
-                      >
-                        重登
-                      </button>
-                    </el-tooltip>
+                      重登
+                    </button>
                     <button class="btn-link btn-sm" @click="toggleAccount(acc)">{{ acc.status === "disabled" ? "启用" : "停用" }}</button>
-                    <el-tooltip content="添加 / 编辑备注（随 WebDAV 同步到其他设备）" placement="top">
-                      <button class="btn-link btn-sm" @click="openNote(acc)">备注</button>
-                    </el-tooltip>
+                    <button class="btn-link btn-sm" title="添加 / 编辑备注（随 WebDAV 同步到其他设备）" @click="openNote(acc)">备注</button>
                     <button class="btn-link btn-sm danger" @click="delRow = acc; delOpen = true">删除</button>
                   </td>
                 </tr>
@@ -1991,16 +1979,14 @@ onUnmounted(() => {
                         </tr>
                         <tr v-for="(pkg, pi) in acc.packages" :key="pkg.code || pi">
                           <td class="pkg-name">
-                            <!-- 名称与进度条各挂一个浮层，且都**不**挂在 td 上：td 是二者的共同祖先，
-                                 包上去会一次 hover 叠出两个浮层 -->
-                            <el-tooltip :content="pkg.name" :disabled="!pkg.name" placement="top">
-                              <span>{{ pkg.name || pkgFallbackName(acc.channel) }}</span>
-                            </el-tooltip>
-                            <el-tooltip v-if="pkg.total > 0" :content="`已用 ${fmtPkgUsed(pkg.used, pkg.total, acc.channel)} / 总额 ${fmtPkgTotal(pkg.total, pkg.remaining, acc.channel)}`" placement="top">
-                              <div class="pkg-bar">
-                                <span class="pkg-bar-used" :style="{ width: pkgUsedPct(pkg) + '%' }" />
-                              </div>
-                            </el-tooltip>
+                            <span :title="pkg.name || undefined">{{ pkg.name || pkgFallbackName(acc.channel) }}</span>
+                            <div
+                              v-if="pkg.total > 0"
+                              class="pkg-bar"
+                              :title="`已用 ${fmtPkgUsed(pkg.used, pkg.total, acc.channel)} / 总额 ${fmtPkgTotal(pkg.total, pkg.remaining, acc.channel)}`"
+                            >
+                              <span class="pkg-bar-used" :style="{ width: pkgUsedPct(pkg) + '%' }" />
+                            </div>
                           </td>
                           <td class="mono num">{{ fmtPkgUsed(pkg.used, pkg.total, acc.channel) }}</td>
                           <td class="mono num">{{ fmtPkgTotal(pkg.total, pkg.remaining, acc.channel) }}</td>

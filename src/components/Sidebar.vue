@@ -53,7 +53,7 @@ function refreshStatsForEnabled(only?: string) {
   if (want("proxy") && modOn("proxy")) { refreshProxyMeta(); refreshChannels(); }
   if (want("skills") && modOn("skills")) refreshSkillsStats();
   if (want("memory") && modOn("memory")) refreshMemoryStats();
-  if (want("usage") && modOn("usage")) ensureUsageSummary();
+  if (want("sync") && modOn("sync")) ensureUsageSummary();
 }
 /** 侧栏 GitHub 入口：交由主进程 shell.openExternal 用默认浏览器打开仓库 */
 function openRepo() {
@@ -84,25 +84,33 @@ onMounted(async () => {
   });
 });
 let offProxyEvent: (() => void) | undefined;
+let moduleRefreshTimer: ReturnType<typeof setTimeout> | undefined;
 onUnmounted(() => {
   if (offProxyEvent) offProxyEvent();
+  if (moduleRefreshTimer) clearTimeout(moduleRefreshTimer);
   scheduleProxyRefresh.cancel();
   scheduleMemoryRefresh.cancel();
 });
-// 切模块时刷新对应板块的实时统计（号池可能刚被同步 / 技能刚被收纳 / 用量刚落库）
+// 切模块时刷新对应板块的实时统计：延后到本帧绘制后再发 IPC，确保点击切换瞬时响应
 watch(
   () => app.activeModule,
   (m) => {
-    if (m === "proxy") {
-      refreshChannels();
-      refreshProxyMeta();
-    } else if (m === "skills") {
-      refreshSkillsStats();
-    } else if (m === "sync") {
-      ensureUsageSummary(true);
-    } else if (m === "memory") {
-      refreshMemoryStats();
-    }
+    if (moduleRefreshTimer) clearTimeout(moduleRefreshTimer);
+    moduleRefreshTimer = setTimeout(() => {
+      moduleRefreshTimer = undefined;
+      if (!modOn(m)) return;
+      if (m === "proxy") {
+        refreshChannels();
+        refreshProxyMeta();
+      } else if (m === "skills") {
+        refreshSkillsStats();
+      } else if (m === "sync") {
+        // OverviewView 激活时会自行 loadOverview，侧栏避免在同刻发起第二轮重复查询
+        ensureUsageSummary(app.activePage !== "overview");
+      } else if (m === "memory") {
+        refreshMemoryStats();
+      }
+    }, 0);
   }
 );
 
@@ -291,6 +299,10 @@ const devices = computed(() => usage.devices);
 const allTotalTokens = computed(() => usage.devices.reduce((s, d) => s + (d.totalTokens || 0), 0));
 
 function onSelectDevice(deviceId: string | null) {
+  if (suppressNextClick) {
+    suppressNextClick = false;
+    return;
+  }
   // 点设备行跳到总览页并按设备过滤（与原应用一致）；行内左滑是删除手势，不触发跳转
   if (app.activeModule !== "sync" || app.activePage !== "overview" || app.settingsOpen) {
     app.activeModule = "sync";
@@ -302,16 +314,18 @@ function onSelectDevice(deviceId: string | null) {
 
 // ===== 设备行左滑删除（桌面端按横向拖拽实现：向左拖出删除区，松手停在展开态）=====
 const swipedId = ref(""); // 当前展开删除区的设备 id
-let swipe = { id: "", startX: 0, dx: 0, active: false };
+let swipe = { id: "", startX: 0, dx: 0, active: false, moved: false };
+let suppressNextClick = false;
 
 function onDevicePointerDown(d: DeviceMeta, e: PointerEvent) {
   if (d.isLocal) return; // 本机设备不可删
-  swipe = { id: d.deviceId, startX: e.clientX, dx: 0, active: true };
+  swipe = { id: d.deviceId, startX: e.clientX, dx: 0, active: true, moved: false };
   (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 }
 function onDevicePointerMove(d: DeviceMeta, e: PointerEvent) {
   if (!swipe.active || swipe.id !== d.deviceId) return;
   swipe.dx = Math.max(-72, Math.min(0, e.clientX - swipe.startX));
+  if (Math.abs(swipe.dx) > 6) swipe.moved = true;
   const el = e.currentTarget as HTMLElement;
   el.style.transform = `translateX(${swipe.dx}px)`;
 }
@@ -319,19 +333,17 @@ function onDevicePointerUp(d: DeviceMeta, e: PointerEvent) {
   if (!swipe.active || swipe.id !== d.deviceId) return;
   swipe.active = false;
   const el = e.currentTarget as HTMLElement;
+  // 清掉内联 transform，交给 .swiped 类控制展开/复位，避免收起后残留 -56px
+  el.style.transform = "";
+  if (swipe.moved) suppressNextClick = true;
   // 拖过阈值（-36px）停在展开态，否则弹回
   if (swipe.dx < -36) {
     swipedId.value = d.deviceId;
-    el.style.transform = "translateX(-56px)";
-  } else {
-    if (swipedId.value === d.deviceId) swipedId.value = "";
-    el.style.transform = "";
+  } else if (swipedId.value === d.deviceId) {
+    swipedId.value = "";
   }
   swipe.dx = 0;
-}
-function closeSwipe(d: DeviceMeta, e: MouseEvent) {
-  e.stopPropagation();
-  if (swipedId.value === d.deviceId) swipedId.value = "";
+  swipe.moved = false;
 }
 
 /** 删除退役设备：确认弹窗 → 后端先删 WebDAV 远端数据再清本地（与原应用一致） */

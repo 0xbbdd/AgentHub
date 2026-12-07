@@ -9,7 +9,7 @@
   ============================================================
 -->
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { computed, onUnmounted, watch } from "vue";
 import { humanDate, formatInteger, formatCost, formatToken, formatPercent } from "../../composables/useFormat";
 import { useSyncStore } from "../../stores/sync";
 import type { HeatmapRow } from "../../stores/usage";
@@ -65,6 +65,9 @@ watch(
     else window.removeEventListener("keydown", onKeydown);
   }
 );
+onUnmounted(() => {
+  window.removeEventListener("keydown", onKeydown);
+});
 </script>
 
 <template>
@@ -118,12 +121,10 @@ watch(
   position: fixed;
   inset: 0;
   z-index: 90;
-  background: rgba(6, 9, 14, 0.45);
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
+  background: rgba(6, 9, 14, 0.58);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.25s ease;
+  transition: opacity 0.16s ease;
 }
 .dm-overlay.show {
   opacity: 1;
@@ -137,25 +138,20 @@ watch(
   z-index: 91;
   width: 400px;
   max-width: calc(100vw - 48px);
-  transform: translate(-50%, -50%) scale(0.94) translateY(10px);
+  transform: translate(-50%, -50%) scale(0.96);
   opacity: 0;
-  /* 玻璃弹出三件套：模糊消散 + 弹簧缩放 + 轻微上浮（缓动对齐全局 --ease / --ease-spring） */
-  filter: blur(8px);
   pointer-events: none;
-  border-radius: var(--r-panel, 18px);
-  border: 1px solid var(--glass-bd);
-  background: linear-gradient(165deg, var(--glass-a), var(--glass-b));
-  backdrop-filter: blur(30px) saturate(160%);
-  -webkit-backdrop-filter: blur(30px) saturate(160%);
-  box-shadow: var(--glass-shadow);
-  transition: opacity 0.22s var(--ease, ease), transform 0.34s var(--ease-spring, cubic-bezier(0.34, 1.45, 0.5, 1)), filter 0.22s var(--ease, ease);
+  border-radius: var(--r-panel, 10px);
+  border: 1px solid var(--line-strong, var(--glass-bd));
+  background: var(--panel);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42);
+  transition: opacity 0.16s var(--ease, ease), transform 0.18s var(--ease, ease);
   overflow: hidden;
 }
 .dm-modal.show {
   opacity: 1;
   pointer-events: auto;
-  transform: translate(-50%, -50%) scale(1) translateY(0);
-  filter: blur(0);
+  transform: translate(-50%, -50%) scale(1);
 }
 
 /* ===== 头部：日期主标题 + 类别小字 + 圆形关闭钮 ===== */

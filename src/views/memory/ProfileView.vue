@@ -395,16 +395,14 @@ watch(active, (v) => {
 }
 
 .profile-card {
-  background: var(--glass-a, var(--panel));
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  background: var(--panel);
   border: 1px solid var(--glass-bd, var(--line));
   border-radius: var(--r-lg, 12px);
   padding: 16px 18px;
   display: flex;
   flex-direction: column;
-  box-shadow: var(--glass-shadow, 0 1px 3px rgba(0, 0, 0, 0.05));
-  transition: border-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
+  box-shadow: none;
+  transition: border-color 0.12s var(--ease);
 }
 
 .profile-card:hover {

@@ -328,18 +328,23 @@ async function runCleanupNow() {
   }
 }
 
+let pickDaySeq = 0;
 async function pickDay(day: string) {
   // 点已经选中的那天＝收起当日清单（与「再点一次取消」的心智一致）
   if (dayPick.value === day) {
+    pickDaySeq++;
     dayPick.value = null;
     return;
   }
+  const seq = ++pickDaySeq;
   dayPick.value = day;
   try {
     const start = new Date(`${day}T00:00:00`).getTime();
     const r = await api.memoryList({ after: start, before: start + 86400000, pageSize: 200, includeSuperseded: true });
+    if (seq !== pickDaySeq) return;
     dayRows.value = r.rows;
   } catch {
+    if (seq !== pickDaySeq) return;
     dayRows.value = [];
   }
 }
@@ -503,7 +508,7 @@ watch(active, (v) => {
     if (view.value === "trash") void loadTrash();
   }
 });
-// 项目页「查看记忆」跳转的预过滤：消费后即清空（保活页常驻，watch 比 onMounted 可靠）
+// 项目页「查看记忆」跳转的预过滤：immediate 确保首次懒挂载也能消费
 watch(
   () => mem.browsePrefilter,
   (slug) => {
@@ -514,8 +519,9 @@ watch(
     page.value = 0;
     void load();
   },
+  { immediate: true },
 );
-/** 别处（仪表盘 KPI、侧栏、各页「N 条待确认 →」）的视图落点提示：消费后清空 */
+/** 别处（仪表盘 KPI、侧栏、各页「N 条待确认 →」）的视图落点提示：immediate 确保首次懒挂载也能消费 */
 watch(
   () => mem.browseViewHint,
   (v) => {
@@ -532,6 +538,7 @@ watch(
     // 待处理数在面板挂载前就要显示在视图切换条上，先让 store 刷一次
     if (v === "review") void mem.refreshPending(true);
   },
+  { immediate: true },
 );
 watch(filters, () => {
   page.value = 0;
@@ -659,42 +666,27 @@ watch(filters, () => {
                   @click="openDrawer(r.id)"
                 >
                   <td class="mono">
-                    <el-tooltip :content="timeAgo(r.created)" placement="top">
-                      <span>{{ formatDateTime(r.created) }}</span>
-                    </el-tooltip>
+                    <span :title="timeAgo(r.created)">{{ formatDateTime(r.created) }}</span>
                   </td>
                   <td>
-                    <el-tooltip :content="r.title" placement="top">
-                      <span class="t-title"><template v-if="r.pinned">📌 </template>{{ r.title }}</span>
-                    </el-tooltip>
+                    <span class="t-title" :title="r.title"><template v-if="r.pinned">📌 </template>{{ r.title }}</span>
                   </td>
                   <td><span class="pill" :class="r.layer === 'l2' ? 'blue' : ''">{{ r.layer === "l2" ? "深层" : "普通" }}</span></td>
                   <td class="t-link" @click.stop="filters.project = r.project || ''">
                     <!-- 悬停显示 git 地址（后端按 git 地址归类，同一仓库的卡片同名） -->
-                    <el-tooltip v-if="projectGit(r.project)" :content="projectGit(r.project)" placement="top">
-                      <span class="t-proj">{{ r.project ? projectLabel(r.project, projects, r.projectName) : "通用（general）" }}</span>
-                    </el-tooltip>
-                    <span v-else class="t-proj">{{ r.project ? projectLabel(r.project, projects, r.projectName) : "通用（general）" }}</span>
+                    <span class="t-proj" :title="projectGit(r.project) || undefined">{{ r.project ? projectLabel(r.project, projects, r.projectName) : "通用（general）" }}</span>
                   </td>
                   <td class="t-link" @click.stop="filters.agent = r.agent">{{ agentLabel(r.agent) }}</td>
                   <!-- 标记列：只显示例外状态（有效是默认值，不用占地方） -->
                   <td>
-                    <el-tooltip v-if="r.superseded" content="已被更新的记忆取代" placement="top">
-                      <span class="pill warn">已失效</span>
-                    </el-tooltip>
-                    <el-tooltip v-if="r.importance >= 4" content="重要度" placement="top">
-                      <span class="pill">{{ r.importance }}</span>
-                    </el-tooltip>
+                    <span v-if="r.superseded" class="pill warn" title="已被更新的记忆取代">已失效</span>
+                    <span v-if="r.importance >= 4" class="pill" title="重要度">{{ r.importance }}</span>
                     <span v-if="r.starred" class="pill ok">已收藏</span>
-                    <el-tooltip v-if="r.score && query" content="检索相关度" placement="top">
-                      <span class="pill">{{ r.score }}</span>
-                    </el-tooltip>
+                    <span v-if="r.score && query" class="pill" title="检索相关度">{{ r.score }}</span>
                     <span v-if="!r.superseded && r.importance < 4 && !r.starred && !(r.score && query)" style="color: var(--text-3)">—</span>
                   </td>
                   <td>
-                    <el-tooltip :content="tagList(r.tags).join(' · ')" placement="top">
-                      <span class="t-tags">{{ tagList(r.tags).slice(0, 3).join(" · ") || "—" }}</span>
-                    </el-tooltip>
+                    <span class="t-tags" :title="tagList(r.tags).join(' · ') || undefined">{{ tagList(r.tags).slice(0, 3).join(" · ") || "—" }}</span>
                   </td>
                   <!-- 行内只留一个 ⋯ -->
                   <td class="actions" style="text-align: right" @click.stop>
@@ -747,9 +739,7 @@ watch(filters, () => {
                   <!-- formatDateTime 返回 "MM-DD HH:mm"（恰 11 字符）：取 "HH:mm" 要从第 6 位切（同天列表日期已在标题），slice(11) 会切出空串 -->
                   <td><span class="mem-mono">{{ formatDateTime(r.created).slice(6, 11) }}</span></td>
                   <td>
-                    <el-tooltip :content="r.title" placement="top">
-                      <span class="t-title">{{ r.title }}</span>
-                    </el-tooltip>
+                    <span class="t-title" :title="r.title">{{ r.title }}</span>
                   </td>
                   <td><span class="mem-chip">{{ r.layer === "l2" ? "深层" : "普通" }}</span></td>
                   <td class="num">{{ r.importance }}</td>
@@ -763,15 +753,9 @@ watch(filters, () => {
       </div>
     </div>
 
-    <!-- 待确认视图（原独立页签）：三类人工裁决——事实失效 / 项目归类 / 去重。
-         首次进入才挂载，之后 v-show 保活（队列状态与事件订阅不重来） -->
-    <div v-else-if="view === 'review'" class="mem-view" :class="viewCls">
-      <MemReviewPanel v-if="reviewVisited" />
-    </div>
-
     <!-- 回收站视图（原在「检索与索引」页）：删除的记忆整份在这里，保留期内可恢复；
          上方是自动清理卡（五类异常记忆的开关 + 保留期 + 立即清理） -->
-    <div v-else class="mem-view mem-col" :class="viewCls" style="gap: 12px">
+    <div v-else-if="view === 'trash'" class="mem-view mem-col" :class="viewCls" style="gap: 12px">
       <div class="mem-card">
         <div class="mem-card-title">
           自动清理
@@ -818,6 +802,11 @@ watch(filters, () => {
         </div>
         <div v-else class="mem-empty">回收站为空</div>
       </div>
+    </div>
+
+    <!-- 待确认视图：首次进入挂载，之后 v-show 保活（切走再回来保留队列状态与事件订阅） -->
+    <div v-if="reviewVisited" v-show="view === 'review'" class="mem-view" :class="viewCls">
+      <MemReviewPanel />
     </div>
 
     <MemoryDetailDrawer

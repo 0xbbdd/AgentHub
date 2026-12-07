@@ -474,6 +474,7 @@ body {
 
 .page {
   background: var(--bg);
+  contain: layout style;
 }
 
 .page-head {
@@ -756,6 +757,34 @@ body {
   border-radius: 5px;
   background: var(--panel);
   box-shadow: none;
+}
+
+/* 彻底关停 sync / memory 残余的高成本 backdrop-filter 与表格行错峰淡入延迟 */
+.sync-scope .kpi,
+.sync-scope .syncbar,
+.sync-scope .src-group-menu,
+.sync-scope.src-group-menu,
+.sync-scope .settings-tabs-bar,
+.sync-scope .drawer,
+.sync-scope.drawer,
+.sync-scope .modal,
+.sync-scope.modal,
+.sync-scope .overlay,
+.sync-scope.overlay,
+.sync-scope .modal-backdrop,
+.sync-scope.modal-backdrop,
+.sync-scope.heat-tip,
+.heat-tip,
+.mem-heat-tip,
+.mem-drawer-mask,
+.mem-drawer {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.sync-scope .tbl tbody tr {
+  animation: none;
+  animation-delay: 0ms;
 }
 
 /* ===== 按钮与输入：实边、短悬停，不做漂浮与发光 ===== */
