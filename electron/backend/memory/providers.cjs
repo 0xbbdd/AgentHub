@@ -15,9 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 供应商与模型管理：CRUD、API Key 落盘、拉取模型、能力/标签自动猜测、兼容性日志。
-// Key 统一走 secure-store 信封：桌面用系统钥匙串，headless 用 AES-GCM；打包版无后端时拒绝明文落盘。
-// 读取侧兼容历史明文与旧密文；渲染层拿到的一律是掩码，导出配置时不带 Key。
 "use strict";
 
 const crypto = require("crypto");
@@ -38,26 +35,32 @@ function guessTags(modelId) {
   const lightish = /(mini|flash|haiku|small|lite|turbo|8b|7b|instant)/.test(id);
   const heavyish = /(opus|sonnet|pro|max|70b|72b|large|gpt-5|gpt-4o(?!-mini)|claude-3\.5)/.test(id);
   if (lightish) tags.push("light", "dedup", "classify", "tag", "extract");
-  // supersede/consolidate 此前漏打：这两个任务没有专属自动打标，永远匹配不到模型（v1.24.0 修复）
+
   if (heavyish || !lightish) tags.push("heavy", "summarize", "distill", "profile", "supersede", "consolidate");
   return [...new Set(tags)];
 }
 
 function guessReasoning(modelId) {
   const id = String(modelId || "").toLowerCase();
-  // 分隔符边界匹配，避免 r1/o1 之类子串误命中普通模型
-  const thinking = /(^|[^a-z0-9])(o1|o3|o4|r1|r2|reason|reasoning|thinking|qwq)($|[^a-z0-9])/.test(id);
+
+
+  const deepseekThinking = /(^|[-_/])deepseek-(flash|v4(?:[.-]|$))/.test(id);
+  const thinking = deepseekThinking || /(^|[^a-z0-9])(o1|o3|o4|r1|r2|reason|reasoning|thinking|qwq)($|[^a-z0-9])/.test(id);
   return { enabled: thinking, effort: thinking ? "medium" : "minimal", customBudget: null, visible: false };
 }
 
 function guessCaps(modelId) {
   const id = String(modelId || "").toLowerCase();
+
+
+  const deepseekV4 = /(^|[-_/])deepseek-(flash|v4(?:[.-]|$))/.test(id);
+  const deepseekVision = /(^|[-_/])deepseek-(flash|v4\.1-flash)/.test(id);
   return {
-    vision: /(vision|vl|gpt-4o|gemini|claude-3|claude-4|qwen-vl)/.test(id),
+    vision: deepseekVision || /(vision|vl|gpt-4o|gemini|claude-3|claude-4|qwen-vl)/.test(id),
     tools: !/(embedding|tts|whisper|dall)/.test(id),
     stream: true,
     jsonMode: !/(claude|anthropic)/.test(id),
-    contextWindow: /(gemini|1m|200k)/.test(id) ? 1000000 : 128000,
+    contextWindow: deepseekV4 || /(gemini|1m|200k)/.test(id) ? 1000000 : 128000,
   };
 }
 
@@ -67,7 +70,7 @@ function validateBaseUrl(url) {
     try {
       new URL(u);
       return "";
-    } catch { /* 落到统一报错 */ }
+    } catch {   }
   }
   return "Base URL 需以 http:// 或 https:// 开头";
 }
@@ -84,9 +87,9 @@ class ProviderStore {
       gatewayResolver: opts.gatewayResolver,
     });
     this.gatewayResolver = opts.gatewayResolver || (() => null);
-    /** 兼容性修正日志（内存 + 落盘到 llm_call 之外的轻量文件） */
+
     this.quirkLog = [];
-    /** 打包环境缺少安全存储时，旧明文 Key 无法自动迁移；新写入会直接失败 */
+
     this.secretMigrationError = "";
     try {
       this.migratePlaintextKeys();
@@ -99,7 +102,7 @@ class ProviderStore {
     return this.service.flat();
   }
 
-  /** 写库前统一封信：历史明文 Key 在第一次成功保存时迁移，新 Key 不落明文。 */
+
   _sealProviderKeys(list) {
     return (Array.isArray(list) ? list : []).map((provider) => {
       const ref = provider && provider.apiKeyRef;
@@ -108,7 +111,7 @@ class ProviderStore {
     });
   }
 
-  /** 启动时处理旧明文 Key：有后端则加密；生产无后端则清除，避免继续使用明文凭据。 */
+
   migratePlaintextKeys() {
     const list = this.flat()["models.providers"] || [];
     if (!list.some((p) => p && p.apiKeyRef && !frameworkConfig.isEncrypted(p.apiKeyRef))) return false;
@@ -122,7 +125,7 @@ class ProviderStore {
     return "migrated";
   }
 
-  // memCfg.set 校验失败返回 {ok:false}，必须抛出去，否则写库失败会被静默成成功
+
   _saveProviders(list) {
     const sealed = this._sealProviderKeys(list);
     const r = this.memCfg.set({ "models.providers": sealed }, { local: true });
@@ -163,7 +166,7 @@ class ProviderStore {
     });
   }
 
-  /** 新增/编辑供应商；apiKey 为掩码或空时保留原值（防掩码被当 Key 存盘） */
+
   save(input) {
     if (!input || !input.name || !input.baseUrl) return { ok: false, message: "名称与 Base URL 必填" };
     if (input.apiFormat && !API_FORMATS.includes(input.apiFormat)) return { ok: false, message: "API 格式非法" };
@@ -174,14 +177,14 @@ class ProviderStore {
     const prev = idx >= 0 ? list[idx] : null;
     const newBase = String(input.baseUrl).trim().replace(/\/+$/, "");
     const hasNewKey = !!(input.apiKey && input.apiKey !== KEY_MASK && !String(input.apiKey).includes(KEY_MASK));
-    // 改道防护：baseUrl 变更而 Key 留空/掩码时若保留旧 Key，主进程会携带真 Key 请求新地址
-    // （渲染层可控 baseUrl → Key 外泄），所以改地址必须重填 Key
+
+
     if (prev && prev.apiKeyRef && prev.baseUrl !== newBase && !hasNewKey) {
       return { ok: false, message: "修改 Base URL 后必须重新填写 API Key（防止旧 Key 被发往新地址）" };
     }
     let apiKeyRef = prev ? prev.apiKeyRef : "";
     if (hasNewKey) {
-      // 新 Key 立即封信；生产环境无系统钥匙串且未配置 AGENTHUB_SECRET_KEY 时这里会拒绝保存
+
       apiKeyRef = frameworkConfig.encryptSecret(String(input.apiKey));
     }
     const entry = {
@@ -210,13 +213,10 @@ class ProviderStore {
     const models = all.filter((m) => m.providerId !== id);
     this._saveModels(models);
     this._saveProviders((this.flat()["models.providers"] || []).filter((p) => p.id !== id));
-    // 报「删掉的数量」（差值），不是剩下的数量——UI 提示语拿它当删除计数
+
     return { ok: true, removedModels: all.length - models.length };
   }
 
-  /** 供应商启用/停用（列表行内开关即时生效）。
-   *  独立通道而不是复用 save()：save 带「改地址必须重填 Key」的改道防护，
-   *  开关无从提供 Key，复用会把「改过地址的供应商」永远卡在停用/启用之外。 */
   toggleProvider(id, enabled) {
     const list = [...(this.flat()["models.providers"] || [])];
     const idx = list.findIndex((p) => p.id === id);
@@ -226,13 +226,13 @@ class ProviderStore {
     return { ok: true, enabled: list[idx].enabled };
   }
 
-  /** 掩码尾巴取明文 Key 末 4 位（密文尾巴对用户没有意义） */
+
   _keyTail(provider) {
     const key = this._apiKeyOf(provider);
     return key ? String(key).slice(-4) : "";
   }
 
-  /** 解密后的 Key（只在主进程内部使用，不进 IPC 返回） */
+
   _apiKeyOf(provider) {
     if (!provider.apiKeyRef) return "";
     return frameworkConfig.decryptSecret(provider.apiKeyRef) || "";
@@ -260,7 +260,7 @@ class ProviderStore {
       modelId: String(input.modelId).trim(),
       displayName: (input.displayName || input.modelId).toString().trim(),
       enabled: input.enabled !== false,
-      // 手动添加不传 reasoning 时按模型名预填（与拉取路径一致），编辑既有模型则保留原值
+
       reasoning: input.reasoning
         ? {
             enabled: !!input.reasoning.enabled,
@@ -270,8 +270,8 @@ class ProviderStore {
           }
         : (prev && prev.reasoning) || guessReasoning(input.modelId),
       caps: input.caps || guessCaps(input.modelId),
-      // 空数组是"用户明确清空标签"，不是"没传"：只有完全不传时才按模型名预填
-      // （手动添加走不传 → 预填；编辑弹窗里清空 → 真的清空，否则会被静默改回预判值）
+
+
       tags: Array.isArray(input.tags) ? input.tags : guessTags(input.modelId),
       priority: Number.isFinite(Number(input.priority)) ? Number(input.priority) : 10,
       temperature: Number.isFinite(Number(input.temperature)) ? Number(input.temperature) : 0.2,
@@ -299,7 +299,7 @@ class ProviderStore {
     return { ok: true, enabled: list[idx].enabled };
   }
 
-  /** 批量操作：enable / disable / setTags / setEffort */
+
   batchModel(ids, op, value) {
     const list = [...(this.flat()["models.models"] || [])];
     let changed = 0;
@@ -317,7 +317,7 @@ class ProviderStore {
     return { ok: true, changed };
   }
 
-  /** 探测单模型能力（保存到 caps） */
+
   async probeModel(id) {
     const model = this.listModels().find((m) => m.id === id);
     if (!model) return { ok: false, message: "模型不存在" };
@@ -338,8 +338,8 @@ class ProviderStore {
       });
       caps.stream = true;
       caps.tools = (model.caps && model.caps.tools) !== false;
-      // 只存探测结论，不落响应样本：配置文件会被同步/备份，模型回显的内容（哪怕是
-      // 测试 prompt 的复述）都不该进盘
+
+
       caps.lastProbe = { at: Date.now(), ok: true };
     } catch (e) {
       caps.lastProbe = { at: Date.now(), ok: false, message: String(e.message || e) };
@@ -354,7 +354,7 @@ class ProviderStore {
   }
 
   _providerWithKey(id) {
-    // 本机网关是虚拟供应商（不落 providers 表），按需合成以复用测试/拉取/调用链路
+
     if (id === "gw-local") {
       const gw = this.gatewayResolver() || {};
       if (!gw.available) return null;
@@ -365,7 +365,7 @@ class ProviderStore {
     return { ...p, apiKeyRef: this._apiKeyOf(p) };
   }
 
-  /** 网关列表：把内置本机网关暴露成「列表 + 详情」的数据源（模型存 models.models，providerId=gw-local） */
+
   gateways() {
     const cfg = this.flat();
     const gw = this.gatewayResolver() || {};
@@ -437,8 +437,8 @@ class ProviderStore {
 
   sources() {
     const cfg = this.flat();
-    // 网关默认垫底（v1.23.0：常不开的网关不该挡在自备 Key 供应商前面）；
-    // 存量旧默认序归一化，手动调过的顺序不动（归一口径与运行时 resolveCandidates 共用，避免展示与实际两套）
+
+
     const order = normalizeSourceOrder(cfg["models.sourceOrder"]);
     const providers = (cfg["models.providers"] || []).filter((p) => p.enabled !== false);
     const degrade = cfg["models.degrade"] || {};
@@ -453,7 +453,7 @@ class ProviderStore {
         if (key === "custom") {
           return { key, available: providers.length > 0, detail: `${providers.length} 个已启用供应商` };
         }
-        // 兜底没绑供应商+模型时它根本不参与解析，available 如实反映，别再假装可用
+
         return {
           key,
           available: !!degrade.enabled && degradeBound,
@@ -480,7 +480,7 @@ class ProviderStore {
     return { ok: true };
   }
 
-  /** 给任务用的模型路由预览（按标签展开降级链 + 任务级绑定，UI 展示与编辑都用它） */
+
   routingPreview() {
     const cfg = this.flat();
     const routes = cfg["models.routing"] || [];
@@ -488,7 +488,7 @@ class ProviderStore {
     const providers = cfg["models.providers"] || [];
     const models = cfg["models.models"] || [];
     const tasks = ["extract", "summarize", "tag", "classify", "supersede", "distill", "consolidate", "profile", "dedup"];
-    /** 指定模型的可用态：绑定了一个用不了的模型时说清是哪种用不了，界面才能给准话 */
+
     const modelStateOf = (route) => {
       if (!route || !route.modelId) return "";
       const m = models.find((x) => x.modelId === route.modelId && (!route.providerId || x.providerId === route.providerId));

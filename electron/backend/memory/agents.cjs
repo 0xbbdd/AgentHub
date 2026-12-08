@@ -15,8 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · Agent 适配器注册表：各工具的配置路径、容器键、格式与指令文件。
-// 路径全部实测过（可行性复核 §3.1）；实现用「候选列表 + 探测第一个存在的」，不硬编码单一路径。
 "use strict";
 
 const path = require("path");
@@ -27,9 +25,6 @@ const { roamingAppData } = require("../platform-paths.cjs");
 const HOME = os.homedir();
 const SERVER_KEY = "agenthub-memory";
 
-// format: json-mcpServers（{mcpServers:{}}）
-//       | json-mcp.servers（{mcp:{servers:{}}}）
-//       | toml-mcp_servers（[mcp_servers.x]）
 const ADAPTERS = [
   {
     id: "zcode",
@@ -73,18 +68,15 @@ const ADAPTERS = [
   {
     id: "dsh",
     name: "DeepSeek Harness",
-    configCandidates: [
-      path.join(HOME, ".dsh", "mcp.json"),
-      path.join(HOME, ".dsh", "config.json"),
-      path.join(HOME, ".dsh", "cli", "config.json"),
-    ],
-    format: "json-mcpServers",
-    container: ["mcpServers"],
+
+
+    configCandidates: [path.join(HOME, ".dsh", "cordis.patch.yml")],
+    format: "yaml-cordis-patch",
     instructionCandidates: [
       path.join(HOME, ".dsh", "AGENTS.md"),
       path.join(HOME, ".dsh", "CLAUDE.md"),
     ],
-    snippetHint: "写入 ~/.dsh/mcp.json 的 mcpServers",
+    snippetHint: "写入 ~/.dsh/cordis.patch.yml 的 dsh-mcp-client 行",
   },
   {
     id: "trae-solo",
@@ -127,13 +119,7 @@ const ADAPTERS = [
     snippetHint: "跨工具兜底路径",
   },
   {
-    // Qoder 双区：本项为**国际版** ~/.qoder；CN 版是下一项 ~/.qoder-cn
-    // （与用量同步模块的目录口径一致，见 electron/backend/adapter-qoder*.cjs；
-    //  注意与反代渠道的 id 命名不同——那边 qoder 指 CN 版）。
-    // 路径与字段依据官方文档（非推测）：docs.qoder.com/zh/cli/mcp-reference
-    //   「用户级 ~/.qoder/settings.json → mcpServers，对所有项目可用」；
-    //   指令文件为 AGENTS.md（CLI 静态记忆，见 /zh/cli/memory）。
-    // 注意：settings.json 同时承载 CLI 其它设置，注入必须走受控块合并，不可整体覆写。
+
     id: "qoder",
     name: "Qoder",
     configCandidates: [path.join(HOME, ".qoder", "settings.json")],
@@ -200,8 +186,8 @@ function list(cfg) {
     configExists: existsSync(resolveConfig(a)),
     instruction: resolveInstruction(a),
   })).concat(custom.map((c) => {
-    // 容器按 format 推导，不再硬编码 ["mcpServers"]：自定义 toml 适配器若沿用 JSON 容器
-    // 结构，注入会写坏配置文件（toml 路径认 table 不认 container）
+
+
     const fmt = c.format || "json-mcpServers";
     const container = fmt === "json-mcp.servers" ? ["mcp", "servers"] : ["mcpServers"];
     return {

@@ -15,9 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 导入引擎：来源探测 → 干跑预览（不落盘）→ 分批幂等写入 → 校验报告。
-// 幂等三层：来源游标（不重读）+ 内容哈希（不重写）+ 身份键（跨来源同一条只写一次）。
-// 铁律：默认先干跑；中断已提交批次不回滚；导入产物进 _import/ 记录。
 "use strict";
 
 const fs = require("fs");
@@ -30,20 +27,14 @@ const { detect: detectSensitive } = require("../redact.cjs");
 
 const { SCHEMA } = require("../config-schema.cjs");
 
-// 复用 config-schema.cjs 的唯一事实源，避免两处清单漂移
+
 const DEFAULT_SOURCES = (SCHEMA["import.sources"] && Array.isArray(SCHEMA["import.sources"].def))
   ? SCHEMA["import.sources"].def.map((s) => ({ ...s }))
   : [];
 
-// 支持解析的来源格式（saveSources 的清洗白名单；新增格式必须同时登记 pickParser）
-const SOURCE_KINDS = ["sqlite", "jsonl", "md", "json", "trae", "antigravity"];
 
-/**
- * 存量来源清单与新默认清单合并：按 id 取并集。
- * 为什么必须合并：用户一旦改过路径，整份清单就落盘成本机覆盖文件，此后新增的默认来源
- * 永远不会出现在界面上（且界面没有"新增来源"入口）；而界面上删除来源只能「忽略」（enabled=false），
- * 配置里的条目仍在，所以并集不会把用户主动忽略的来源复活。
- */
+const SOURCE_KINDS = ["sqlite", "jsonl", "dsh", "md", "json", "trae", "antigravity"];
+
 function mergeSources(configured, defaults) {
   const list = Array.isArray(configured) ? configured.slice() : [];
   const ids = new Set(list.map((s) => String(s.id || "")));
@@ -52,8 +43,8 @@ function mergeSources(configured, defaults) {
     list.push({ ...d });
     ids.add(d.id);
   }
-  // 历史遗留：trae-solo 曾经按明文 SQLite 登记，而 Trae 的库是 SQLCipher 加密的，
-  // 那条来源永远读不出内容；现由 kind=trae 统管，清掉避免用户对着一排红叉排障
+
+
   return list.filter((s) => !(s.id === "trae-solo" && s.kind === "sqlite"));
 }
 
@@ -81,7 +72,7 @@ class ImportEngine {
   }
 
   _saveCursors(cursors) {
-    // 原子写：游标是「已读到哪」的唯一记录，半截写入会让下次导入整源重读
+
     writeJsonAtomic(this.cursorFile, cursors);
   }
 
@@ -92,7 +83,7 @@ class ImportEngine {
     return list.map((s) => ({ ...s, path: s.path ? this.expandPath(s.path) : "" }));
   }
 
-  /** 保存来源清单（路径/格式/启用/优先级/表映射），落 memory.config.local.json */
+
   saveSources(list) {
     if (!Array.isArray(list)) return { ok: false, message: "来源清单必须是数组" };
     const cleaned = list.map((s, i) => ({
@@ -105,15 +96,15 @@ class ImportEngine {
       table: s.table || "",
     }));
     if (this.memCfg) {
-      // 来源路径是本机事实（~/%APPDATA% 展开后各机不同）：必须写本机覆盖文件，
-      // 否则会被同步包带到其它设备、覆盖对端的导入来源
+
+
       const r = this.memCfg.set({ "import.sources": cleaned }, { local: true });
       if (r && r.ok === false) return { ok: false, message: (r.errors || []).join("；") || "来源清单写入失败", errors: r.errors };
     }
     return { ok: true, sources: cleaned };
   }
 
-  /** 探测：6 类来源的存在性 / 体量 / 增量预判 */
+
   scan() {
     const cursors = this._loadCursors();
     const out = this.sources().map((s) => {
@@ -145,15 +136,19 @@ class ImportEngine {
       const total = Object.values(cursor.files).reduce((a, b) => a + Number(b || 0), 0);
       return `已读字节水位合计 ${(total / 1024).toFixed(0)} KB，本次按增量续读`;
     }
+    if (source.kind === "dsh" && cursor && cursor.files) {
+      const n = Object.keys(cursor.files).length;
+      return n ? `已记录 ${n} 份 DSH 会话流水，本次按新增事件续读` : "暂无读取水位，本次全量扫描";
+    }
     if (source.kind === "md" && cursor && cursor.files) {
       return `已记录 ${Object.keys(cursor.files).length} 个文件的 mtime，本次只读变更文件`;
     }
-    // Trae 系：水位按库记（每个应用一份），不探测表内总数——加密库打开一次要整库复制 + 解密
+
     if (source.kind === "trae" && cursor && cursor.files) {
       const parts = Object.entries(cursor.files).map(([app, c]) => `${app} 已读到 id=${Number((c || {}).lastId) || 0}`);
       return parts.length ? `${parts.join(" · ")}，本次按增量续读` : "暂无读取水位，本次全量扫描";
     }
-    // Antigravity：水位按会话日志文件记
+
     if (source.kind === "antigravity" && cursor && cursor.files) {
       const n = Object.keys(cursor.files).length;
       return n ? `已记录 ${n} 份会话日志的读取水位，本次只读新增内容` : "暂无读取水位，本次全量扫描";
@@ -161,10 +156,6 @@ class ImportEngine {
     return "首次导入，将全量扫描";
   }
 
-  /**
-   * 干跑预览：解析 + 归类 + 去重判定，产出清单，不写任何文件。
-   * @param {object} opts { sourceIds?: string[], limit?: number, rules?: object }
-   */
   async preview(opts = {}) {
     const cfg = this.getConfig();
     const sources = this.sources().filter((s) => s.enabled !== false && (!opts.sourceIds || opts.sourceIds.includes(s.id)));
@@ -180,7 +171,7 @@ class ImportEngine {
       let parsed = 0;
       const onItem = (item) => {
         parsed++;
-        if (parsed > limit) return; // 预览只统计前 limit 条，避免大库干跑卡住
+        if (parsed > limit) return;
         const verdict = this._dryRunVerdict(item, cfg);
         if (verdict === "sensitive") dryRunState.sensitive++;
         else if (verdict === "duplicate") dryRunState.skipDuplicate++;
@@ -195,8 +186,8 @@ class ImportEngine {
           dryRunState.samples.push({ title: item.title, created: item.created, source: source.id, project: item.project || "" });
         }
       };
-      // 解析器一轮有配额（SQLite 单批 / JSONL·MD 文件数上限）：只跑一轮会把统计砍在配额上，
-      // 大库预览数字严重偏低；按 apply 同口径续读到读完或触到 limit
+
+
       let cursor = this._loadCursors()[source.id];
       try {
         let rounds = 0;
@@ -206,7 +197,7 @@ class ImportEngine {
           cursor = r.nextCursor;
         }
       } catch {
-        // 单个来源解析失败不阻塞其它来源的预览；写入路径会如实上报失败
+
       }
     }
 
@@ -227,16 +218,12 @@ class ImportEngine {
     };
   }
 
-  /**
-   * 干跑判定。seen 是本轮导入已处理过的内容指纹（干跑预览不传）：
-   * 写入是异步的，同一份内容在索引里落定之前查不到，只靠索引判重会让同一批内的重复漏过去。
-   */
   _dryRunVerdict(item, cfg, seen) {
     if (cfg["import.sensitiveSkip"] !== false) {
       const hits = detectSensitive(`${item.title}\n${item.body}`, cfg["privacy.redactRules"]);
       if (hits.length) return "sensitive";
     }
-    // 与写入路径同一口径：标题 + 正文 + 标签（此前丢 tags，会把本该新建的条目误判成重复而丢弃）
+
     const hash = contentHash({ title: item.title, body: item.body, tags: item.tags || [], level: cfg["dedup.l1.normalizeLevel"] });
     if (seen) {
       if (seen.has(hash)) return "duplicate";
@@ -257,14 +244,11 @@ class ImportEngine {
     return { ok: true };
   }
 
-  /**
-   * 执行导入：分批写入 + 每批更新游标（中断后重跑不重复）。
-   */
   async apply(opts = {}) {
     if (this.running) return { ok: false, message: "导入已在进行中" };
     const cfg = this.getConfig();
     const sources = this.sources().filter((s) => s.enabled !== false && (!opts.sourceIds || opts.sourceIds.includes(s.id)));
-    // import.dryRunFirst：默认必须先干跑过（前端预览过就算），避免"一键导入"盲写
+
     if (cfg["import.dryRunFirst"] !== false && !opts.confirmed) {
       const fresh = this._lastPreviewAt && Date.now() - this._lastPreviewAt < 10 * 60000;
       if (!fresh) {
@@ -283,9 +267,7 @@ class ImportEngine {
     let chain = Promise.resolve();
     const seenHashes = new Set();
     let flushFailed = false;
-    // 导入专用写入选项：整批共用一个延迟落盘窗口（同一个 daily 文件一批只读写一遍），
-    // 且不跑 L2/L4 去重钩子、不发 memory-new。历史数据的语义合并交给随后的去重巡检，
-    // 不在导入里做——那样每条都要 BM25 候选 + 模型判定，几万条会把 token 和界面一起打爆
+
     const importWriteOpts = { silent: true, forceDedup: true, skipHooks: true, noBackup: true };
     const flush = async () => {
       if (!queued.length) return;
@@ -301,7 +283,7 @@ class ImportEngine {
                 layer: "l1",
                 project: item.project || undefined,
                 cwd: item.cwd || undefined,
-                // sourceAgent 由解析回调统一设置（parseInto 的 onItem 里），这里只是空值兜底
+
                 agent: item.sourceAgent || "import",
                 tags: item.tags || [],
                 importance: item.importance || 3,
@@ -318,7 +300,7 @@ class ImportEngine {
           }
         });
       } catch (e) {
-        // 整批落盘失败（磁盘/权限）：这批 MD 没写进去，记失败并如实上报，不静默吞掉
+
         flushFailed = true;
         stats.failed += batch.length;
         this.state.done += batch.length;
@@ -336,17 +318,15 @@ class ImportEngine {
       for (const source of sources) {
         if (this.cancelFlag) break;
         if (!source.path || !fs.existsSync(source.path)) continue;
-        // 每个来源独立重置整批落盘失败标志，避免来源 #1 失败污染后续全部来源的游标
+
         flushFailed = false;
         const parser = pickParser(source);
-        // 记下进入本来源前的游标：本轮若发生整批落盘失败，要把它还原回去，
-        // 否则后续来源保存游标时会把本来源「已推进」的水位一起写进去，这批数据仍然丢
+
+
         const cursorBefore = cursors[source.id] ? JSON.parse(JSON.stringify(cursors[source.id])) : undefined;
         this.state.phase = "preview";
         this.emit({ type: "import", phase: "preview", detail: `解析来源：${source.name}` });
-        // 每次解析都现取游标：下面 while 每轮都会推进 cursors[source.id]，
-        // 游标若固定在循环外，第二轮起又会从字节 0 重读整个来源——同一批数据被反复解析、
-        // 反复入队（前端看到的 total 就是这么涨到源数据几倍的）
+
         const parseInto = (sourceObj) => parser.parse(sourceObj, cursors[source.id], {
           ...cfg,
           batchSize: 2000,
@@ -371,15 +351,13 @@ class ImportEngine {
           queued.push(item);
           this.state.total++;
           if (queued.length >= batchSize * 2) {
-            // 写操作串行排队：解析回调是同步的，必须保证批次不交叉
+
             chain = chain.then(() => flush()).catch(() => {});
           }
         });
         let res;
         try {
-          // 解析器用 more 报告「本轮配额用满、后面还有」，续读到读完为止。
-          // 判据不能用产出条数：ZCode 会话库十万行 part 里只有一万多条正文，
-          // 按产出数第一轮就"读不满一批"停住，要十几次导入才追得完
+
           res = parseInto(source);
           let rounds = 0;
           while (res && res.more && !this.cancelFlag && rounds++ < 60) {
@@ -392,15 +370,15 @@ class ImportEngine {
           continue;
         }
         if (res && res.note && !res.items) {
-          // 解析器的软失败（表结构不符 / 库被占用等）：不推进游标、记失败并向用户说明
+
           stats.failed++;
           this.emit({ type: "import", phase: "commit", detail: `来源「${source.name}」未读到内容：${res.note}`, ...stats });
           continue;
         }
         await chain;
         while (queued.length) await flush();
-        // 游标推进：只有解析成功、且没有整批落盘失败，才写水位；否则下轮从头重读，
-        // 已写入的条目由内容哈希/索引判重跳过，不会重复落库
+
+
         if (flushFailed) {
           if (cursorBefore === undefined) delete cursors[source.id];
           else cursors[source.id] = cursorBefore;
@@ -424,18 +402,18 @@ class ImportEngine {
       this.emit({ type: "import", phase: "done", ...stats, report });
       return { ok: true, ...stats, report, verify, cancelled: this.cancelFlag };
     } catch (e) {
-      // 整轮级异常：先把已入队未落盘的条目刷完，再报错（不然这批数据白读）
+
       try {
         await chain;
         await flush();
-      } catch { /* 刷盘失败也要把错误如实上报 */ }
+      } catch {   }
       this.running = false;
       this.emit({ type: "import", phase: "error", detail: String(e.message || e) });
       return { ok: false, message: String(e.message || e), ...stats };
     }
   }
 
-  /** 校验：计数一致 / 索引覆盖 / 抽样回读 / 检索可达 / 孤儿检测 */
+
   verify() {
     const svc = this.service;
     const files = svc.store.walkMemoryFiles();
@@ -447,9 +425,7 @@ class ImportEngine {
       const text = svc.store.read(s.path);
       if (text != null) sampleOk++;
     }
-    // 覆盖率 = 索引行里「MD 文件真实存在」的占比。
-    // 此前算的是「索引行 / 文件数」——daily 是一个文件装多条（上千条挤一个文件），
-    // 这么算必然几千个百分点，报告里的覆盖率一直是错的
+
     const orphan = svc.index.db.prepare("SELECT path FROM mem").all().filter((r) => !fileSet.has(r.path)).length;
     return {
       files: files.length,
@@ -479,11 +455,11 @@ class ImportEngine {
       `- FTS 一致 ${verify.ftsConsistent ? "是" : "否（已自动重建）"}`,
     ];
     fs.writeFileSync(file, lines.join("\n") + "\n", "utf8");
-    // 报告只留最近 50 份：每次导入都写一份，长期运行会无上限堆积
+
     try {
       const all = fs.readdirSync(dir).filter((f) => f.startsWith("report-")).sort().reverse();
       for (const stale of all.slice(50)) fs.rmSync(path.join(dir, stale), { force: true });
-    } catch { /* 清理失败不阻塞导入 */ }
+    } catch {   }
     return file;
   }
 
@@ -506,7 +482,7 @@ class ImportEngine {
     return { ok: true, cursors };
   }
 
-  /** 动态映射：把用户挑选的表名存进来源配置，解析器据此读增量 */
+
   mapSave(sourceId, mapping) {
     const list = this.sources();
     const entry = list.find((s) => s.id === sourceId);
@@ -516,7 +492,7 @@ class ImportEngine {
   }
 }
 
-// 字节数 → token 粗估（CJK 为主时约 1 token/3 字节）
+
 function estimateBytesAsTokens(bytes) {
   return Math.round(Number(bytes || 0) / 3);
 }

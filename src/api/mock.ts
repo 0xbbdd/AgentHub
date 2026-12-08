@@ -8,8 +8,8 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 浏览器 mock：dev:web 纯前端预览用；配置落 localStorage，语义与主进程 config.cjs 对齐
-// 技能仓库命令返回贴真实的样例数据（打包产物走不到这里）；未覆盖的命令返回 null 让页面降级
+
+
 import type { AppConfig, UpdateStatus } from "../types";
 import { MODULES } from "../types";
 
@@ -17,7 +17,7 @@ const KEY = "agenthub-config";
 const PREVIEW_NOTE = "（浏览器预览 mock 数据，桌面端才真实生效）";
 const NOW = Date.now();
 const ago = (minutes: number) => new Date(NOW - minutes * 60000).toISOString();
-/** 本地时区的今天（YYYY-MM-DD）：与后端 store.dayStr 同口径，签到记录的跨天判定用 */
+
 const TODAY = (() => {
   const d = new Date(NOW);
   const p = (n: number) => String(n).padStart(2, "0");
@@ -103,7 +103,7 @@ function read(): AppConfig {
   }
 }
 
-/** 预览用更新状态：模拟「检测到新版本」，让设置页更新卡片各分支可被查看 */
+
 function previewStatus(state: UpdateStatus["status"]): UpdateStatus {
   return {
     status: state,
@@ -119,8 +119,6 @@ function previewStatus(state: UpdateStatus["status"]): UpdateStatus {
   };
 }
 
-// ===== 技能仓库样例数据 =====
-
 const TOOLS = [
   { id: "zcode", name: "ZCode", icon: "ph-terminal-window", builtin: true, deletable: false, enabled: true, dir: "C:\\Users\\demo\\.zcode\\skills", candidatePaths: ["~/.zcode/skills"] },
   { id: "codex", name: "Codex CLI", icon: "ph-command", builtin: true, deletable: false, enabled: true, dir: "C:\\Users\\demo\\.codex\\skills", candidatePaths: ["~/.codex/skills"] },
@@ -130,12 +128,12 @@ const TOOLS = [
   { id: "cursor", name: "Cursor", icon: "ph-robot", builtin: false, deletable: true, enabled: true, dir: "C:\\Users\\demo\\.cursor\\skills", candidatePaths: ["C:\\Users\\demo\\.cursor\\skills"] },
 ];
 
-// 电脑扫描发现的假结果：Cursor 已注册被过滤，只剩 Qoder
+
 const PROBED = [
   { suggestId: "qoder", name: "Qoder", icon: "ph-command", hitDirs: ["C:\\Users\\demo\\.qoder\\skills"], skillCount: 4 },
 ];
 
-// 样例技能覆盖五种状态：挂载启用 / 已停止 / 体检报错 / 体检警告 / 待收纳
+
 const SKILLS = [
   {
     name: "design-taste-frontend", skillName: "design-taste-frontend",
@@ -184,7 +182,7 @@ const SKILLS = [
     mounts: [],
     mtimeMs: NOW - 12 * 60000,
   },
-  // 工具自带系统技能：默认隐藏，搜索时才出现
+
   {
     name: "skill-creator", skillName: "skill-creator",
     description: "Codex 官方系统技能：创建新技能、改进现有技能的引导流程。",
@@ -196,7 +194,7 @@ const SKILLS = [
   },
 ];
 
-// 摆在"同步进行中"的下载阶段，方便看进度条 / 步骤条 / 日志的运行时状态
+
 const WEBDAV_STATUS = {
   running: true,
   configured: true,
@@ -234,7 +232,7 @@ const TRASH = [
   { name: "old-skill-20260913-091501", path: "C:\\Users\\demo\\.agent_skills\\.trash\\old-skill-20260913-091501", trashedAt: NOW - 6 * 3600000, sizeBytes: 48213 },
 ];
 
-// 孤儿目录：装了但还没同步收编的技能
+
 const ORPHANS = [
   { name: "gsap-scrolltrigger", tool: "codex", dir: "C:\\Users\\demo\\.codex\\skills\\gsap-scrolltrigger", mtimeMs: NOW - 5 * 86400000 },
   { name: "stitch-design-taste", tool: "zcode", dir: "C:\\Users\\demo\\.zcode\\skills\\stitch-design-taste", mtimeMs: NOW - 26 * 3600000 },
@@ -243,13 +241,11 @@ const ORPHANS = [
 
 const REPORT_TEXT = "# 技能仓库同步报告\n\n- 设备：DESK-01\n- 下载 2 · 上传 1 · 冲突 0 · 跳过 0\n\n全部动作已记录。";
 
-// ===== 反代网关样例数据（浏览器预览；桌面端数据来自主进程 SQLite） =====
-
 const PROXY_KEYS = [
   { id: "k1", name: "本地主 Key", mask: "sk-9f2c···d41a", secret: "sk-9f2c1e5b8a4d47c2b6f0e3d1a9c87b52e4f6a0d3c1b2a4e6", route: "auto", routeOrder: "", dailyQuota: 2000, rateLimit: 0, enabled: true, createdAt: NOW - 12 * 86400000, todayReq: 612, todayTokens: 148200 },
   { id: "k2", name: "Trae 专用", mask: "sk-31bc···77e0", secret: "sk-31bc74f0d9e2a6c8b1d3f5a7c9e1b2d4f6a8c0e2b4d6f8a1", route: "trae", routeOrder: "", dailyQuota: 1000, rateLimit: 0, enabled: true, createdAt: NOW - 9 * 86400000, todayReq: 403, todayTokens: 96400 },
   { id: "k3", name: "WorkBuddy 专用", mask: "sk-d07e···a2c9", secret: "sk-d07e2b8d4f6a9c1e3b5d7f9a2c4e6b8d0f2a4c6e8b1d3f5a", route: "workbuddy", routeOrder: "", dailyQuota: 800, rateLimit: 60, enabled: true, createdAt: NOW - 5 * 86400000, todayReq: 269, todayTokens: 67800 },
-  // 旧版本创建的 Key（无加密存档）：列表不带 secret，不能反查完整 Key
+
   { id: "k4", name: "旧测试 Key", mask: "sk-4419···0b3f", secret: "", route: "auto", routeOrder: "", dailyQuota: 100, rateLimit: 0, enabled: false, createdAt: NOW - 30 * 86400000, todayReq: 0, todayTokens: 0 },
 ];
 
@@ -260,9 +256,9 @@ const PROXY_POOL = [
     checkinAuto: { enabled: true, time: "08:30", jitterMin: 15 },
     summary: { channel: "trae", totalCredits: 72480, accountCount: 2, onlineCount: 2, earliestExpire: NOW + 48 * 86400000, expiringSoon: false, todayReq: 412, todayTokens: 96400, lastCreditsAt: ago(25) },
     accounts: [
-      // 今日已签到（行内按钮"已签到"态；点开看今日详情）
+
       { id: "a1", channel: "trae", uid: "88213476", name: "主账号 · 沐", status: "online", credits: 51230, creditsAt: ago(25), expiresAt: NOW + 48 * 86400000, coolUntil: 0, coolReason: "", source: "oauth", lastUsed: ago(3), todayReq: 301, todayTokens: 70200, createdAt: NOW - 20 * 86400000, hasToken: true, packages: [{ code: "trae-solo", name: "SOLO 基础包", total: 40000, used: 0, remaining: 40000, expiresAt: NOW + 48 * 86400000, expired: false, expiringSoon: false }, { code: "trae-boost", name: "SOLO 加油包", total: 20000, used: 8770, remaining: 11230, expiresAt: NOW + 12 * 86400000, expired: false, expiringSoon: false }], checkin: { day: TODAY, at: NOW - 3600000, action: "checkin", ok: true, credit: 100, streakDays: 5, message: "签到成功" } },
-      // 今日签到失败（行内按钮"签到失败"态；点开看失败原因）
+
       { id: "a2", channel: "trae", uid: "90247811", name: "备用号", status: "online", credits: 21250, creditsAt: ago(25), expiresAt: NOW + 21 * 86400000, coolUntil: 0, coolReason: "", source: "paste", lastUsed: ago(40), todayReq: 111, todayTokens: 26200, createdAt: NOW - 6 * 86400000, hasToken: true, packages: [{ code: "trae-old", name: "去年双十一赠送包", total: 5000, used: 0, remaining: 5000, expiresAt: NOW - 3 * 86400000, expired: true, expiringSoon: false }, { code: "trae-solo2", name: "SOLO 基础包", total: 25000, used: 3750, remaining: 21250, expiresAt: NOW + 21 * 86400000, expired: false, expiringSoon: false }], checkin: { day: TODAY, at: NOW - 3000000, action: "checkin", ok: false, message: "上游 429：签到请求过于频繁，请稍后重试" } },
     ],
   },
@@ -272,7 +268,7 @@ const PROXY_POOL = [
     checkinAuto: { enabled: false, time: "09:00", jitterMin: 0 },
     summary: { channel: "workbuddy", totalCredits: 34120, accountCount: 2, onlineCount: 1, earliestExpire: NOW + 12 * 86400000, expiringSoon: false, todayReq: 203, todayTokens: 41200, lastCreditsAt: ago(40) },
     accounts: [
-      // 该渠道今日已全部签完（工具栏按钮应显示"签到成功"完成态）
+
       { id: "a3", channel: "workbuddy", uid: "wb_7c21", name: "工作号", status: "online", credits: 34120, creditsAt: ago(40), expiresAt: NOW + 12 * 86400000, coolUntil: 0, coolReason: "", source: "scan", lastUsed: ago(8), todayReq: 203, todayTokens: 41200, createdAt: NOW - 15 * 86400000, hasToken: true, packages: [{ code: "wb-base", name: "CodeBuddy 个人版月度包", total: 30000, used: 0, remaining: 30000, expiresAt: NOW + 12 * 86400000, expired: false, expiringSoon: false }, { code: "wb-fission", name: "国内运营裂变包", total: 5000, used: 880, remaining: 4120, expiresAt: NOW + 6 * 86400000, expired: false, expiringSoon: false }], checkin: { day: TODAY, at: NOW - 4000000, action: "checkin", ok: true, already: true, streakDays: 12, message: "今日已签到" } },
       { id: "a4", channel: "workbuddy", uid: "wb_9e05", name: "历史快照", status: "cooling", credits: 0, creditsAt: ago(300), expiresAt: 0, coolUntil: NOW + 42000, coolReason: "上游限流", source: "scan", lastUsed: ago(55), todayReq: 0, todayTokens: 0, createdAt: NOW - 15 * 86400000, hasToken: true, checkin: { day: TODAY, at: NOW - 4000000, action: "checkin", ok: true, credit: 50, streakDays: 3, message: "签到成功" } },
     ],
@@ -283,7 +279,7 @@ const PROXY_POOL = [
     checkinAuto: { enabled: false, time: "09:00", jitterMin: 0 },
     summary: { channel: "workbuddy_ai", totalCredits: 8120, accountCount: 1, onlineCount: 1, earliestExpire: NOW + 33 * 86400000, expiringSoon: false, todayReq: 66, todayTokens: 14800, lastCreditsAt: ago(70) },
     accounts: [
-      // 一次性加油包已领（行内按钮应显示"已领取"）
+
       { id: "a5", channel: "workbuddy_ai", uid: "wba_3d88", name: "Trial 加油包", status: "online", credits: 8120, creditsAt: ago(70), expiresAt: NOW + 33 * 86400000, coolUntil: 0, coolReason: "", source: "paste", lastUsed: ago(30), todayReq: 66, todayTokens: 14800, createdAt: NOW - 4 * 86400000, hasToken: true, packages: [{ code: "wba-bonus", name: "Bonus Pack", total: -1, used: 0, remaining: 8120, expiresAt: NOW + 33 * 86400000, expired: false, expiringSoon: false }], checkin: { day: TODAY, at: NOW - 5000000, action: "trial", ok: true, already: true, credit: 500, message: "加油包已领取" } },
     ],
   },
@@ -316,7 +312,7 @@ const PROXY_POOL = [
   },
   {
     id: "zcode", display: "ZCode（智谱）", domain: "zcode.z.ai", costTier: "", poolStrategy: "expire_first",
-    // 演示降级态：浏览器预览里能看到渠道卡降级徽标与回切倒计时的样式
+
     health: { until: NOW + 95_000, reason: "上游 5xx，流量已走其他渠道", streak: 1 } as { until: number; reason: string; streak: number } | null,
     checkinAuto: { enabled: false, time: "09:00", jitterMin: 0 },
     summary: { channel: "zcode", totalCredits: 150000000, accountCount: 1, onlineCount: 1, earliestExpire: NOW + 90 * 86400000, expiringSoon: false, todayReq: 12, todayTokens: 250000, lastCreditsAt: ago(10) },
@@ -325,7 +321,7 @@ const PROXY_POOL = [
     ],
   },
   {
-    // Qoder 双区：credits 用浮点演示（整数化会丢计量，见 format.ts fmtCredits）
+
     id: "qoder", display: "Qoder CN", domain: "gateway.qoder.com.cn", costTier: "", poolStrategy: "expire_first",
     health: null as { until: number; reason: string; streak: number } | null,
     checkinAuto: { enabled: false, time: "09:00", jitterMin: 0 },
@@ -340,12 +336,12 @@ const PROXY_POOL = [
     checkinAuto: { enabled: false, time: "09:00", jitterMin: 0 },
     summary: { channel: "qoder_intl", totalCredits: 0.0066, accountCount: 1, onlineCount: 1, earliestExpire: NOW + 30 * 86400000, expiringSoon: false, todayReq: 1, todayTokens: 2100, lastCreditsAt: ago(30) },
     accounts: [
-      // 服务不开放（unavailable）：行内按钮应显示「不开放」而不是「已领取」
+
       { id: "a9", channel: "qoder_intl", uid: "qd_2001", name: "Qoder INTL", status: "online", credits: 0.0066, creditsAt: ago(30), expiresAt: NOW + 30 * 86400000, coolUntil: 0, coolReason: "", source: "oauth", lastUsed: ago(30), todayReq: 1, todayTokens: 2100, createdAt: NOW - 86400000, hasToken: true, checkin: { day: TODAY, at: NOW - 6000000, action: "checkin", ok: true, unavailable: true, message: "该账号的服务未开放" } },
     ],
   },
   {
-    // AutoClaw 双区（国内/国际）：积分口径，国内演示今日签到已领、国际演示昨日领取
+
     id: "autoclaw", display: "AutoClaw 国内版", domain: "autoglm-acceleration-api.zhipuai.cn", costTier: "", poolStrategy: "expire_first",
     health: null as { until: number; reason: string; streak: number } | null,
     checkinAuto: { enabled: true, time: "09:00", jitterMin: 0 },
@@ -364,7 +360,7 @@ const PROXY_POOL = [
     ],
   },
   {
-    // CatPaw（美团）：凭据取自桌面端登录态（meta.desktop），演示里给一条导入来源为 scan 的账号
+
     id: "catpaw", display: "CatPaw（美团）", domain: "ai.catpaw.meituan.com", costTier: "", poolStrategy: "expire_first",
     health: null as { until: number; reason: string; streak: number } | null,
     checkinAuto: { enabled: false, time: "09:00", jitterMin: 0 },
@@ -374,8 +370,8 @@ const PROXY_POOL = [
     ],
   },
   {
-    // Cline 双池：credit 是浮点计量（微 credit ÷1e6），演示免费池正常余量 / 订阅池订阅到期中；
-    // 无签到活动（checkinAuto 恒关，前端也不渲染入口）
+
+
     id: "cline_free", display: "Cline Free", domain: "api.cline.bot", costTier: "free", poolStrategy: "expire_first",
     health: null as { until: number; reason: string; streak: number } | null,
     checkinAuto: { enabled: false, time: "09:00", jitterMin: 0 },
@@ -394,8 +390,8 @@ const PROXY_POOL = [
     ],
   },
   {
-    // Accio（阿里）双区：额度是「用量百分比」而非积分（credits 存 0-100 的余量百分比），
-    // 国际版演示有订阅、国内版演示免费账号（无订阅）。无签到活动。
+
+
     id: "accio", display: "Accio", domain: "phoenix-gw.alibaba.com", costTier: "", poolStrategy: "expire_first",
     health: null as { until: number; reason: string; streak: number } | null,
     checkinAuto: { enabled: false, time: "09:00", jitterMin: 0 },
@@ -414,8 +410,8 @@ const PROXY_POOL = [
     ],
   },
   {
-    // CodeArts（华为云）：临时凭据（AK/SK/STS）1 小时级到期、提前 15 分钟续；福利是独立「领取」入口，
-    // 不进每日签到。演示账号临期（expiringSoon）。
+
+
     id: "codearts", display: "CodeArts（华为云）", domain: "snap-access.cn-north-4.myhuaweicloud.com", costTier: "", poolStrategy: "expire_first",
     health: null as { until: number; reason: string; streak: number } | null,
     checkinAuto: { enabled: false, time: "09:00", jitterMin: 0 },
@@ -425,7 +421,7 @@ const PROXY_POOL = [
     ],
   },
   {
-    // Loomy（讯飞）：积分口径（永久 + 每日赠送），每日「签到」= 每日首次登录刷新赠送积分（按天幂等报成功）。
+
     id: "loomy", display: "Loomy（讯飞）", domain: "loomyad.xunfei.cn", costTier: "low", poolStrategy: "expire_first",
     health: null as { until: number; reason: string; streak: number } | null,
     checkinAuto: { enabled: true, time: "09:00", jitterMin: 0 },
@@ -436,7 +432,7 @@ const PROXY_POOL = [
   },
 ];
 
-// 自定义提供商：一启用一停用，列表两态 + Key 管理弹窗的 online/cooling 两态都能在预览里看到
+
 const MOCK_PROXY_PROVIDERS: {
   id: string; display: string; domain: string; kind: string; enabled: boolean; baseUrl: string;
   models: unknown[]; extraHeaders: Record<string, string>; extraBody: Record<string, unknown>;
@@ -460,11 +456,9 @@ const MOCK_PROXY_PROVIDERS: {
   },
 ];
 
-// 预览态的 Key 内容判重表（真机 addKey 按 Key 内容的 SHA-256 判重，不看名称）。
-// 刻意不进 provider 对象：那是 hasToken 脱敏视图，塞明文进去会与真机形状分叉
 const MOCK_PROVIDER_SECRETS = new Map<string, Set<string>>();
 
-/** 真机的 create/update 只回渠道视图（keys / keyCount / onlineCount 是 list 才补的），这里保持同形 */
+
 function providerView(p: (typeof MOCK_PROXY_PROVIDERS)[number]) {
   return {
     id: p.id, display: p.display, domain: p.domain, kind: p.kind, enabled: p.enabled,
@@ -485,10 +479,6 @@ const PROXY_TREND = Array.from({ length: 7 }, (_, i) => {
   return { day: d.toISOString().slice(0, 10), req: [186, 242, 210, 305, 268, 391, 681][i], tokens: [42, 55, 48, 71, 60, 88, 156][i] * 1000 };
 });
 
-// ===== 预览用：区间化统计总览（与真实后端契约一致，见《反代网关-用量统计增强方案.md》§4.2） =====
-/** 富字段排行行：由「请求数 + 总 Token」派生出输入/输出/缓存与成功率，形状与后端 statsTopRich 对齐。
- *  id 是分组身份：channel/model 就是值本身，key/account 是 key_id/account_id（名字可改、可能撞名，
- *  列表 v-for 绑的是它），所以这里允许单独指定，缺省才回落成 name */
 function mockTopRow(name: string, req: number, tokens: number, id = name) {
   const ok = Math.round(req * 0.99);
   return {
@@ -560,14 +550,14 @@ const PROXY_MODELS = [
   { id: "raccoon-chat-ml-5-5", object: "model", created: 0, owned_by: "raccoon", sources: ["raccoon"], name: "Raccoon Chat ML 5.5", rate: null, capabilities: { reasoning: true, tools: true }, contextLength: 180000, maxOutputTokens: 80000, enabled: true, override: "", fallback: "" },
   { id: "glm-5.3-flash", object: "model", created: 0, owned_by: "catpaw", sources: ["catpaw"], name: "GLM-5.3-Flash", rate: null, capabilities: { images: true, reasoning: true, tools: true }, contextLength: 1024000, maxOutputTokens: 0, enabled: true, override: "", fallback: "" },
   { id: "kimi-k3", object: "model", created: 0, owned_by: "catpaw", sources: ["catpaw"], name: "Kimi-K3", rate: null, capabilities: { images: true, reasoning: true, tools: true }, contextLength: 0, maxOutputTokens: 0, enabled: true, override: "", fallback: "" },
-  // Cline 双池：模型 id 带池前缀（上游的计费通道选择器，原样转发）
+
   { id: "cline-free/deepseek-v4.1-flash", object: "model", created: 0, owned_by: "cline_free", sources: ["cline_free"], name: "DeepSeek V4.1 Flash（免费）", rate: null, capabilities: { images: true, reasoning: true, tools: true }, contextLength: 1000000, maxOutputTokens: 0, enabled: true, override: "", fallback: "" },
   { id: "z-ai/glm-5.3-flash", object: "model", created: 0, owned_by: "cline_free", sources: ["cline_free"], name: "GLM-5.3-Flash（免费）", rate: null, capabilities: { images: true, reasoning: true, tools: true }, contextLength: 1310720, maxOutputTokens: 0, enabled: true, override: "", fallback: "" },
   { id: "cline-pass/deepseek-v4.1-flash", object: "model", created: 0, owned_by: "cline_pass", sources: ["cline_pass"], name: "DeepSeek V4.1 Flash（ClinePass）", rate: null, capabilities: { images: true, reasoning: true, tools: true }, contextLength: 1000000, maxOutputTokens: 0, enabled: true, override: "", fallback: "" },
   { id: "cline-pass/glm-5.3", object: "model", created: 0, owned_by: "cline_pass", sources: ["cline_pass"], name: "GLM-5.3（ClinePass）", rate: null, capabilities: { images: true, reasoning: true, tools: true }, contextLength: 200000, maxOutputTokens: 0, enabled: true, override: "", fallback: "" },
 ];
 
-/** 网络代理（出口池）预览数据：结构对齐后端 netproxy.json，增删改只在内存里生效 */
+
 const NETPROXY_MOCK: {
   mode: "off" | "fixed" | "rotate";
   fixedId: string;
@@ -605,9 +595,6 @@ const PROXY_RULES = [  { file: "model_map.json", desc: "Trae 模型映射（显�
   { file: "headers.json", desc: "渠道默认头 / UA / 上游域", size: 1204, mtimeMs: NOW - 86400000, ok: true, error: "" },
 ];
 
-
-// 记忆配置的预览状态（可写）：与 MOCK_AUTO 同理——配置页保存后 config_get 必须读得回去，
-// 否则「页签显隐」这类写在配置里的开关在预览/探针里拨了没反应。点路径 entries 直接映射进树。
 const MOCK_CFG: Record<string, unknown> = {
   storage: { root: "C:\\Users\\demo\\AgentHub\\memory", atomicWrite: true, backupBeforeWrite: true, backupKeep: 5, maxFileSizeKB: 512, trashKeepDays: 90 },
   index: { dualIndex: true, titleBoost: 3, debounceMs: 2000 },
@@ -624,7 +611,7 @@ const MOCK_CFG: Record<string, unknown> = {
   ui: { pageSize: 50, defaultTab: "dashboard", tabs: ["dashboard", "browse", "projects", "profile", "agents", "auto", "import", "sync"], realtimeRefresh: true },
 };
 
-/** 点路径写进 mock 配置树（中间层级缺失就补对象）：与前端 save(entries) 的点路径口径一致 */
+
 function mockCfgSet(entries: Record<string, unknown>): void {
   for (const [key, value] of Object.entries(entries)) {
     const parts = key.split(".");
@@ -638,8 +625,6 @@ function mockCfgSet(entries: Record<string, unknown>): void {
   }
 }
 
-// 自动化任务的预览状态（可写）：开关一拨就翻转，浏览器预览才能验证「点了开关真的有反应」
-// —— 只读样例会让开关看起来"拨不动"，与真实后端行为不符（曾把排查带偏）。
 const MOCK_AUTO = {
   enabled: true,
   paused: false,
@@ -654,40 +639,35 @@ const MOCK_AUTO = {
     { id: "consolidate", name: "去重合并", needsModel: true, estimate: "每轮约 5,000 token", enabled: false, daily: null, weekly: 1, weeklyTime: "11:00", batchSize: null, thresholdCount: null, lastAt: 0, nextAt: NOW + 172800000, successRate: null, runs: 0, tokens: 0 },
     { id: "profile", name: "人格 / 偏好画像", needsModel: true, estimate: "每次约 8,000 token", enabled: false, daily: null, weekly: 1, weeklyTime: "11:10", batchSize: null, thresholdCount: null, lastAt: 0, nextAt: NOW + 176400000, successRate: null, runs: 0, tokens: 0 },
     { id: "index-scan", name: "索引自愈扫描", needsModel: false, estimate: "0（本地扫描）", enabled: true, intervalMin: 360, daily: null, weekly: null, weeklyTime: null, batchSize: null, thresholdCount: null, lastAt: NOW - 3600000, nextAt: NOW + 18000000, successRate: 100, runs: 8, tokens: 0 },
-    // 与真实 TASK_DEFS 对齐：清理任务每天 11:20（2026-10-08 起随默认时间迁移进入 11~12 点档）
+
     { id: "cleanup", name: "异常记忆清理", needsModel: false, estimate: "0（本地扫描）", enabled: true, intervalMin: null, daily: "11:20", weekly: null, weeklyTime: null, batchSize: null, thresholdCount: null, lastAt: NOW - 7200000, nextAt: NOW + 28800000, successRate: 100, runs: 12, tokens: 0 },
   ] as Record<string, unknown>[],
 };
 
-/** 预览模式的出厂节奏快照（加载时定格）：task_save 改写 MOCK_AUTO.tasks 后，
-    「恢复默认时间」按钮仍要拿得到初始节奏 —— 与真实后端 status.tasks[].default 同构 */
 const MOCK_TASK_DEFAULT_RHYTHM: Record<string, Record<string, unknown>> = {};
 for (const t of MOCK_AUTO.tasks) {
   MOCK_TASK_DEFAULT_RHYTHM[String(t.id)] = { intervalMin: (t.intervalMin as number | null) ?? null, daily: (t.daily as string | null) ?? null, weekly: (t.weekly as number | null) ?? null, weeklyTime: (t.weeklyTime as string | null) ?? null };
 }
 
-/** 预览模式的模型池（可变）：行内开关要真的拨得动，探针才能断言状态翻转 */
+
 const MOCK_MODELS: Record<string, unknown>[] = [
   { id: "m1", providerId: "gw-local", modelId: "gpt-4o-mini", displayName: "轻量（去重/抽取）", enabled: true, reasoning: { enabled: false, effort: "minimal", customBudget: null }, caps: { vision: true, tools: true, stream: true, jsonMode: true, contextWindow: 128000 }, tags: ["light", "dedup", "extract"], priority: 10, temperature: 0.2, maxTokens: 2048 },
   { id: "m2", providerId: "gw-local", modelId: "gpt-4o", displayName: "重型（总结/蒸馏）", enabled: true, reasoning: { enabled: true, effort: "medium", customBudget: null }, caps: { vision: true, tools: true, stream: true, jsonMode: true, contextWindow: 128000 }, tags: ["heavy", "distill", "profile"], priority: 20, temperature: 0.2, maxTokens: 4096 },
   { id: "m3", providerId: "prov_demo", modelId: "claude-3-5-sonnet", displayName: "Sonnet", enabled: true, reasoning: { enabled: true, effort: "high", customBudget: 8192 }, caps: { vision: true, tools: true, stream: true, jsonMode: false, contextWindow: 200000 }, tags: ["heavy", "profile"], priority: 30, temperature: 0.2, maxTokens: 4096 },
   { id: "m4", providerId: "prov_demo", modelId: "gemini-2.5-flash", displayName: "", enabled: false, reasoning: { enabled: false, effort: "minimal", customBudget: null }, caps: { vision: true, tools: true, stream: true, jsonMode: true, contextWindow: 1000000 }, tags: ["light", "classify"], priority: 40, temperature: 0.2, maxTokens: 2048 },
 ];
-/** 预览模式的供应商列表（可变）：行内启用开关点一下要真的变，探针才能断言「开关链路」而非只看静态样例 */
+
 const MOCK_PROVIDERS: Record<string, unknown>[] = [
   { id: "prov_demo", name: "我的中转站", kind: "custom", baseUrl: "https://api.example.com", apiFormat: "anthropic_messages", apiKeyMasked: "••••••••sk-4f2a", hasKey: true, enabled: true, note: "", status: "offline", lastCheck: { at: NOW - 3600000, ok: false, latencyMs: 890 }, modelCount: 2, enabledModelCount: 1, isGateway: false },
   { id: "prov_idle", name: "备用中转", kind: "custom", baseUrl: "https://mirror.example.com", apiFormat: "chat_completions", apiKeyMasked: "", hasKey: false, enabled: false, note: "停用态样例", status: "unknown", lastCheck: null, modelCount: 0, enabledModelCount: 0, isGateway: false },
 ];
 
-/** 预览模式的「正在执行」模拟：点任务卡「立即执行」后 4 秒内 status 返回 running。
-    顶部进度条 / 百分比数字 / 中文任务名这几样要有东西可显示，探针也才有得断言
-    （真实环境由调度器 emit task-progress 事件驱动，这里给一个按时间推进的假快照）。 */
 let MOCK_RUNNING: { id: string; startedAt: number } | null = null;
 const MOCK_RUN_MS = 4000;
-/** 预览模式的排队任务（id 按入队顺序）：当前任务跑完后由 mockRunning 依次接棒 */
+
 let MOCK_QUEUE: string[] = [];
 
-/** 预览模式的时间线（可变）：任务执行后推入一条记录，进度弹窗结束后才能从时间线取到结果 */
+
 const MOCK_TIMELINE: Record<string, unknown>[] = [
   { task: "extract", name: "抽取结构化信息", at: NOW - 720000, ok: true, ms: 3200, tokens: 812, detail: "处理 20 条，更新 18 条" },
   { task: "index-scan", name: "索引自愈扫描", at: NOW - 3600000, ok: true, ms: 400, tokens: 0, detail: "扫描 42 个文件，补索引 0 条" },
@@ -696,7 +676,7 @@ const MOCK_TIMELINE: Record<string, unknown>[] = [
 ];
 
 function mockRunning() {
-  // 上一轮跑完（或没有在跑的）：从队列接棒下一个，体现「依次执行」
+
   if (!MOCK_RUNNING || Date.now() - MOCK_RUNNING.startedAt > MOCK_RUN_MS) {
     const next = MOCK_QUEUE.shift();
     MOCK_RUNNING = next ? { id: next, startedAt: Date.now() } : null;
@@ -713,7 +693,7 @@ function mockRunning() {
   };
 }
 
-// ===== 记忆中枢：浏览器预览样例（结构对齐 electron/backend/memory 的真实返回） =====
+
 const MEM_PROJECTS = [
   { slug: "0xbbdd--AgentHub", name: "AgentHub", remotes: ["0xbbdd/AgentHub"], aliases: [], localPaths: ["D:\\private\\AgentHub"], origin: "git", updated: NOW - 3600000, count: 42, l2: 6, latest: NOW - 600000, agents: ["zcode", "codex"] },
   { slug: "wechat-mini-order", name: "微信小程序-订单", remotes: [], aliases: ["wx-order"], localPaths: ["E:\\code\\wx-order"], origin: "fuzzy-auto", updated: NOW - 86400000 * 5, count: 12, l2: 1, latest: NOW - 86400000 * 5, agents: ["zcode"] },
@@ -742,8 +722,8 @@ const MEM_AGENTS = [
   { id: "codex", name: "Codex CLI", enabled: true, note: "", configPath: "C:\\Users\\demo\\.codex\\config.toml", configExists: true, format: "toml-mcp_servers", snippetHint: "写入 ~/.codex/config.toml 的 [mcp_servers.agenthub-memory]", instructionPath: "C:\\Users\\demo\\.codex\\AGENTS.md", instructionExists: true, injected: true, verifyConfig: { ok: true, message: "已配置" }, beat: null, pathReady: true },
   { id: "workbuddy", name: "WorkBuddy", enabled: true, note: "", configPath: "C:\\Users\\demo\\.workbuddy-ai\\mcp.json", configExists: true, format: "json-mcpServers", snippetHint: "写入 ~/.workbuddy-ai/mcp.json 的 mcpServers", instructionPath: "C:\\Users\\demo\\.workbuddy-ai\\AGENTS.md", instructionExists: false, injected: false, verifyConfig: { ok: false, message: "配置文件中没有 agenthub-memory 条目" }, beat: null, pathReady: true },
   { id: "claude", name: "Claude Code", enabled: true, note: "Claude Code 不直接读 AGENTS.md，受控块写 CLAUDE.md", configPath: "C:\\Users\\demo\\.claude.json", configExists: true, format: "json-mcpServers", snippetHint: "写入 ~/.claude.json 的 mcpServers", instructionPath: "C:\\Users\\demo\\.claude\\CLAUDE.md", instructionExists: true, injected: false, verifyConfig: { ok: false, message: "配置文件中没有 agenthub-memory 条目" }, beat: null, pathReady: true },
-  // 真实机器上已接入 8 个；预览也凑够 8 个，才看得出「列表长过图表高度」时的卡片表现
-  { id: "dsh", name: "DeepSeek Harness", enabled: true, note: "", configPath: "C:\\Users\\demo\\.dsh\\mcp.json", configExists: true, format: "json-mcpServers", snippetHint: "写入 ~/.dsh/mcp.json 的 mcpServers", instructionPath: "C:\\Users\\demo\\.dsh\\AGENTS.md", instructionExists: true, injected: false, verifyConfig: { ok: false, message: "配置文件中没有 agenthub-memory 条目" }, beat: null, pathReady: true },
+
+  { id: "dsh", name: "DeepSeek Harness", enabled: true, note: "", configPath: "C:\\Users\\demo\\.dsh\\cordis.patch.yml", configExists: true, format: "yaml-cordis-patch", snippetHint: "写入 ~/.dsh/cordis.patch.yml 的 dsh-mcp-client 行", instructionPath: "C:\\Users\\demo\\.dsh\\AGENTS.md", instructionExists: true, injected: false, verifyConfig: { ok: false, message: "cordis.patch.yml 中没有 agenthub-memory 行" }, beat: null, pathReady: true },
   { id: "trae-solo", name: "Trae Solo", enabled: true, note: "", configPath: "C:\\Users\\demo\\.trae-solo\\mcp.json", configExists: true, format: "json-mcpServers", snippetHint: "写入 ~/.trae-solo/mcp.json 的 mcpServers", instructionPath: "C:\\Users\\demo\\.trae-solo\\AGENTS.md", instructionExists: true, injected: false, verifyConfig: { ok: false, message: "配置文件中没有 agenthub-memory 条目" }, beat: null, pathReady: true },
   { id: "trae", name: "Trae", enabled: true, note: "", configPath: "C:\\Users\\demo\\.trae\\mcp.json", configExists: true, format: "json-mcpServers", snippetHint: "写入 ~/.trae/mcp.json 的 mcpServers", instructionPath: "C:\\Users\\demo\\.trae\\AGENTS.md", instructionExists: true, injected: false, verifyConfig: { ok: false, message: "配置文件中没有 agenthub-memory 条目" }, beat: null, pathReady: true },
   { id: "qoder", name: "Qoder", enabled: true, note: "", configPath: "C:\\Users\\demo\\.qoder\\mcp.json", configExists: true, format: "json-mcpServers", snippetHint: "写入 ~/.qoder/mcp.json 的 mcpServers", instructionPath: "C:\\Users\\demo\\.qoder\\AGENTS.md", instructionExists: true, injected: false, verifyConfig: { ok: false, message: "配置文件中没有 agenthub-memory 条目" }, beat: null, pathReady: true },
@@ -752,7 +732,7 @@ const MEM_AGENTS = [
 export const mock = {
   async invoke(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
     switch (cmd) {
-      // ===== 框架 =====
+
       case "load_config":
         return read();
       case "save_config":
@@ -776,7 +756,7 @@ export const mock = {
       case "browse_dir":
         return { ok: true, canceled: true, path: null };
 
-      // ===== 更新 =====
+
       case "get_update_status":
         return previewStatus("idle");
       case "check_update":
@@ -793,10 +773,10 @@ export const mock = {
       case "get_is_portable":
         return false;
 
-      // ===== 记忆中枢（浏览器预览：样例数据，结构对齐真实返回） =====
+
       case "memory_config_get":
-        // 浏览器预览也要有 schema：配置页的自动表单由元数据驱动，空 schema 会只剩「模型与网关」一个子板块。
-        // config 深拷贝返回：调用方拿到的改动不会污染 MOCK_CFG（真实后端每次也是新对象）
+
+
         return {
           config: JSON.parse(JSON.stringify(MOCK_CFG)),
           schema: {
@@ -842,11 +822,11 @@ export const mock = {
           diff: [{ key: "search.timeDecayHalfLife", value: 90, default: 30 }],
         };
       case "memory_config_save": {
-        // 总控开关与日预算也走配置保存：预览模式下同样要「拨得动」
+
         const entries = (args?.entries || {}) as Record<string, unknown>;
         if (typeof entries["auto.enabled"] === "boolean") MOCK_AUTO.enabled = entries["auto.enabled"];
         if (typeof entries["auto.dailyTokenLimit"] === "number") MOCK_AUTO.dailyTokenLimit = entries["auto.dailyTokenLimit"];
-        // 全量点路径写回配置树（ui.tabs 等）：保存后 config_get 必须读得回去
+
         mockCfgSet(entries);
         return { ok: true, applied: Object.keys(entries).length };
       }
@@ -868,7 +848,7 @@ export const mock = {
       case "memory_stats":
         return { total: MEM_ROWS.length, projects: 2, today: 2, yesterday: 1, pending: 3, l2: 2, agents: 1, indexBytes: 1560000, llmToday: 12340, llmCalls: 412 };
       case "memory_list": {
-        // 与真实后端同口径的筛选+分页：预览环境若不模拟，筛选/分页/边界 bug 在浏览器里全不可见
+
         let rows = [...MEM_ROWS] as Record<string, unknown>[];
         if (args?.project) rows = rows.filter((r) => r.project === args.project);
         if (args?.agent) rows = rows.filter((r) => r.agent === args.agent);
@@ -928,7 +908,7 @@ export const mock = {
       case "memory_index_vacuum":
         return { ok: true, before: 1560000, after: 1502000 };
       case "memory_search": {
-        // 与真实后端同口径的检索过滤：type 精确 / tag 包含 / starred / pinned
+
         let rows = [...MEM_ROWS] as Record<string, unknown>[];
         if (args?.type) rows = rows.filter((r) => r.type === args.type);
         if (args?.tag) rows = rows.filter((r) => (r.tags as string[]).includes(String(args.tag)));
@@ -961,7 +941,7 @@ export const mock = {
       case "memory_agent_uninject":
         return { ok: true, steps: [] };
       case "memory_agent_snippet":
-        return { ok: true, json: "{\n  \"mcpServers\": {\n    \"agenthub-memory\": {\n      \"type\": \"stdio\",\n      \"command\": \"C:\\\\Program Files\\\\AgentHub\\\\AgentHub.exe\",\n      \"args\": [\"C:\\\\Program Files\\\\AgentHub\\\\resources\\\\mcp\\\\mcp-memory-server.cjs\"],\n      \"env\": { \"ELECTRON_RUN_AS_NODE\": \"1\" }\n    }\n  }\n}", toml: "[mcp_servers.agenthub-memory]\ncommand = \"AgentHub.exe\"\nargs = [\"mcp-memory-server.cjs\"]", cli: "AgentHub.exe mcp-memory-server.cjs", instruction: "<!-- agenthub-memory:begin -->\n## 记忆中枢（AgentHub · 本机项目记忆）\n- 会话开始先调用 memory_core。\n<!-- agenthub-memory:end -->", command: { command: "AgentHub.exe", args: [], hostExists: true, bridgeExists: true }, configPath: "", instructionPath: "", hint: "写入 ~/.zcode/cli/config.json 的 mcp.servers" };
+        return { ok: true, json: "{\n  \"mcpServers\": {\n    \"agenthub-memory\": {\n      \"type\": \"stdio\",\n      \"command\": \"C:\\\\Program Files\\\\AgentHub\\\\AgentHub.exe\",\n      \"args\": [\"C:\\\\Program Files\\\\AgentHub\\\\resources\\\\mcp\\\\mcp-memory-server.cjs\"],\n      \"env\": { \"ELECTRON_RUN_AS_NODE\": \"1\" }\n    }\n  }\n}", toml: "[mcp_servers.agenthub-memory]\ncommand = \"AgentHub.exe\"\nargs = [\"mcp-memory-server.cjs\"]", yaml: "# agenthub-memory:begin\n- insert:\n    - id: agenthub-memory\n      name: \"@deepseek-ai/dsh-mcp-client\"\n      config:\n        serverName: agenthub-memory\n        transport: stdio\n        command: \"AgentHub.exe\"\n        args: [\"mcp-memory-server.cjs\"]\n# agenthub-memory:end", cli: "AgentHub.exe mcp-memory-server.cjs", instruction: "<!-- agenthub-memory:begin -->\n## 记忆中枢（AgentHub · 本机项目记忆）\n- 会话开始先调用 memory_core。\n<!-- agenthub-memory:end -->", command: { command: "AgentHub.exe", args: [], hostExists: true, bridgeExists: true }, configPath: "", instructionPath: "", hint: "写入 ~/.zcode/cli/config.json 的 mcp.servers" };
       case "memory_agent_custom_save":
         return { ok: true, id: "custom-preview" };
       case "memory_agents_tools":
@@ -988,11 +968,9 @@ export const mock = {
       case "memory_open_dir":
         return { path: "C:\\Users\\demo\\AgentHub\\memory" };
 
-      // ===== 记忆中枢：模型与网关 / 自动化 / 同步 / 去重 / 导入（预览样例） =====
+
       case "memory_provider_list":
-        // 与真实后端同口径：gw-local 不在此返回，本机网关由 memory_gateway_list 单独下发。
-        // 浅拷贝是必须的：真实 IPC 走结构化克隆，每次都是新对象；直接返回同一个引用会让渲染层的
-        // ref 赋值判等通过而跳过更新（预览里"点开关没反应"就是这么来的）
+
         return { providers: MOCK_PROVIDERS.map((p) => ({ ...p })) };
       case "memory_gateway_list":
         return { gateways: [
@@ -1003,7 +981,7 @@ export const mock = {
       case "memory_provider_delete":
         return { ok: true, removedModels: 2 };
       case "memory_provider_toggle": {
-        // 预览模式也要"拨得动"：写回内存列表，下一次 list 读到的就是新值
+
         const id = String(args?.id || "");
         const next = args?.enabled !== false;
         const row = MOCK_PROVIDERS.find((p) => p.id === id);
@@ -1033,7 +1011,7 @@ export const mock = {
       case "memory_model_batch":
         return { ok: true, id: "m_preview", changed: 1 };
       case "memory_model_toggle": {
-        // 预览模式也真的拨得动（与 provider_toggle 同口径），探针据此断言状态翻转
+
         const id = String(args?.id || "");
         const next = args?.enabled !== false;
         const row = MOCK_MODELS.find((m) => m.id === id);
@@ -1074,12 +1052,10 @@ export const mock = {
           tasks: MOCK_AUTO.tasks.map((t) => ({ ...t, default: MOCK_TASK_DEFAULT_RHYTHM[String(t.id)] || null })),
         };
       case "memory_auto_timeline":
-        // 与真实后端一致：条目带中文任务名（name），前端列表直接显示它
+
         return { entries: MOCK_TIMELINE.slice(0, 50) };
       case "memory_auto_task_run": {
-        // 预览模式模拟一段"运行中"（约 4 秒）：顶部「正在执行」卡片的进度条/百分比/中文任务名才有东西可显示；
-        // 同时往时间线推一条记录（at 为预计结束时间），进度弹窗结束后能取到结果。
-        // 已有任务在跑时模拟排队：与真实后端一致（入队等当前任务跑完，queue 非空时顶部显示排队链）
+
         const id = String(args?.id || "extract");
         if (MOCK_RUNNING && Date.now() - MOCK_RUNNING.startedAt <= MOCK_RUN_MS) {
           if (!MOCK_QUEUE.includes(id)) MOCK_QUEUE.push(id);
@@ -1093,14 +1069,14 @@ export const mock = {
         return { ok: true, queued: false, detail: "（预览模式）任务已开始" };
       }
       case "memory_auto_task_save": {
-        // 预览模式也要"拨得动"：开关写回内存状态，下一次 status 读到的就是新值
+
         const id = String(args?.id || "");
         const patch = (args?.patch || {}) as Record<string, unknown>;
         MOCK_AUTO.tasks = MOCK_AUTO.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t));
         return { ok: true, tasks: MOCK_AUTO.tasks };
       }
       case "memory_auto_cancel":
-        MOCK_QUEUE = []; // 与真实后端一致：取消清空排队（不影响在跑的任务）
+        MOCK_QUEUE = [];
         return { ok: true };
       case "memory_auto_pause":
         MOCK_AUTO.paused = !args?.resume;
@@ -1122,7 +1098,7 @@ export const mock = {
       case "memory_profile_save":
         return { ok: true };
       case "memory_review_list": {
-        // 按 kind 分流：收件箱三个 tab 各取各的队列（原先不分 kind，归类/去重 tab 会拿到失效数据）
+
         const kind = args?.kind || "supersede";
         if (kind === "classify") {
           return { items: [
@@ -1213,7 +1189,7 @@ export const mock = {
       case "memory_import_map_save":
         return { ok: true, cursors: {}, sources: [] };
 
-      // ===== 技能仓库 =====
+
       case "list_tools":
         return TOOLS;
       case "skills_side_stats":
@@ -1281,13 +1257,13 @@ export const mock = {
       case "list_conflicts":
         return [];
 
-      // ===== 反代网关（预览数据，语义对齐 backend/proxy） =====
+
       case "proxy_status":
         return {
           running: true, port: 9527, bind: "127.0.0.1", baseUrl: "http://127.0.0.1:9527/v1",
           uptime: 3 * 3600000, active: 1,
           today: { req: 1284, tokens: 312400, successRate: 99.4, ttftAvg: 820 },
-          // 关闭的渠道不出现在网关状态里（语义对齐 backend poolView/gatewayStatus 的过滤）
+
           channels: PROXY_POOL.filter((c) => (read().proxy.channelEnabled || {})[c.id] !== false).map((c) => ({ id: c.id, display: c.display, ...c.summary, health: c.health })),
           keyCount: PROXY_KEYS.length, vaultOk: true, dbDriver: "node:sqlite",
         };
@@ -1330,7 +1306,7 @@ export const mock = {
       case "proxy_oauth_cancel":
       case "proxy_oauth_submit_callback":
         return { ok: true };
-      // 明文导出（预览）：形状与主进程一致，凭据是占位明文
+
       case "proxy_account_export_plain":
         return {
           ok: true,
@@ -1357,7 +1333,7 @@ export const mock = {
         };
       case "proxy_pool":
         return JSON.parse(JSON.stringify(PROXY_POOL));
-      // 渠道启闭（预览）：list 全量带 enabled；toggle 写 mock 配置即生效
+
       case "proxy_channel_list":
         return JSON.parse(JSON.stringify(PROXY_POOL)).map((c: Record<string, unknown>) => ({
           ...c,
@@ -1392,8 +1368,8 @@ export const mock = {
           ],
         };
       case "proxy_checkin_run": {
-        // 按渠道返回该渠道账号的签到结果，并把结果写回池视图（模拟主进程 meta.checkin 落库）：
-        // 预览里点完「一键签到」行内按钮随即变「已签到/已领取」，工具栏进完成态
+
+
         type MockAcct = { id: string; channel: string; name: string; uid: string; checkin?: unknown };
         const pools = PROXY_POOL as unknown as { id: string; accounts: MockAcct[] }[];
         const ch = pools.find((c) => c.id === String(args?.channel || "trae")) || pools[0];
@@ -1419,7 +1395,7 @@ export const mock = {
       case "proxy_scan_import":
         return { ok: true, id: "a-imp", updated: false };
       case "proxy_oauth_begin":
-        // Cline 设备授权：演示用户码形态（前端会显示「用户码：XXXX」一行）
+
         if (args?.channel === "cline_free" || args?.channel === "cline_pass") {
           return { ok: true, url: "https://authkit.cline.bot/device?user_code=PXQF-MWRC（预览）", mode: "device", userCode: "PXQF-MWRC" };
         }
@@ -1432,14 +1408,14 @@ export const mock = {
         return JSON.parse(JSON.stringify(PROXY_MODELS));
       case "proxy_models_sync":
         return { ok: true, channel: args?.channel || "workbuddy", count: 6, withRate: 4 };
-      // ===== 自定义提供商（预览态不代打上游，但增删改与两态结果都要能演） =====
+
       case "proxy_provider_list":
         return { ok: true, providers: MOCK_PROXY_PROVIDERS.map((p) => ({ ...p, models: [...p.models], keys: p.keys.map((k) => ({ ...k })) })) };
       case "proxy_provider_create": {
         const id = String(args?.id || "");
         if (MOCK_PROXY_PROVIDERS.some((p) => p.id === id)) return { ok: false, message: `标识 "${id}" 已存在` };
         const keys = (args?.keys as { key?: string }[]) || [];
-        // 同名不同 Key 放行、同内容重复只收一把：与真机 addKey 的内容判重同一口径
+
         const secrets = new Set<string>();
         const keyRows: { id: string; name: string; status: string; hasToken: boolean; coolUntil: number; coolReason: string; todayReq: number; lastUsed: number }[] = [];
         for (const k of keys) {
@@ -1457,7 +1433,7 @@ export const mock = {
           keys: keyRows, keyCount: keyRows.length, onlineCount: keyRows.length,
         };
         MOCK_PROXY_PROVIDERS.push(p);
-        // create/update 的 provider 视图与真机同形：只有 list 才补 keys/keyCount/onlineCount
+
         return { ok: true, provider: providerView(p), keyIds: keyRows.map((k) => k.id) };
       }
       case "proxy_provider_update": {
@@ -1500,8 +1476,8 @@ export const mock = {
         return { ok: false, message: "Key 不存在" };
       }
       case "proxy_provider_test": {
-        // 预览不代打上游，但要能演两种结果态：清单里有的模型算"可用"，其余回失败文案，
-        // 否则逐行测试这条 UI 在 dev:web 里永远只有一种样子
+
+
         const m = String(args?.model || "");
         const known = MOCK_PROXY_PROVIDERS.find((p) => p.id === args?.id);
         const inList = (known?.models || []).some((x) => (typeof x === "string" ? x : (x as { model: string }).model) === m);
@@ -1511,8 +1487,8 @@ export const mock = {
       }
       case "proxy_provider_fetch_models":
         return { ok: true, models: ["gpt-4o", "gpt-4o-mini", "o3-pro"] };
-      // 切号：首调只做预检（对应真实后端 —— 一律回 needConfirm + probe，由前端弹确认框），
-      // confirmAck 重调才回执行结果，预览下两条路径都可走通
+
+
       case "proxy_ide_switch":
         if (!args?.confirmAck) {
           return {
@@ -1534,13 +1510,13 @@ export const mock = {
         }
         return { ok: true, channel: "workbuddy", message: "已写入（预览），客户端已重新启动" };
       case "proxy_ide_status":
-        // 与真实后端契约一致：这里刻意不含「客户端是否在运行」——真实 ideSwitchStatus 故意不探进程
-        // （它在号池页高频调用，同步 tasklist 会堵主进程），运行态只在切号预检的 probe 里给
+
+
         return { workbuddyInstalled: true, workbuddyAiInstalled: true, traeInstalled: false, raccoonInstalled: true, zcodeInstalled: true, qoderInstalled: true, qoderIntlInstalled: false, currentUid: "wb_7c21" };
       case "proxy_stats_overview":
         return mockProxyOverview(args as { from?: number; to?: number; granularity?: string });
       case "proxy_stats_detail": {
-        // 与后端同口径：Key 精确（key_id = ?）+ 模型模糊 + 渠道 / 状态过滤，并回筛选命中的 token 汇总
+
         const a = (args || {}) as {
           keyId?: string;
           model?: string;
@@ -1575,7 +1551,7 @@ export const mock = {
         };
       }
       case "proxy_stats_cleanup": {
-        // 与后端同口径：all 清空整表，否则按 days（缺省 90）删保留线之前的流水
+
         const days = Math.min(3650, Math.max(1, Math.round(Number(args?.days) || 90)));
         const cutoff = Date.now() - days * 86400000;
         const before = PROXY_USAGE.length;
@@ -1586,7 +1562,7 @@ export const mock = {
       case "proxy_recent":
         return JSON.parse(JSON.stringify(PROXY_USAGE));
       case "proxy_oplog_list": {
-        // 预览数据语义对齐 backend：from/to 毫秒区间、level、op 过滤 + 时间倒序分页
+
         const all = [
           { id: 3, ts: Date.now() - 120000, level: "info", op: "代理请求", message: "glm-5.3-flash · HTTP 200 · 842ms", channel: "zcode", target: "默认 Key / 主账号 · 沐", detail: "" },
           { id: 2, ts: Date.now() - 300000, level: "warn", op: "签到", message: "领取奖励需要完成一次人机校验", channel: "zcode", target: "主账号 · 沐", detail: "" },
@@ -1711,7 +1687,7 @@ export const mock = {
         if (String(cmd).startsWith("memory_")) {
           throw new Error(`记忆中枢命令 ${cmd} 在浏览器预览下未实现`);
         }
-        // 未造的命令走 null 降级（页面按“未检测到后端”处理）
+
         return null;
     }
   },

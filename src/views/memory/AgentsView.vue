@@ -14,7 +14,7 @@
   https://github.com/0xbbdd/AgentHub
   本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
 -->
-<!-- 记忆中枢 · Agent 接入：本地服务状态 + Agent 卡（三级校验）+ 一键注入/卸载 + 手动接入（折叠，备用路径） -->
+
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { ElMessageBox } from "element-plus";
@@ -37,21 +37,23 @@ const command = ref<{ command: string | null; args: string[]; env: Record<string
 const verifying = ref<string>("");
 const busy = ref<string>("");
 const verifyResults = ref<Record<string, MemoryAgentVerify>>({});
-/** 三级明细默认收起，校验不通过时自动展开（排障信息不该常驻） */
+
 const verifyOpen = ref<Record<string, boolean>>({});
 const snippetFor = ref<string>("zcode");
-const snippetFormat = ref<"json" | "toml" | "cli">("json");
-/** 接入片段格式三选一（分段控件用：固定顺序，滑块位置按它算） */
-const SNIPPET_FORMATS: { value: "json" | "toml" | "cli"; label: string }[] = [
+type SnippetFormat = "json" | "toml" | "yaml" | "cli";
+const snippetFormat = ref<SnippetFormat>("json");
+
+const SNIPPET_FORMATS: { value: SnippetFormat; label: string }[] = [
   { value: "json", label: "JSON" },
   { value: "toml", label: "TOML" },
+  { value: "yaml", label: "YAML" },
   { value: "cli", label: "命令行" },
 ];
-const snippet = ref<{ json: string; toml: string; cli: string; instruction: string; hint: string; configPath: string; instructionPath: string } | null>(null);
+const snippet = ref<{ json: string; toml: string; yaml: string; cli: string; instruction: string; hint: string; configPath: string; instructionPath: string } | null>(null);
 const manualOpen = ref(false);
 const customOpen = ref(false);
 const custom = ref({ name: "", path: "", format: "json-mcpServers", instructionPath: "" });
-/** 自定义 Agent 支持的配置格式（与后端 agents.cjs 的 format 取值一致） */
+
 const CUSTOM_FORMAT_OPTIONS = [
   { value: "json-mcpServers", label: "JSON · mcpServers" },
   { value: "json-mcp.servers", label: "JSON · mcp.servers" },
@@ -73,11 +75,21 @@ const levelClass: Record<string, string> = {
   none: "",
 };
 
-/** 路径预检只在异常时才值得显示（正常时是三条绿色噪音） */
+
 const precheckBad = computed(() => (!!command.value && (!command.value.hostExists || !command.value.bridgeExists)) || !mem.bridge.running);
 
-/** 卡片排序：已接入在前、其余默认序、「通用（~/.agents）」垫底（口径与仪表盘共用，见 utils/agent-card-sort） */
+
 const sortedAgents = computed(() => sortAgentCards(agents.value));
+
+
+const snippetFormats = computed(() => {
+  const agent = agents.value.find((a) => a.id === snippetFor.value);
+  return agent?.format === "yaml-cordis-patch"
+    ? SNIPPET_FORMATS.filter((f) => f.value === "yaml" || f.value === "cli")
+    : SNIPPET_FORMATS.filter((f) => f.value !== "yaml");
+});
+
+const currentSnippet = computed(() => (snippet.value ? snippet.value[snippetFormat.value] || "" : ""));
 
 async function refresh(clearVerify = false) {
   if (clearVerify) {
@@ -101,7 +113,7 @@ async function loadSnippet() {
   }
 }
 
-/** 测试连接：一次跑完三级（配置检测 → 握手 → 真实调用观察），不必让用户选“要不要握手” */
+
 async function verify(id: string) {
   verifying.value = id;
   try {
@@ -184,14 +196,14 @@ async function saveCustom() {
 }
 
 let offEvent: (() => void) | undefined;
-// 只对影响 Agent 列表/心跳的事件刷新（index 事件是 watcher 风暴源，不刷）
+
 const REFRESH_TYPES = new Set(["memory-new", "deleted", "config-changed", "bridge", "root-changed"]);
 onMounted(async () => {
   await mem.loadAll();
   await Promise.all([refresh(), loadSnippet()]);
   offEvent = api.onUpdateEvent((e) => {
     const p = e as { event?: string; type?: string };
-    // 页面 v-show 保活：隐藏时不刷新（切回时 watch(active) 会补一次）
+
     if (!active.value) return;
     if (p.event === "memory" && REFRESH_TYPES.has(p.type || "")) void refresh();
   });
@@ -202,12 +214,16 @@ onUnmounted(() => {
 watch(active, (v) => {
   if (v) void refresh();
 });
+watch(snippetFor, () => {
+  const agent = agents.value.find((a) => a.id === snippetFor.value);
+  snippetFormat.value = agent?.format === "yaml-cordis-patch" ? "yaml" : "json";
+});
 watch([snippetFor, snippetFormat], () => void loadSnippet());
 </script>
 
 <template>
   <div class="memory-scope">
-    <!-- 本地服务卡只剩一行标题：运行状态 + 已连通压进标题行，排在重启按钮左侧 -->
+
     <div class="mem-card">
       <div class="mem-card-title" style="margin-bottom: 0">
         本地 MCP 服务状态
@@ -249,7 +265,7 @@ watch([snippetFor, snippetFormat], () => void loadSnippet());
           </span>
         </div>
 
-        <!-- 卡面主显：连接状态 + 真实调用计数；两行长路径收进「详情」 -->
+
         <div v-if="verifyOpen[a.id + ':path']" class="mem-kv">
           <span class="k">配置文件</span>
           <span class="v">
@@ -298,7 +314,7 @@ watch([snippetFor, snippetFormat], () => void loadSnippet());
       </div>
     </div>
 
-    <!-- 手动接入：一键注入不适用时才需要（备用路径，默认收起） -->
+
     <div class="mem-card">
       <div class="mem-card-title">
         手动接入
@@ -308,10 +324,10 @@ watch([snippetFor, snippetFormat], () => void loadSnippet());
       <template v-if="manualOpen">
         <div class="mem-row" style="margin-bottom: 10px">
           <MemSelect v-model="snippetFor" :options="sortedAgents.map((a) => ({ value: a.id, label: a.name }))" width="210px" />
-          <span class="mem-switch is-3" :style="{ '--sw-i': SNIPPET_FORMATS.findIndex((f) => f.value === snippetFormat) }" role="radiogroup" aria-label="片段格式">
+          <span class="mem-switch" :class="{ 'is-3': snippetFormats.length === 3 }" :style="{ '--sw-i': snippetFormats.findIndex((f) => f.value === snippetFormat) }" role="radiogroup" aria-label="片段格式">
             <span class="sw-thumb"></span>
             <button
-              v-for="f in SNIPPET_FORMATS"
+              v-for="f in snippetFormats"
               :key="f.value"
               class="sw-item"
               :class="{ active: snippetFormat === f.value }"
@@ -322,11 +338,11 @@ watch([snippetFor, snippetFormat], () => void loadSnippet());
               {{ f.label }}
             </button>
           </span>
-          <button class="btn btn-ghost" @click="copy(snippetFormat === 'json' ? snippet?.json || '' : snippetFormat === 'toml' ? snippet?.toml || '' : snippet?.cli || '', '配置片段')">复制配置</button>
+          <button class="btn btn-ghost" @click="copy(currentSnippet, '配置片段')">复制配置</button>
           <button class="btn btn-ghost" @click="copy(snippet?.instruction || '', '指令块')">复制指令块</button>
           <button class="btn btn-ghost" @click="copy(`${command?.command || ''} ${(command?.args || []).join(' ')}`, '启动命令行')">复制启动命令</button>
         </div>
-        <pre class="mem-pre">{{ snippetFormat === "json" ? snippet?.json : snippetFormat === "toml" ? snippet?.toml : snippet?.cli }}</pre>
+          <pre class="mem-pre">{{ currentSnippet }}</pre>
         <details style="margin-top: 10px">
           <summary style="cursor: pointer; font-size: 12px; color: var(--text-3)">指令受控块（写入 AGENTS.md / CLAUDE.md 的内容）</summary>
           <pre class="mem-pre" style="margin-top: 8px">{{ snippet?.instruction }}</pre>
@@ -337,7 +353,7 @@ watch([snippetFor, snippetFormat], () => void loadSnippet());
       </template>
     </div>
 
-    <!-- 自定义 Agent（扩展位）：一次性设置，收进按钮 -->
+
     <div class="mem-card">
       <div class="mem-card-title">
         自定义 Agent（扩展位）

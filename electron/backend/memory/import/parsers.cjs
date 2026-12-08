@@ -15,10 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 导入来源探测与解析器：5 类来源、5 类解析器
-// （SQLite / JSONL / Markdown / Trae 系加密会话库 / Antigravity 会话日志）。
-// 增量靠游标（cursors.json）：SQLite 与 Trae 系用行 id 水位，文件用字节水位，MD 用 mtime + hash。
-// 解析器一律「先探测体量再读」——大库不整表读进内存。
 "use strict";
 
 const fs = require("fs");
@@ -29,6 +25,7 @@ const { DatabaseSync } = require("node:sqlite");
 const { parseFrontmatter } = require("../store.cjs");
 const { reverseClaudeDirName, reverseSessionDirName } = require("../layout.cjs");
 const { rmTempDir, sweepStale, openReadOnly } = require("../../temp-util.cjs");
+const dshSession = require("./dsh-session.cjs");
 
 const FIELD_ALIASES = {
   role: ["role", "type", "speaker", "author"],
@@ -62,34 +59,25 @@ function flattenContent(value) {
   return "";
 }
 
-// 会话库里混着 harness 注入的块（<system-reminder> 装环境/身份说明、<environment_context> 装工作目录）：
-// 那是运行时元信息而不是用户或助手说过的话，导入成记忆只会污染检索。
-// 判据只认「整条以该标签开头」——正文里夹带的照收（那通常是有上下文的真实内容）
 function isHarnessNoise(text) {
   return /^<(system-reminder|environment_context)[\s>]/.test(String(text == null ? "" : text).trim());
 }
 
-/**
- * 事件流会话文件（Codex rollout / 部分 ZCode 日志）外层是 {timestamp,type,payload} 信封，
- * 说话的那条在 payload 里。payload 里没有 role+content 的都是事件（工具调用、心跳、用量记录），
- * 一律按非消息处理——否则整份文件会因为读不到 content 而一条都导不出来。
- */
 function unwrapEnvelope(obj) {
   const p = obj && obj.payload;
   if (p && typeof p === "object" && p.role && p.content !== undefined) return p;
   return obj;
 }
 
-// ---------- 探测 ----------
-
 function probeSource(source) {
   const p = source.path;
   const out = { ...source, exists: false, sizeBytes: 0, items: 0, format: source.kind, note: "" };
   if (!p) return { ...out, note: "未配置路径" };
-  // Trae 系与 Antigravity 是「一个来源覆盖多个应用目录」的复合来源：体量不能按单一路径 stat，
-  // 各自走发现函数（下面的 statSync 对大目录会白扫一遍）
+
+
   if (source.kind === "trae") return probeTrae(source);
   if (source.kind === "antigravity") return probeAntigravity(source);
+  if (source.kind === "dsh") return dshSession.probeSource(source);
   try {
     const st = fs.statSync(p);
     out.exists = true;
@@ -131,12 +119,13 @@ function walk(dir, exts) {
   return out.sort();
 }
 
-/** 深度探测：SQLite 表结构 / JSONL 行数与时间范围 / MD 文件数 */
+
 function detectSource(source) {
   const p = source.path;
   if (!p || !fs.existsSync(p)) return { ok: false, message: "路径不存在" };
   if (source.kind === "trae") return detectTrae(p);
   if (source.kind === "antigravity") return detectAntigravity(p);
+  if (source.kind === "dsh") return dshSession.detectSource(source);
   const st = fs.statSync(p);
   if (st.isDirectory()) {
     const files = walk(p, [".jsonl", ".md", ".json"]);
@@ -174,11 +163,11 @@ function detectSqlite(file) {
   } catch (e) {
     return { ok: false, message: `打开 SQLite 失败：${e.message}` };
   } finally {
-    try { if (db) db.close(); } catch { /* 已关闭 */ }
+    try { if (db) db.close(); } catch {   }
   }
 }
 
-// 列名签名打分：含 role+content → 消息表；含 title/session → 会话表
+
 function matchMessageTable(columns) {
   const lower = columns.map((c) => String(c).toLowerCase());
   const has = (k) => lower.some((c) => c.includes(k));
@@ -204,12 +193,12 @@ function detectJsonl(file) {
     return { ok: false, message: `读取失败：${e.message}` };
   } finally {
     if (fd != null) {
-      try { fs.closeSync(fd); } catch { /* 已关闭 */ }
+      try { fs.closeSync(fd); } catch {   }
     }
   }
 }
 
-// 在真实列名里按别名候选挑一列（列名不区分大小写）
+
 function matchColumn(columns, semantic) {
   const lower = columns.map((c) => String(c).toLowerCase());
   for (const alias of FIELD_ALIASES[semantic] || [semantic]) {
@@ -219,8 +208,6 @@ function matchColumn(columns, semantic) {
   const partial = lower.findIndex((c) => c.includes(String(semantic).toLowerCase()));
   return partial >= 0 ? columns[partial] : null;
 }
-
-// ---------- SQLite 解析器 ----------
 
 function parseSqlite(source, cursor, opts, onItem) {
   let db = null;
@@ -232,16 +219,16 @@ function parseSqlite(source, cursor, opts, onItem) {
   try {
     return parseSqliteInner(db, source, cursor, opts, onItem);
   } finally {
-    try { db.close(); } catch { /* 关闭失败无碍下一轮 */ }
+    try { db.close(); } catch {   }
   }
 }
 
-// 表名/列名来自用户可写的 import.sources 配置，最终拼进 SQL——只认安全标识符
+
 const SAFE_IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 function parseSqliteInner(db, source, cursor, opts, onItem) {
-  // 表名优先取游标里记下的：多轮解析/多次导入会反复进来，每次都 detectSqlite 要遍历所有表
-  // 跑 COUNT(*)，对十万行级的库是纯浪费
+
+
   const table = source.table || (cursor && cursor.table) || (detectSqlite(source.path).suggested || {}).table;
   if (!table) return { items: 0, total: 0, nextCursor: cursor, note: "未识别到消息表" };
   if (!SAFE_IDENT.test(table)) return { items: 0, total: 0, nextCursor: cursor, note: "表名含非法字符，已拒绝" };
@@ -252,7 +239,7 @@ function parseSqliteInner(db, source, cursor, opts, onItem) {
     return { items: 0, total: 0, nextCursor: cursor, note: `读取表结构失败：${e.message}` };
   }
   const columns = columnDefs.map((c) => c.name);
-  // WITHOUT ROWID 表没有 rowid 可用；没有数值主键的表（如 TEXT uuid）不能拿它当水位
+
   const withoutRowid = (() => {
     try {
       const ddl = db.prepare("SELECT sql FROM sqlite_master WHERE name = ?").get(table);
@@ -261,18 +248,18 @@ function parseSqliteInner(db, source, cursor, opts, onItem) {
       return false;
     }
   })();
-  // 水位列必须真的单调：优先 PRAGMA 声明的 INTEGER PRIMARY KEY（rowid 别名），
-  // 其次才是名字恰好叫 id/_id 的整型列；/id$/i 会误中 session_id 这类非单调外键
+
+
   const declaredIntPk = columnDefs.find((c) => Number(c.pk) > 0 && /INT/i.test(String(c.type || "")));
   const namedIntId = columnDefs.find((c) => /^(id|_id)$/i.test(c.name) && /INT/i.test(String(c.type || "")));
   const numericPk = declaredIntPk || namedIntId;
-  // 文本主键：只认「单列主键且非整型」。多列主键单取一列做水位会在页边界漏行，宁可不分页
+
   const pkCols = columnDefs.filter((c) => Number(c.pk) > 0);
   const textPk = pkCols.length === 1 && !/INT/i.test(String(pkCols[0].type || "")) ? pkCols[0] : null;
   const numericKey = numericPk && SAFE_IDENT.test(numericPk.name) ? numericPk.name : null;
   const textKey = textPk && SAFE_IDENT.test(textPk.name) ? textPk.name : null;
-  // 水位列优先级：数值主键 > rowid（可推进）> WITHOUT ROWID 下的文本主键（按主键序分页）
-  // > 无任何可用键（只能全扫首批，靠内容哈希去重）
+
+
   const idCol = numericKey || (withoutRowid ? textKey : "rowid");
   const isTextKey = !!(withoutRowid && textKey && idCol === textKey);
   const roleCol = matchColumn(columns, "role");
@@ -280,26 +267,26 @@ function parseSqliteInner(db, source, cursor, opts, onItem) {
   const timeCol = matchColumn(columns, "time");
   const sessionCol = matchColumn(columns, "session");
   const cwdCol = matchColumn(columns, "cwd");
-  // ZCode 会话库：正文在 part.data 的 JSON 里、role 在 message.data 里，常规列提取必然颗粒无收
-  // （表识别会选中 part 表，因为它有 message_id，但那张表只有 data 列）。按结构特征改走专用路径
+
+
   if (!contentCol && looksLikeZcodeDb(db, columns)) {
     return parseZcodeParts(db, source, cursor, opts, onItem);
   }
-  // contentCol 为空且不是 ZCode 库：后续每行 row[undefined] 全被 continue 静默跳过，
-  // 导入显示 0 条且无任何原因——显式失败，让用户知道这张表没有可提取的正文列
+
+
   if (!contentCol) {
     return { items: 0, total: 0, nextCursor: cursor, note: `表 ${table} 没有可识别的正文列（content/message/text 之类），无法导入；如为 ZCode 库请检查结构` };
   }
-  // 下限 1：负数 batchSize 会让 SQLite 的 LIMIT -N 变成「无限制」全表拉取（内存风险）
+
   const limit = Math.max(1, Math.min(Number(opts.batchSize || 500), 2000));
-  // 文本主键的水位是字符串：必须原样回传、原样绑定，不能经 Number 转换，
-  // 否则比较永远不会成立，分页在第二轮就卡死
+
+
   const rawLast = cursor && cursor.lastId;
   const lastId = isTextKey ? String(rawLast == null ? "" : rawLast) : Number(rawLast) || 0;
   let rows = [];
   let total = 0;
-  const fullScan = !idCol; // 真的没有任何可用键：只读首批（靠内容哈希幂等）
-  // 只在真的用 rowid 当水位时才 SELECT rowid（WITHOUT ROWID 或数值主键表都没有这一列）
+  const fullScan = !idCol;
+
   const selectCols = idCol === "rowid" ? "rowid AS __rowid, *" : "*";
   try {
     rows = fullScan
@@ -313,8 +300,8 @@ function parseSqliteInner(db, source, cursor, opts, onItem) {
   let maxId = lastId;
   for (const row of rows) {
     const cursorValue = fullScan ? 0 : idCol === "rowid" ? row.__rowid : row[idCol];
-    // 文本主键已按 SQLite 的 BINARY 序排好，直接取当前行的键即可；
-    // 不在 JS 侧比大小，避免 JS 的 UTF-16 序与 SQLite 的字节序口径不一致
+
+
     if (isTextKey) maxId = cursorValue == null ? maxId : String(cursorValue);
     else maxId = Math.max(maxId, Number(cursorValue) || maxId);
     const content = flattenContent(row[contentCol]);
@@ -338,9 +325,7 @@ function parseSqliteInner(db, source, cursor, opts, onItem) {
     items: emitted,
     table,
     total,
-    // 本轮用满配额说明后面还有数据，多轮解析要接着读；
-    // fullScan（无可用键）不能续读——游标推不动，重读同一批会死循环，靠内容哈希兜底去重。
-    // 表超过首批配额时静默截断会让用户以为导全了，note 明示丢弃量
+
     more: !fullScan && rows.length >= limit,
     note: fullScan
       ? `该表无可用的主键/rowid，仅导入首批 ${emitted}/${total} 条（重复运行不会重复写入）；如需全量请先给表补主键或换用其他导出格式`
@@ -349,7 +334,7 @@ function parseSqliteInner(db, source, cursor, opts, onItem) {
   };
 }
 
-// ZCode 会话库的结构特征：主表只有 data(JSON) + 若干 *_id 外键，硬编码存在 message 表
+
 function looksLikeZcodeDb(db, columns) {
   const lower = columns.map((c) => String(c).toLowerCase());
   if (!lower.includes("data")) return false;
@@ -361,21 +346,14 @@ function looksLikeZcodeDb(db, columns) {
   }
 }
 
-/**
- * ZCode 会话库（part + message 两表）：一条 part 的正文是 part.data 里的一段 JSON，
- * 只有 type=text 才是"说过的话"（tool / reasoning / step-start 都不是）；
- * role 与工作目录在 message.data 里，两份 data 靠 part.message_id 关联。
- * 这是 ZCode 唯一能还原成对话的一手数据（transcript 只有流式增量，拼不出干净消息）。
- * 水位用 part.rowid —— 该表是普通行存表，rowid 单调可用。
- */
 function parseZcodeParts(db, source, cursor, opts, onItem) {
   const lastId = Number(cursor && cursor.lastId) || 0;
-  // 下限 1：负数 batchSize 会让 SQLite 的 LIMIT -N 变成「无限制」全表拉取（内存风险）
+
   const limit = Math.max(1, Math.min(Number(opts.batchSize || 500), 2000));
   let rows = [];
   try {
-    // SQL 层先把非正文的行滤掉：part 表十万行里只有一万多条是 text，其余是工具调用/推理/步骤标记。
-    // 全量拉回来再逐行 JSON.parse 要多花几十秒，而 LIKE 只是一次字符串扫描；JS 侧仍按 type 精确校验
+
+
     rows = db.prepare(
       `SELECT p.rowid AS __rowid, p.session_id AS __session, p.time_created AS __ts, p.data AS __pdata, m.data AS __mdata
          FROM part p LEFT JOIN message m ON m.id = p.message_id
@@ -395,7 +373,7 @@ function parseZcodeParts(db, source, cursor, opts, onItem) {
     if (!content || content.length < 20) continue;
     if (isHarnessNoise(content)) continue;
     let msg = null;
-    try { msg = JSON.parse(row.__mdata); } catch { /* 关联不到 message：role 留空 */ }
+    try { msg = JSON.parse(row.__mdata); } catch {   }
     const role = String((msg && msg.role) || "unknown");
     if (role === "system" || role === "tool" || role === "developer") continue;
     const envInfo = msg && msg.contextSnapshot && msg.contextSnapshot.envInfo;
@@ -419,25 +397,16 @@ function parseZcodeParts(db, source, cursor, opts, onItem) {
   };
 }
 
-// ---------- Trae 系解析器（SQLCipher 加密会话库，Trae / Trae CN / TRAE SOLO / SOLO CN 四应用同构） ----------
-//
-// 数据源：%APPDATA%\<应用>\ModularData\ai-agent\database.db，整库加密（解密通道见 backend/sqlcipher.cjs）。
-// 一条消息的正文与角色分在两张表、靠 message_id 关联 chat_message：
-//   · 用户话 → chat_message_general.content，形如 [{"type":"text","text_content":"…"}]（image 等类型不是文字）
-//   · 助手话 → chat_message_task.content，形如 {messages:[{plan_item:{thought:"…"}}]}（thought 才是正文）
-// 水位用 chat_message.id（INTEGER PRIMARY KEY AUTOINCREMENT，单调可用）。
-// 铁律：一律先复制 db + wal + shm 到临时目录再解密——应用可能正持锁，最新数据还在 WAL 里。
-
 const TRAE_DB_SUBPATH = path.join("ModularData", "ai-agent", "database.db");
 
-// sqlcipher 是可选能力（koffi + 内置 DLL）：拿不到时 Trae 来源软失败并说明原因，不影响其它来源
+
 let sqlcipherModule = null;
 function requireSqlcipher() {
   if (!sqlcipherModule) sqlcipherModule = require("../../sqlcipher.cjs");
   return sqlcipherModule;
 }
 
-/** Trae 系会话库发现：三种路径填法都认（指到 database.db / 指到某个应用数据根 / 指到 %APPDATA% 这类父目录） */
+
 function discoverTraeDbs(root) {
   const out = [];
   if (!root) return out;
@@ -449,7 +418,7 @@ function discoverTraeDbs(root) {
       if (e.isDirectory()) candidates.push(path.join(root, e.name, TRAE_DB_SUBPATH));
     }
   } catch {
-    /* 目录读不到：按没有库处理 */
+
   }
   for (const file of candidates) {
     if (out.some((d) => d.file === file)) continue;
@@ -459,7 +428,7 @@ function discoverTraeDbs(root) {
     } catch {
       continue;
     }
-    // 应用名取 ModularData 上一级目录名（Trae / Trae CN / TRAE SOLO / TRAE SOLO CN）：游标键与展示都用它
+
     out.push({ app: path.basename(path.dirname(path.dirname(path.dirname(file)))), file, sizeBytes });
   }
   return out;
@@ -480,7 +449,7 @@ function probeTrae(source) {
   };
 }
 
-/** 深度探测：只列识别到的库——加密库复制一份要几十秒（主库 400MB 级），探测只回答「路径填对没有」 */
+
 function detectTrae(root) {
   const dbs = discoverTraeDbs(root);
   if (!dbs.length) return { ok: false, message: "未找到 Trae 系会话库（期望 <应用>/ModularData/ai-agent/database.db）" };
@@ -492,7 +461,7 @@ function detectTrae(root) {
   };
 }
 
-/** db + wal + shm 复制到临时目录（调用方负责 rmTempDir） */
+
 function copyDbToTemp(file, prefix) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   try {
@@ -505,11 +474,11 @@ function copyDbToTemp(file, prefix) {
     rmTempDir(dir);
     throw e;
   }
-  sweepStale(prefix, dir); // 崩溃遗留的副本目录每轮随手清，删不掉的留下轮再清
+  sweepStale(prefix, dir);
   return dir;
 }
 
-/** chat_message_general.content：文字在 type=text 的 text_content 里（image 等其它类型不是说过的话） */
+
 function traeUserText(content) {
   if (!content) return "";
   let arr = null;
@@ -527,7 +496,7 @@ function traeUserText(content) {
     .trim();
 }
 
-/** chat_message_task.content：正文在 messages[].plan_item.thought（工具调用、状态、计时都不是说过的话） */
+
 function traeAssistantText(content) {
   if (!content) return "";
   let o = null;
@@ -542,11 +511,11 @@ function traeAssistantText(content) {
     const thought = m && m.plan_item && typeof m.plan_item.thought === "string" ? m.plan_item.thought.trim() : "";
     if (thought) parts.push(thought);
   }
-  // 同一段思考可能挂在多条 plan_item 上（多轮状态更新），去重后再拼
+
   return [...new Set(parts)].join("\n\n").trim();
 }
 
-/** 读一个 Trae 会话库的一批新消息；任一环节失败都返回 note 交给引擎如实上报，不抛错 */
+
 function readTraeDb(entry, lastId, limit, onItem) {
   const out = { ok: false, lastId, more: false, note: "" };
   let sqlcipher = null;
@@ -562,7 +531,7 @@ function readTraeDb(entry, lastId, limit, onItem) {
     tmpDir = copyDbToTemp(entry.file, "agenthub-trae-import-");
     db = sqlcipher.open(path.join(tmpDir, path.basename(entry.file)));
 
-    // 会话标题与工程目录（小表，一次读全）：cwd 决定记忆归到哪个项目
+
     const projects = new Map();
     for (const r of sqlcipher.queryAll(db, "SELECT project_id, absolute_path FROM project")) {
       projects.set(String(r.project_id), String(r.absolute_path || ""));
@@ -571,12 +540,9 @@ function readTraeDb(entry, lastId, limit, onItem) {
     for (const r of sqlcipher.queryAll(db, "SELECT session_id, project_id FROM chat_session")) {
       sessions.set(String(r.session_id), { cwd: projects.get(String(r.project_id)) || "" });
     }
-    // 值都经 Number 收敛后拼进 SQL：sqlcipher 通路没有参数绑定（prepare 直传 SQL）
+
     const from = Math.max(0, Math.floor(Number(lastId) || 0));
-    // 库重建/清空自愈：客户端重装或清本地数据后 chat_message.id 从 1 重新开始，旧水位
-    // （m.id > from）会把所有新行永久挡在外面（静默零导入，且没有任何提示）。取库内最大 id
-    // 比对，收缩即视为重建 → 本轮从 0 全量重读；万一因删行误判，重复内容由导入侧内容 hash 去重兜底。
-    // （jsonl / antigravity 通道有同款 shrunk 自愈，此处补上对齐）
+
     let floor = from;
     if (from > 0) {
       const mx = sqlcipher.queryAll(db, "SELECT COALESCE(MAX(id), 0) AS __max FROM chat_message");
@@ -598,7 +564,7 @@ function readTraeDb(entry, lastId, limit, onItem) {
       const id = Number(row.__id) || 0;
       maxId = Math.max(maxId, id);
       const role = String(row.__role || "");
-      // 角色与表不总是一一对应（SOLO 有变体）：先按角色的正表取，取不到再试另一张
+
       const body =
         role === "user"
           ? traeUserText(row.__general) || traeAssistantText(row.__task)
@@ -623,7 +589,7 @@ function readTraeDb(entry, lastId, limit, onItem) {
     try {
       if (db) sqlcipher.close(db);
     } catch {
-      /* 关闭失败无碍下一轮 */
+
     }
     if (tmpDir) rmTempDir(tmpDir);
   }
@@ -633,7 +599,7 @@ function parseTrae(source, cursor, opts, onItem) {
   const dbs = discoverTraeDbs(source.path);
   if (!dbs.length) return { items: 0, nextCursor: cursor, note: "未找到 Trae 系会话库" };
   const files = { ...((cursor && cursor.files) || {}) };
-  // 下限 1：负数 batchSize 会让 SQLite 的 LIMIT -N 变成「无限制」全表拉取（内存风险）
+
   const limit = Math.max(1, Math.min(Number(opts.batchSize || 500), 2000));
   let emitted = 0;
   let more = false;
@@ -645,7 +611,7 @@ function parseTrae(source, cursor, opts, onItem) {
     });
     if (r.note) note = r.note;
     if (r.ok) files[entry.app] = { lastId: r.lastId, table: "chat_message", app: entry.app, file: entry.file };
-    // 单轮配额用满：带着新游标留给下一轮，本轮不再往下读别的库（保证多库之间公平推进）
+
     if (r.more) {
       more = true;
       break;
@@ -654,20 +620,9 @@ function parseTrae(source, cursor, opts, onItem) {
   return { items: emitted, more, files: dbs.length, note, nextCursor: { ...(cursor || {}), files } };
 }
 
-// ---------- Antigravity 解析器（Antigravity / Antigravity IDE 会话日志） ----------
-//
-// 数据源：~/.gemini/<应用>/brain/<会话 id>/.system_generated/logs/ 下的会话日志（JSONL，每行一条 step）：
-//   · transcript.jsonl      流式转录（{step_index, source, type, status, created_at, content?, thinking?, tool_calls?}）
-//   · transcript_full.jsonl 同结构、带完整工具输出（transcript 缺失/为空时兜底）
-//   · overview.txt          Antigravity IDE 只写这一份（内容同 JSONL 结构）
-// 只要两种角色：USER_EXPLICIT|USER_INPUT（用户）与 MODEL|PLANNER_RESPONSE 带 content（模型回复）；
-// 工具调用/工具结果/思考/系统消息都不是「说过的话」，一律不收。
-// 工程目录优先取 <应用>/conversation_summaries.db 的 workspace_uris（IDE 版没有该库，
-// 退回用户输入附加元数据里的 Active Document）。增量按文件字节水位——日志是追加写的。
-
 const AG_LOG_FILES = ["transcript.jsonl", "transcript_full.jsonl", "overview.txt"];
 
-/** Antigravity 应用目录发现：支持指到 ~/.gemini（默认）、指到某个应用根、指到 brain 目录 */
+
 function discoverAntigravityApps(root) {
   const out = [];
   if (!root) return out;
@@ -679,13 +634,13 @@ function discoverAntigravityApps(root) {
     try {
       if (fs.statSync(path.join(dir, "brain")).isDirectory()) out.push(dir);
     } catch {
-      /* 不是应用根：跳过 */
+
     }
   }
   return out;
 }
 
-/** 一个应用下的会话：每条会话取一份可用日志（按 AG_LOG_FILES 顺序找第一份非空的） */
+
 function listAntigravitySessions(appDir) {
   const brain = path.join(appDir, "brain");
   const out = [];
@@ -705,7 +660,7 @@ function listAntigravitySessions(appDir) {
           break;
         }
       } catch {
-        /* 不存在就试下一个 */
+
       }
     }
     out.push({ app: path.basename(appDir), id, file });
@@ -713,7 +668,7 @@ function listAntigravitySessions(appDir) {
   return out;
 }
 
-/** file:///e%3A/idea%20work 这类 workspace_uri → 本机路径（只在 Windows 盘符前去掉多余斜杠） */
+
 function uriToPath(uri) {
   try {
     const s = String(uri || "");
@@ -724,7 +679,7 @@ function uriToPath(uri) {
   }
 }
 
-/** conversation_summaries.db → { 会话 id → 工程目录 }（库被占用/结构变体时返回空表，归类退回 Active Document） */
+
 function readAntigravitySummaries(appDir) {
   const file = path.join(appDir, "conversation_summaries.db");
   const map = new Map();
@@ -741,23 +696,23 @@ function readAntigravitySummaries(appDir) {
           if (cwd) break;
         }
       } catch {
-        /* workspace_uris 不是 JSON：留空 */
+
       }
       map.set(String(r.conversation_id), { cwd });
     }
   } catch {
-    /* 读不到就当没有：不影响导入本身 */
+
   } finally {
     try {
       if (conn) conn.close();
     } catch {
-      /* 已关闭 */
+
     }
   }
   return map;
 }
 
-/** 用户输入里的附加元数据带上活动文件（IDE 版没有 summaries 库时用它推工程目录） */
+
 function antigravityCwdFromMeta(raw) {
   const m = String(raw || "").match(/Active Document:\s*([^\r\n]+)/);
   if (!m) return "";
@@ -769,7 +724,7 @@ function antigravityCwdFromMeta(raw) {
   }
 }
 
-/** 用户输入正文：请求体在 <USER_REQUEST> 里，附加元数据/设置变更不是用户说的话 */
+
 function cleanAntigravityUserInput(raw) {
   const text = String(raw || "");
   const requests = [...text.matchAll(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/g)].map((m) => m[1].trim()).filter(Boolean);
@@ -777,7 +732,7 @@ function cleanAntigravityUserInput(raw) {
   return text.split(/<ADDITIONAL_METADATA>/i)[0].trim();
 }
 
-/** 一行日志 → 0~1 条记忆（只认用户输入与模型回复两种；其余是工具/思考/系统消息） */
+
 function antigravityItem(obj, session, summaries) {
   const src = String(obj.source || "");
   const type = String(obj.type || "");
@@ -824,7 +779,7 @@ function probeAntigravity(source) {
       try {
         sizeBytes += fs.statSync(s.file).size;
       } catch {
-        /* 忽略取不到大小的日志 */
+
       }
     }
   }
@@ -876,13 +831,13 @@ function parseAntigravity(source, cursor, opts, onItem) {
       try {
         size = fs.statSync(s.file).size;
       } catch {
-        /* 取不到大小按已读完处理 */
+
       }
       state.push({ ...s, key, prev: Number(files[key] || 0), size, summaries });
     }
   }
-  // 单轮配额优先给还有新增内容的日志（与 parseJsonl/parseMarkdown 同口径），
-  // 否则前 maxFiles 份已读完的日志每轮都占满配额，排在后面的会话永远轮不到
+
+
   const pending = state.filter((x) => x.prev !== x.size);
   const chosen = pending.slice(0, maxFiles);
   let emitted = 0;
@@ -902,9 +857,9 @@ function parseAntigravity(source, cursor, opts, onItem) {
         onItem({ source: source.id, ...item });
         emitted++;
       }, { maxChunkBytes: Number(opts.maxChunkBytes || 8 * 1024 * 1024) });
-      // 单份日志超过单轮字节上限：下一轮接着读
+
       if (r.truncated) more = true;
-      // 日志变小（被轮转/覆盖）→ 游标回退到 0，本轮马上重读
+
       if (r.shrunk) {
         consumed = 0;
         more = true;
@@ -918,8 +873,6 @@ function parseAntigravity(source, cursor, opts, onItem) {
   }
   return { items: emitted, more, files: state.length, nextCursor: { ...(cursor || {}), files } };
 }
-
-// ---------- JSONL 解析器（按字节增量 + 末行截断） ----------
 
 function readNewLines(file, fromByte, onLine, opts = {}) {
   const fd = fs.openSync(file, "r");
@@ -935,11 +888,11 @@ function readNewLines(file, fromByte, onLine, opts = {}) {
     const complete = parts.slice(0, -1);
     if (complete.length === 0) {
       if (readBytes === size - fromByte) {
-        // 读到文件末尾且无末尾换行符的最后一行：正常消费并推进至末尾
+
         if (text.trim()) onLine(text);
         return { lines: text.trim() ? 1 : 0, size, consumed: size, shrunk: false, truncated: false };
       }
-      // 单行超过 maxChunkBytes（8MB）：向下扫描下一个换行符推进，防止原地死循环
+
       let nextLf = -1;
       const scanBuf = Buffer.alloc(64 * 1024);
       let scanPos = fromByte + readBytes;
@@ -964,8 +917,6 @@ function readNewLines(file, fromByte, onLine, opts = {}) {
   }
 }
 
-// 事件流会话文件的工作目录只写在头部的 session_meta 里：增量续读时那段已越过游标，
-// 必须单独回读文件头，否则续读进来的消息会整段丢掉项目归属
 function readHeadCwd(file) {
   let fd = null;
   try {
@@ -977,10 +928,10 @@ function readHeadCwd(file) {
         const o = JSON.parse(line);
         const c = o && o.payload && o.payload.cwd;
         if (typeof c === "string" && c) return c;
-      } catch { /* 非 JSON 行：跳过 */ }
+      } catch {   }
     }
-  } catch { /* 读不到就算了，归类退回 general */ } finally {
-    if (fd != null) { try { fs.closeSync(fd); } catch { /* 已关闭 */ } }
+  } catch {   } finally {
+    if (fd != null) { try { fs.closeSync(fd); } catch {   } }
   }
   return "";
 }
@@ -991,17 +942,17 @@ function parseJsonl(source, cursor, opts, onItem) {
   let emitted = 0;
   let scannedFiles = 0;
   const maxFiles = Number(opts.maxFiles || 200);
-  // 单轮配额优先给「还没读完的文件」：否则前 maxFiles 个已读完的文件每轮都占满配额，
-  // 排在后面的文件永远轮不到（文件数超过上限的来源会整段漏导）
+
+
   const state = files.map((file) => {
     const key = path.relative(source.path, file).replace(/\\/g, "/");
     let size = 0;
-    try { size = fs.statSync(file).size; } catch { /* 取不到大小按已读完处理 */ }
+    try { size = fs.statSync(file).size; } catch {   }
     return { file, key, prev: Number(cursors[key] || 0), size };
   });
-  const pending = state.filter((x) => x.prev !== x.size); // 含变小的文件：需回退游标从 0 重读
-  // 会话目录名可能编码了工作目录（workbuddy 的 "e-公司项目-商丘水闸前端"）：反解一次给同目录下所有文件用；
-  // 解不出来留空，归类交给 layout 兜底，不影响导入
+  const pending = state.filter((x) => x.prev !== x.size);
+
+
   const dirCwdCache = new Map();
   const cwdOfDir = (dir) => {
     if (dirCwdCache.has(dir)) return dirCwdCache.get(dir);
@@ -1010,14 +961,12 @@ function parseJsonl(source, cursor, opts, onItem) {
     return p;
   };
   const chosen = pending.slice(0, maxFiles);
-  // 配额用满说明还有文件没轮到，下一轮接着做。
-  // 判据必须是「还没轮到的文件数」，不能是 chosen.length >= maxFiles——所有文件都读完时
-  // 会恒为真，引擎会白跑满 60 轮空转（每轮重扫整个目录）
+
   let more = pending.length > chosen.length;
   for (const { file, key, prev } of chosen) {
     scannedFiles++;
     let consumed = prev;
-    // 文件级工作目录：先看目录名，头部 session_meta 出现时以它为准
+
     let fileCwd = cwdOfDir(path.basename(path.dirname(file)));
     if (prev > 0) fileCwd = readHeadCwd(file) || fileCwd;
     try {
@@ -1030,7 +979,7 @@ function parseJsonl(source, cursor, opts, onItem) {
         const content = flattenContent(pick(node, FIELD_ALIASES.content) || node);
         if (!content || content.length < 20) return;
         const role = String(pick(node, FIELD_ALIASES.role) || "unknown");
-        // developer 是 harness 塞进去的权限/沙箱说明，不是对话内容
+
         if (role === "system" || role === "tool" || role === "developer") return;
         if (isHarnessNoise(content)) return;
         onItem({
@@ -1045,9 +994,9 @@ function parseJsonl(source, cursor, opts, onItem) {
         });
         emitted++;
       }, { maxChunkBytes: Number(opts.maxChunkBytes || 8 * 1024 * 1024) });
-      // 单文件超过单轮字节上限：这份文件还有后半截，下一轮接着读
+
       if (r.truncated) more = true;
-      // 文件变小（被轮转/覆盖）→ 游标回退到 0，并让本轮马上重读，别拖到下次导入
+
       if (r.shrunk) { consumed = 0; more = true; }
       else consumed = r.consumed;
     } catch {
@@ -1058,27 +1007,25 @@ function parseJsonl(source, cursor, opts, onItem) {
   return { items: emitted, files: scannedFiles, more, nextCursor: { ...(cursor || {}), files: cursors } };
 }
 
-// ---------- Markdown 解析器 ----------
-
 function parseMarkdown(source, cursor, opts, onItem) {
   const files = fs.statSync(source.path).isDirectory() ? walk(source.path, opts.ext || [".md"]) : [source.path];
   const seen = { ...((cursor && cursor.files) || {}) };
   let emitted = 0;
   const rules = opts.md || {};
-  // 与 parseJsonl 同口径：单轮限量、游标持久化，多轮自然追平（巨型笔记目录不一次全读）
+
   const maxFiles = Number(opts.maxFiles || 200);
-  // 单轮配额优先给「有变更的文件」：否则前 maxFiles 个没动过的老文件每轮都占满配额，
-  // 排在后面的新文件永远轮不到（与 parseJsonl 同口径）
+
+
   const state = files.map((file) => {
     const key = path.relative(source.path, file).replace(/\\/g, "/");
     let mtime = 0;
-    try { mtime = Math.round(fs.statSync(file).mtimeMs); } catch { /* 取不到按已处理处理 */ }
+    try { mtime = Math.round(fs.statSync(file).mtimeMs); } catch {   }
     const prev = seen[key];
     return { file, key, mtime, changed: !mtime || !prev || prev.mtime !== mtime };
   });
   const changed = state.filter((x) => x.changed);
-  // 只跑有变更的文件：原先无变更时回退到 state（全量），会让引擎每轮重解析并重报整份笔记目录
-  // （60 轮 × 全目录），写入侧虽有哈希去重兜底，但白烧 CPU 与索引查询
+
+
   const chosen = changed.slice(0, maxFiles);
   for (const { file, key, mtime } of chosen) {
     let text;
@@ -1106,11 +1053,11 @@ function parseMarkdown(source, cursor, opts, onItem) {
       for (const x of m || []) wiki.push(String(x).replace(/\[\[|\]\]/g, ""));
     }
     const base = path.basename(file).replace(/\.md$/i, "");
-    // classify.pathReverse：关闭后不再从会话目录名反解项目（目录名歧义大时用户会想关）
+
     const projectCandidate = fm.project
       || (opts.pathReverse === false ? "" : reverseClaudeDirName(path.basename(path.dirname(file))))
       || "";
-    // 观测行另成条目，但整篇正文不能因此丢掉（此前有标记就只收标记行）
+
     const proseItem = body.trim()
       ? [{
           source: source.id,
@@ -1157,6 +1104,7 @@ function pickParser(source) {
   const kind = source.kind || "";
   if (kind === "sqlite") return { id: "sqlite", parse: parseSqlite, detect: detectSqlite };
   if (kind === "jsonl") return { id: "jsonl", parse: parseJsonl, detect: detectJsonl };
+  if (kind === "dsh") return { id: "dsh", parse: dshSession.parse, detect: dshSession.detectSource };
   if (kind === "trae") return { id: "trae", parse: parseTrae, detect: detectTrae };
   if (kind === "antigravity") return { id: "antigravity", parse: parseAntigravity, detect: detectAntigravity };
   return { id: "md", parse: parseMarkdown, detect: () => ({ ok: true, kind: "md" }) };
@@ -1171,10 +1119,11 @@ module.exports = {
   parseMarkdown,
   parseTrae,
   parseAntigravity,
+  parseDsh: dshSession.parse,
   readNewLines,
   walk,
   FIELD_ALIASES,
-  // 发现函数给自测与「深度探测」复用（engine 的增量文案按库名/会话数说话）
+
   discoverTraeDbs,
   discoverAntigravityApps,
   listAntigravitySessions,

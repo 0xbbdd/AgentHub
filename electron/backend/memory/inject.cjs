@@ -15,16 +15,24 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 配置注入与受控块管理：写 Agent 的 MCP 配置条目 + 指令块，全部幂等且可一键卸载。
-// 三条铁律（可行性复核 R3）：写前备份；只动自己的块/条目；TOML 只做文本级行增删，绝不全量解析。
 "use strict";
 
 const fs = require("fs");
 const path = require("path");
+const yaml = require("js-yaml");
+
+const DSH_YAML_SCHEMA = yaml.DEFAULT_SCHEMA.extend([
+  new yaml.Type("tag:yaml.org,2002:js", { kind: "scalar", construct: (data) => ({ __dshJs: data }) }),
+  new yaml.Type("tag:yaml.org,2002:js", { kind: "sequence", construct: (data) => ({ __dshJs: data }) }),
+  new yaml.Type("tag:yaml.org,2002:js", { kind: "mapping", construct: (data) => ({ __dshJs: data }) }),
+]);
 
 const BLOCK_BEGIN = "<!-- agenthub-memory:begin -->";
 const BLOCK_END = "<!-- agenthub-memory:end -->";
+const YAML_BLOCK_BEGIN = "# agenthub-memory:begin";
+const YAML_BLOCK_END = "# agenthub-memory:end";
 const SERVER_KEY = "agenthub-memory";
+const DSH_MCP_CLIENT = "@deepseek-ai/dsh-mcp-client";
 
 const INSTRUCTION_BLOCK = `${BLOCK_BEGIN}
 ## 记忆中枢（AgentHub · 本机项目记忆）
@@ -61,13 +69,9 @@ function writeAtomic(file, content) {
   fs.renameSync(tmp, file);
 }
 
-/** 只压「拼接接缝」处（head 尾 / tail 头）的 3+ 连续换行为两行，中段与正文其余部分原样保留。
- *  不能对整份文件 replace：用户 Markdown 代码块里刻意保留的连续空行会被误改。 */
 function squeezeSeam(head, mid, tail) {
   return head.replace(/\n{3,}$/, "\n\n") + mid + tail.replace(/^\n{3,}/, "\n\n");
 }
-
-// ---------- 指令受控块（AGENTS.md / CLAUDE.md） ----------
 
 function injectBlock(file, block, { createHeader = "# 全局规则\n\n" } = {}) {
   let text = "";
@@ -86,8 +90,8 @@ function injectBlock(file, block, { createHeader = "# 全局规则\n\n" } = {}) 
       writeAtomic(file, squeezeSeam(text.slice(0, begin), block, text.slice(end + BLOCK_END.length)));
       return { ok: true, action: "replaced", file, backup: bak };
     }
-    // 起止标记不配对：绝不能走下面的「追加」分支——那会再写一个 begin 标记，
-    // 文件里出现两个 begin 后 removeBlock 只能删到第一对，永远清不干净
+
+
     return { ok: false, action: "error", file, backup: bak, message: "受控块起始标记存在但结束标记缺失，已拒绝追加以免产生重复块，请手动处理" };
   }
   const sep = text.endsWith("\n\n") ? "" : text.endsWith("\n") ? "\n" : "\n\n";
@@ -112,8 +116,6 @@ function removeBlock(file) {
 function hasBlock(file) {
   try { return fs.readFileSync(file, "utf8").includes(BLOCK_BEGIN); } catch { return false; }
 }
-
-// ---------- MCP 配置条目 ----------
 
 function jsonEntry(command, args, env) {
   return { type: "stdio", command, args, env, enabled: true };
@@ -161,7 +163,7 @@ function uninjectJsonConfig(adapter) {
   if (!node[SERVER_KEY]) return { ok: true, action: "noop", file };
   const bak = backupFile(file);
   if (adapter.hasEnabledField) {
-    // zcode 实测：条目带 enabled，卸载改 false 保留用户可能自填的 env
+
     node[SERVER_KEY].enabled = false;
   } else {
     delete node[SERVER_KEY];
@@ -169,8 +171,6 @@ function uninjectJsonConfig(adapter) {
   writeAtomic(file, JSON.stringify(data, null, 2));
   return { ok: true, action: "uninjected", file, backup: bak };
 }
-
-// ---------- TOML（只做文本级行增删，绝不全量解析） ----------
 
 function injectTomlConfig(adapter, command, args, env) {
   const file = adapter.configPath;
@@ -191,8 +191,8 @@ function injectTomlConfig(adapter, command, args, env) {
   if (range) {
     next = squeezeSeam(text.slice(0, range.start), block + "\n", text.slice(range.end));
   } else {
-    // 一律追加到文末：父表 [mcp_servers] 若已存在（实测 codex 就是），
-    // 子表写在哪里都合法；文末追加对用户已有内容零扰动，也就不需要担心重复写父表
+
+
     const sep = text && !text.endsWith("\n") ? "\n" : "";
     next = text + `${sep}\n${block}\n`;
   }
@@ -208,15 +208,13 @@ function uninjectTomlConfig(adapter) {
   const range = tomlBlockRange(text, header);
   if (!range) return { ok: true, action: "noop", file };
   const bak = backupFile(file);
-  // 直接删 [range.start, range.end)：range.start 指向 header 行首，其前的空行留在 head 里，
-  // 由 squeezeSeam 压到最多两行——绝不能把这些换行也吃掉，否则 head 末尾与 tail 会被拼成同一行
-  // （原实现 while 回退所有 \n，上一条内容会和下一张表头黏在一起）
+
   const next = squeezeSeam(text.slice(0, range.start), "", text.slice(range.end));
   writeAtomic(file, next);
   return { ok: true, action: "uninjected", file, backup: bak };
 }
 
-// 从 header 行起，到下一个非子表的 [ 节头（不含）为止
+
 function tomlBlockRange(text, header, opts = {}) {
   const lines = text.split("\n");
   const subPrefix = header.endsWith("]") ? header.slice(0, -1) + "." : header + ".";
@@ -262,9 +260,158 @@ function jsonHasEntry(adapter) {
   return { present: true, disabled: false };
 }
 
+function yamlString(value) {
+  return JSON.stringify(String(value == null ? "" : value));
+}
+
+
+function cordisPatchBlock(command, args, env, { insert = true } = {}) {
+  const argsList = Array.isArray(args) ? args : [];
+  const envEntries = Object.entries(env || {});
+  const body = insert
+    ? [
+        "- insert:",
+        `    - id: ${SERVER_KEY}`,
+        `      name: ${yamlString(DSH_MCP_CLIENT)}`,
+        "      config:",
+      ]
+    : [
+        `- id: ${SERVER_KEY}`,
+        "  config:",
+      ];
+  const indent = insert ? "        " : "    ";
+  body.push(
+    `${indent}serverName: ${SERVER_KEY}`,
+    `${indent}transport: stdio`,
+    `${indent}command: ${yamlString(command)}`,
+  );
+  if (argsList.length) {
+    body.push(`${indent}args:`);
+    for (const arg of argsList) body.push(`${indent}  - ${yamlString(arg)}`);
+  } else {
+    body.push(`${indent}args: []`);
+  }
+  if (envEntries.length) {
+    body.push(`${indent}env:`);
+    for (const [key, value] of envEntries) body.push(`${indent}  ${yamlString(key)}: ${yamlString(value)}`);
+  } else {
+    body.push(`${indent}env: {}`);
+  }
+  return [YAML_BLOCK_BEGIN, ...body, YAML_BLOCK_END].join("\n");
+}
+
+function yamlBlockRange(text) {
+  const begin = text.indexOf(YAML_BLOCK_BEGIN);
+  if (begin < 0) return null;
+  const end = text.indexOf(YAML_BLOCK_END, begin);
+  if (end < 0) return { error: "受控块起始标记存在但结束标记缺失，已拒绝写入" };
+  return { start: begin, end: end + YAML_BLOCK_END.length };
+}
+
+function parseYamlSequence(text) {
+  try {
+    const doc = yaml.load(text, { schema: DSH_YAML_SCHEMA });
+    if (doc == null) return { ok: true, doc: [] };
+    if (!Array.isArray(doc)) return { ok: false, message: "cordis.patch.yml 顶层必须是 YAML 数组" };
+    return { ok: true, doc };
+  } catch (e) {
+    return { ok: false, message: `cordis.patch.yml 无法解析为 YAML：${e.message}` };
+  }
+}
+
+
+function findCordisRow(doc) {
+  const list = Array.isArray(doc) ? doc : [];
+
+  for (let i = list.length - 1; i >= 0; i--) {
+    const item = list[i];
+    if (!item || typeof item !== "object") continue;
+    if (item.id === SERVER_KEY) return item;
+    if (Array.isArray(item.insert)) {
+      const row = [...item.insert].reverse().find((entry) => entry && typeof entry === "object" && entry.id === SERVER_KEY);
+      if (row) return row;
+    }
+  }
+  return null;
+}
+
+
+function replaceEmptyYamlSequence(text, block) {
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*\[\]\s*(?:#.*)?$/.test(lines[i])) {
+      lines[i] = block;
+      return lines.join("\n");
+    }
+  }
+  const sep = text && !text.endsWith("\n") ? "\n" : "";
+  return `${text}${sep}${block}\n`;
+}
+
+function injectYamlCordisPatch(adapter, command, args, env) {
+  const file = adapter.configPath;
+  const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+  const range = yamlBlockRange(text);
+  if (range && range.error) return { ok: false, action: "error", file, message: range.error };
+
+
+  const baseText = range ? text.slice(0, range.start) + text.slice(range.end) : text;
+  const parsed = parseYamlSequence(baseText);
+  if (!parsed.ok) return { ok: false, action: "error", file, message: parsed.message };
+  const existing = findCordisRow(parsed.doc);
+  const block = cordisPatchBlock(command, args, env, { insert: !existing });
+
+  let next;
+  if (!baseText.trim()) next = `${block}\n`;
+  else if (parsed.doc.length === 0) next = `${replaceEmptyYamlSequence(baseText, block).replace(/\s*$/, "")}\n`;
+  else next = `${baseText.replace(/\s*$/, "")}\n${block}\n`;
+
+  const finalParsed = parseYamlSequence(next);
+  if (!finalParsed.ok) return { ok: false, action: "error", file, message: finalParsed.message };
+  if (!findCordisRow(finalParsed.doc)) {
+    return { ok: false, action: "error", file, message: "写入后未在 cordis.patch.yml 中找到 agenthub-memory 行，已拒绝落盘" };
+  }
+  const bak = backupFile(file);
+  writeAtomic(file, next);
+  return { ok: true, action: "injected", file, backup: bak };
+}
+
+function uninjectYamlCordisPatch(adapter) {
+  const file = adapter.configPath;
+  if (!fs.existsSync(file)) return { ok: true, action: "noop", file };
+  const text = fs.readFileSync(file, "utf8");
+  const range = yamlBlockRange(text);
+  if (!range) return { ok: true, action: "noop", file };
+  if (range.error) return { ok: false, action: "error", file, message: range.error };
+  const bak = backupFile(file);
+  let next = squeezeSeam(text.slice(0, range.start), "", text.slice(range.end)).replace(/\s*$/, "");
+  const parsed = parseYamlSequence(next);
+  if (!parsed.ok) return { ok: false, action: "error", file, message: parsed.message };
+
+  if (parsed.doc.length === 0) next = next ? `${next}\n[]\n` : "[]\n";
+  else next += "\n";
+  writeAtomic(file, next);
+  return { ok: true, action: "uninjected", file, backup: bak };
+}
+
+function yamlCordisPatchHasEntry(adapter) {
+  try {
+    const text = fs.readFileSync(adapter.configPath, "utf8");
+    if (!text.trim()) return false;
+    const parsed = parseYamlSequence(text);
+    if (!parsed.ok) return false;
+    const row = findCordisRow(parsed.doc);
+    if (!row) return false;
+    return { present: true, disabled: row.disabled === true };
+  } catch {
+    return false;
+  }
+}
+
 module.exports = {
-  BLOCK_BEGIN, BLOCK_END, SERVER_KEY, INSTRUCTION_BLOCK,
+  BLOCK_BEGIN, BLOCK_END, YAML_BLOCK_BEGIN, YAML_BLOCK_END, SERVER_KEY, INSTRUCTION_BLOCK,
   injectBlock, removeBlock, hasBlock,
   injectJsonConfig, uninjectJsonConfig, injectTomlConfig, uninjectTomlConfig,
-  tomlHasEntry, jsonHasEntry, backupFile, writeAtomic, tomlBlockRange, tomlString,
+  injectYamlCordisPatch, uninjectYamlCordisPatch, yamlCordisPatchHasEntry, cordisPatchBlock,
+  tomlHasEntry, jsonHasEntry, backupFile, writeAtomic, tomlBlockRange, tomlString, yamlString,
 };

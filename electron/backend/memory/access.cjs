@@ -15,8 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · Agent 接入编排：一键注入（MCP 条目 + 指令受控块）、一键卸载、片段导出、自定义 Agent。
-// 注入前做路径可达性预检并把最终命令行回给前端确认（§5.3.5 / 可行性复核 §2.4）。
 "use strict";
 
 const os = require("os");
@@ -26,16 +24,13 @@ const agents = require("./agents.cjs");
 const inject = require("./inject.cjs");
 const verify = require("./verify.cjs");
 
-// 解析为真实路径（符号链接归一到目标）：不这么做时，主目录内的软链可以指到主目录外，
-// 渲染层就能借自定义 Agent 把 MCP 条目/指令块写到任意位置；
-// 顺带解决 Windows 下盘符/用户名大小写不一致导致的 startsWith 误判（realpath 返回规范大小写）
 function realResolve(p) {
   const abs = path.resolve(String(p || ""));
   const real = (target) => (typeof fs.realpathSync.native === "function" ? fs.realpathSync.native(target) : fs.realpathSync(target));
   try {
     return real(abs);
   } catch {
-    // 目标文件尚未创建时向上找最近存在的祖先并解析软链，防止 ~/.symlink-outside/new.json 绕过检查
+
     const tail = [];
     let cur = abs;
     while (true) {
@@ -45,13 +40,11 @@ function realResolve(p) {
       cur = parent;
       try {
         return path.join(real(cur), ...tail);
-      } catch { /* 继续向上 */ }
+      } catch {   }
     }
   }
 }
 
-// 自定义 Agent 的配置/指令路径必须在用户主目录内：
-// 渲染层可调 saveCustom + inject，不拦则主进程可被诱导往任意路径写 MCP 条目与指令块
 function inHome(p) {
   const resolved = realResolve(p);
   const home = realResolve(os.homedir());
@@ -108,10 +101,12 @@ class AgentAccess {
     const steps = [];
     if (adapter.format === "toml-mcp_servers") {
       steps.push(inject.injectTomlConfig(adapter, cmd.command, cmd.args, cmd.env));
+    } else if (adapter.format === "yaml-cordis-patch") {
+      steps.push(inject.injectYamlCordisPatch(adapter, cmd.command, cmd.args, cmd.env));
     } else {
       steps.push(inject.injectJsonConfig(adapter, cmd.command, cmd.args, cmd.env));
     }
-    // agents.injectAgentsMd=false：只写 MCP 条目，不改 AGENTS.md/CLAUDE.md
+
     if (cfgAgents && cfgAgents.injectAgentsMd === false) {
       steps.push({ ok: true, action: "skipped-block", file: adapter.instruction ? adapter.instruction.path : "", reason: "已关闭指令注入（agents.injectAgentsMd）" });
     } else if (adapter.instruction && adapter.instruction.path) {
@@ -119,8 +114,8 @@ class AgentAccess {
         createHeader: "# 全局规则\n\n",
       }));
     }
-    // 失败判定必须放在所有步骤之后：此前先判 MCP 条目、后追加指令块，
-    // 指令块写入失败也会返回 ok:true，与 uninjectOne 的口径不一致
+
+
     const failed = steps.find((s) => !s.ok);
     if (failed) return { ok: false, message: failed.message || "MCP 配置写入失败", steps };
     return { ok: true, command: cmd, steps, configPath: adapter.configPath, instructionPath: adapter.instruction ? adapter.instruction.path : "" };
@@ -131,9 +126,10 @@ class AgentAccess {
     if (!adapter) return { ok: false, message: `未知 Agent：${id}` };
     const steps = [];
     if (adapter.format === "toml-mcp_servers") steps.push(inject.uninjectTomlConfig(adapter));
+    else if (adapter.format === "yaml-cordis-patch") steps.push(inject.uninjectYamlCordisPatch(adapter));
     else steps.push(inject.uninjectJsonConfig(adapter));
     if (adapter.instruction && adapter.instruction.path) steps.push(inject.removeBlock(adapter.instruction.path));
-    // 与 injectOne 同口径：!s.ok（s.ok === false 会漏掉 ok 为 undefined 的步骤）
+
     const failed = steps.find((s) => !s.ok);
     if (failed) return { ok: false, message: failed.message || "卸载失败", steps };
     return { ok: true, steps };
@@ -163,7 +159,7 @@ class AgentAccess {
     const adapter = agents.list(cfgAgents).find((a) => a.id === id);
     if (!adapter) return { ok: false, message: `未知 Agent：${id}` };
     const cmd = verify.connectionCommand({ appPath: this.appPath, resourcesPath: this.resourcesPath, agentId: adapter.id });
-    // 桥脚本缺失时给出的是「无参启动主程序」的坏片段——用户贴回去会每开会话弹一个主窗口，必须拦截
+
     if (!cmd.hostExists || !cmd.bridgeExists) {
       return { ok: false, message: "启动路径不可达：请先确认 AgentHub 安装目录与 resources/mcp/mcp-memory-server.cjs 存在", command: cmd };
     }
@@ -171,6 +167,7 @@ class AgentAccess {
       ok: true,
       json: verify.renderSnippet(adapter, cmd, "json"),
       toml: verify.renderSnippet(adapter, cmd, "toml"),
+      yaml: verify.renderSnippet(adapter, cmd, "yaml"),
       cli: verify.renderSnippet(adapter, cmd, "cli"),
       instruction: inject.INSTRUCTION_BLOCK,
       command: cmd,
@@ -185,7 +182,7 @@ class AgentAccess {
     if (!entry || !entry.name || !entry.path) return { ok: false, message: "自定义 Agent 需要名称与配置文件路径" };
     if (!inHome(entry.path)) return { ok: false, message: "配置文件路径必须位于用户主目录内" };
     if (entry.instructionPath && !inHome(entry.instructionPath)) return { ok: false, message: "指令文件路径必须位于用户主目录内" };
-    // 同毫秒连点保存会撞 id（第二个覆盖第一个）：加随机后缀保证唯一
+
     const id = entry.id || `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     const next = (Array.isArray(list) ? list : []).filter((x) => x.id !== id).concat([{
       id, name: entry.name, path: entry.path,

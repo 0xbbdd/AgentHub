@@ -8,9 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 本地汇总库（工具自有 SQLite，与 ZCode 的 db.sqlite 完全分离）
-// 使用 Node 22 内置 node:sqlite，纯 JS 无原生编译依赖。
-// 所有对外字段为 camelCase，与前端 src/types/index.ts 一致。
+
 "use strict";
 const { DatabaseSync } = require("node:sqlite");
 const path = require("node:path");
@@ -18,31 +16,20 @@ const config = require("./sync-config.cjs");
 
 let _db = null;
 
-// 当前 schema 版本。旧库（user_version=0）首次打开时迁移到该版本；
-// 未来变更表结构时：SCHEMA_VERSION+1，并在 init() 的迁移块中追加对应 ALTER/重建步骤
-const SCHEMA_VERSION = 9;
+const SCHEMA_VERSION = 10;
 
-/** 合法时间戳窗口下限（2020-01-01）：早于它的 startedAt 视为源端垃圾数据 */
+
 const MIN_VALID_TS = 1577836800000;
-/** 合法时间戳窗口上限余量：晚于「现在 + 48h」的 startedAt 视为源端垃圾数据 */
+
 const MAX_FUTURE_MS = 48 * 60 * 60 * 1000;
 
-/** startedAt 是否落在合法窗口内：窗口外的行不入库、不推进锚点，
- * 防止未来垃圾时间戳把增量锚点拉高导致该源数据永久漏采（2026-09-10 审计 H2/N3） */
 function isValidTs(ts) {
   return Number.isFinite(ts) && ts > MIN_VALID_TS && ts <= Date.now() + MAX_FUTURE_MS;
 }
 
-// ===== 只读聚合查询缓存 =====
-// 背景（2026-10-19 真实库 93MB / 13.2 万行实测）：总览一次加载的 5 个 IPC 里，
-// getSummary ~224ms / getHeatmap ~280ms / getDeviceBreakdowns ~250ms，其中约七成是
-// v_record_cost 视图的「逐行相关子查询价格匹配」（13 万次重复求值，SQLite 对该形态无跨行缓存）。
-// 这些聚合在同一份数据不变期间结果恒定，而用量数据只在同步落库 / 改价 / 改别名 /
-// 删设备 / 清缓存这几个写路径变化——按「写即整体失效」做内存缓存，语义零变化。
-// 缓存无 TTL：失效唯一条件是写路径；别给数据新鲜度加猜出来的过期时间。
-const _aggCache = new Map(); // key(JSON 串) -> 结果对象
+const _aggCache = new Map();
 
-/** 读取缓存的聚合结果：命中返回深拷贝（调用方拿到自己的副本，改坏不影响下一位读者） */
+
 function _cached(key, compute) {
   if (_aggCache.has(key)) {
     return structuredClone(_aggCache.get(key));
@@ -52,14 +39,11 @@ function _cached(key, compute) {
   return v;
 }
 
-/** 全量失效：任何写入（记录 / 价格 / 别名 / 设备删除 / 清缓存）后调用。
- *  全量清比按键精细失效更稳：写路径多且分散（增量合并、备份还原、号池刷新…），
- *  漏掉一处精细失效就是脏缓存 bug；清掉的代价只是下轮聚合重算一次。 */
 function _invalidateAggCache() {
   _aggCache.clear();
 }
 
-/** 获取（惰性打开）单例连接 */
+
 function get() {
   if (_db) return _db;
   let opened;
@@ -67,50 +51,37 @@ function get() {
     opened = new DatabaseSync(config.dbPath());
     opened.exec("PRAGMA journal_mode = WAL");
     opened.exec("PRAGMA synchronous = NORMAL");
-    // 读性能调优（均为连接级、不改库文件）：库整体 mmap 进地址空间，省掉每次全表扫描的
-    // read() 拷贝；页缓存提到 32MB 让聚合扫描常驻内存；GROUP BY / DISTINCT 的临时 B 树放内存
+
+
     opened.exec("PRAGMA mmap_size = 134217728");
     opened.exec("PRAGMA cache_size = -32768");
     opened.exec("PRAGMA temp_store = MEMORY");
     init(opened);
   } catch (e) {
-    // 打开/初始化失败必须释放连接并保持 _db 为 null：否则坏连接残留在单例里，
-    // 后续 get() 直接返回坏句柄，应用所有 SQL 报错直到重启（2026-09-10 审计 N1①）
-    try { if (opened) opened.close(); } catch { /* 尽力释放 */ }
+
+
+    try { if (opened) opened.close(); } catch {   }
     throw e;
   }
   _db = opened;
   return _db;
 }
 
-/** 关闭连接（整包还原前调用）：先 WAL checkpoint 把 -wal 中的写入合并进主库文件，再关闭；
- * 备份快照读到的主库文件才是完整的。下次 get() 惰性重开。 */
-/** 仅做 WAL checkpoint 不关闭连接（数据目录迁移前调用：复制主库前把 -wal 合并进去） */
 function checkpoint() {
   if (!_db) return;
-  try { _db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch { /* 库异常交由迁移后的校验发现 */ }
+  try { _db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch {   }
 }
 
 function close() {
   if (!_db) return;
-  try { _db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch { /* 库异常时也要继续关闭，交由还原流程回滚 */ }
-  try { _db.close(); } catch { /* 坏连接同样要置空单例，避免残留坏句柄 */ }
+  try { _db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch {   }
+  try { _db.close(); } catch {   }
   _db = null;
-  // 关闭意味着库文件可能被替换（备份还原 / 数据目录迁移）：缓存全部作废，
-  // 否则重开后的第一轮查询会拿到旧库的结果（脏缓存）
+
+
   _invalidateAggCache();
 }
 
-/** 记录成本视图：按「记录发生时刻生效的最优匹配价」动态计费（价格修改后历史自动重算）
- *  口径：净输入×输入价 + 缓存命中×缓存读价 + 缓存写入×缓存写价 + (输出+推理)×输出价
- *  适配器口径锚点：input_tokens 含 cache_read_tokens（README 已实测），故净输入需相减
- *  匹配优先级：来源（manual 手动 > remote 远程 > builtin 种子）→ 供应商（精确匹配 > 通配 > 错配兜底）→ 生效时间最新
- *  模型名先经 model_alias 解析归并（无别名时用原名），归并/取消后历史费用即时重算
- *  归并记录放开生效下限：归并语义是「该模型全部记录按目标价格计费，生效日期不适用」，
- *  目标价格生效日晚于别名记录时仍按目标现行价计（否则老记录漏计、模型滞留未配置列表）
- *  归并记录放开供应商限制：归并是用户显式声明「就是同一个模型」，目标只有其它供应商精确价时
- *  也回落套用（给出估算），否则该供应商记录永远无价、模型滞留未配置列表（issue #96 残留场景）；
- *  有通配价时仍优先通配价，精确价只在无可匹配行时兜底 */
 const RECORD_COST_VIEW_SQL = `
     CREATE VIEW IF NOT EXISTS v_record_cost AS
     SELECT r.*,
@@ -229,19 +200,17 @@ function init(db) {
     );
   `);
 
-  // schema 版本迁移：按版本逐级执行，PRAGMA user_version 不可参数化故用常量拼接
+
   const row = db.prepare("PRAGMA user_version").get();
   const current = row && Number(row.user_version) ? Number(row.user_version) : 0;
   if (current < SCHEMA_VERSION) {
-    // 0 → 1：仅把既有表/索引纳入版本管理，无数据变更
-    // 1 → 2：新增计费（model_price / v_record_cost）。价格表为空时写入内置默认价格，
-    //        让用户开启计费后立即可见全部历史费用；仅迁移时种一次，之后删光不复活。
+
     if (current < 2) {
       const n = db.prepare("SELECT COUNT(*) AS c FROM model_price").get().c;
       if (!n) seedDefaultPrices(db);
     }
-    // 2 → 3：价格来源三层化（manual 手动 > remote 远程拉取 > builtin 内置种子）。
-    // 老库补 source 列（新库建表已带）；内置种子行标 builtin；唯一索引重建纳入 source。
+
+
     if (current < 3) {
       const cols = db.prepare("PRAGMA table_info(model_price)").all().map((c) => c.name);
       if (!cols.includes("source")) {
@@ -251,53 +220,61 @@ function init(db) {
       db.exec("DROP INDEX IF EXISTS idx_price_period");
       db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_price_period ON model_price(COALESCE(provider_id, ''), model_id, source, effective_from)");
     }
-    // 3 → 4：usage_record 新增 credits（额度点，Qoder 官方模型专用；REAL 保留小数）
+
     if (current < 4) {
       const cols = db.prepare("PRAGMA table_info(usage_record)").all().map((c) => c.name);
       if (!cols.includes("credits")) {
         db.exec("ALTER TABLE usage_record ADD COLUMN credits REAL");
       }
     }
-    // 4 → 5：模型别名（归并计费）。v_record_cost 匹配链接入别名解析，视图定义变更必须 DROP 重建
+
     if (current < 5) {
       db.exec("DROP VIEW IF EXISTS v_record_cost");
       db.exec(RECORD_COST_VIEW_SQL);
     }
-    // 5 → 6：归并计费生效日期修正。别名记录放开生效下限（目标价格生效日晚于别名记录时不再漏计），
-    // 视图定义变更必须 DROP 重建
+
+
     if (current < 6) {
       db.exec("DROP VIEW IF EXISTS v_record_cost");
       db.exec(RECORD_COST_VIEW_SQL);
     }
-    // 6 → 7：归并计费供应商放宽。别名记录不再要求供应商精确匹配（归并即声明同名模型），
-    // 通配价优先、其它供应商精确价兜底，否则记录永远无价、模型滞留未配置列表（issue #96）。
-    // 视图定义变更必须 DROP 重建
+
     if (current < 7) {
       db.exec("DROP VIEW IF EXISTS v_record_cost");
       db.exec(RECORD_COST_VIEW_SQL);
     }
-    // 7 → 8：AutoClaw 源输入口径修正。该源首版适配器把 usage_json 的 input（新鲜输入，与
-    //        cacheRead 互斥）直接写进 input_tokens，漏了整份缓存读，于是命中率 cache_read/input
-    //        超 100%、计费净输入 input - cache_read 为负、总量少算。存量行补入缓存读即与全系统
-    //        锚点「input_tokens 含 cache_read_tokens」一致（适配器已同步修正，重扫时同 id 覆盖）。
-    //        守卫 cache_read_tokens > input_tokens 只命中旧口径行（新口径下 input ≥ cache_read 恒成立），
-    //        即使本块被意外重复执行也不会二次累加。
+
     if (current < 8) {
       db.exec(`UPDATE usage_record SET input_tokens = input_tokens + cache_read_tokens
                 WHERE source = 'autoclaw' AND cache_read_tokens > input_tokens`);
     }
-    // 8 → 9：价格来源四层化，新增 New API 站点价格（source='newapi'，优先级介于手动与远程之间）。
-    // 只改视图里的排序键（sr），表结构不变；视图定义变更必须 DROP 重建。
+
+
     if (current < 9) {
       db.exec("DROP VIEW IF EXISTS v_record_cost");
       db.exec(RECORD_COST_VIEW_SQL);
     }
+
+    if (current < 10) {
+      const delBuiltin = db.prepare(
+        "DELETE FROM model_price WHERE provider_id IS NULL AND model_id = ? AND COALESCE(source, 'manual') = 'builtin'"
+      );
+      const insBuiltin = db.prepare(
+        "INSERT INTO model_price (provider_id, model_id, input_per_m, output_per_m, cache_read_per_m, cache_write_per_m, currency, effective_from, effective_to, updated_at, updated_by, source) VALUES (NULL,?,?,?,?,0,'CNY',0,NULL,?,'内置默认','builtin')"
+      );
+
+      const now = Date.now();
+      for (const [model, input, output, cacheRead] of [
+        ["deepseek-flash", 2, 8, 0.04],
+        ["deepseek-v4-pro", 9, 27, 0.3],
+      ]) {
+        delBuiltin.run(model);
+        insBuiltin.run(model, input, output, cacheRead, now);
+      }
+    }
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   }
 
-  // 覆盖索引与计费视图建在迁移之后：迁移自旧版库（如 DosageSync 目录迁移）时
-  // credits / model_price / model_alias 可能刚由迁移补出，建在之前会「no such column/table」
-  // 崩掉首次打开。视图 SQL 提成常量，迁移 4→5/5→6/6→7（视图定义变更）DROP 后用同一份重建。
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_record_cover ON usage_record(
         device_id, source, started_at, model_id, provider_id,
@@ -307,12 +284,10 @@ function init(db) {
   db.exec(RECORD_COST_VIEW_SQL);
 }
 
-// ===== 内置默认价格 =====
-// 2026-09 整理的参考价（元（$）/ 百万 token），覆盖本机已出现的主要模型；
-// provider 通配（NULL），用户可随时改价/删除，改为精确供应商价后通配行即被覆盖。
-// codex-auto-review 为 Codex 内置评审能力，订阅内不单独计费，配 0 价避免误报「未配置」。
 const DEFAULT_PRICES = [
-  ["deepseek-v4-pro", 2, 8, 0.4],
+
+  ["deepseek-flash", 2, 8, 0.04],
+  ["deepseek-v4-pro", 9, 27, 0.3],
   ["deepseek-v4-flash", 1, 4, 0.2],
   ["glm-5.3", 2, 8, 0.4],
   ["glm-5.3-flash", 1, 4, 0.2],
@@ -334,7 +309,7 @@ const DEFAULT_PRICES = [
   ["codex-auto-review", 0, 0, 0],
 ];
 
-/** 写入内置默认价格（仅建库/迁移且价格表为空时调用），effective_from=0 使全部历史立即可计价 */
+
 function seedDefaultPrices(db) {
   const stmt = db.prepare(
     "INSERT INTO model_price (provider_id, model_id, input_per_m, output_per_m, cache_read_per_m, cache_write_per_m, currency, effective_from, updated_at, updated_by, source) VALUES (NULL,?,?,?,?,0,?,0,?,'内置默认','builtin')"
@@ -350,26 +325,20 @@ function seedDefaultPrices(db) {
   }
 }
 
-// ===== 明细写入（幂等） =====
-
-/** 数值字段统一钳制：非有限/负数 → 0，并封顶到 SQLite INTEGER 可安全绑定的范围
- * （node:sqlite 只接受 Number.isSafeInteger 内的整数，超大值会抛错导致整批回滚）。
- * 注意保留小数：antigravity 的配额点（如 0.35）是 token 字段中唯一的小数来源，
- * Math.floor 会把小于 1 点的消耗归零——整数走封顶取整，小数原样保留为 REAL。 */
 const MAX_TOKEN = Number.MAX_SAFE_INTEGER;
 function safeToken(v) {
   const n = Number(v);
   if (!Number.isFinite(n) || n < 0) return 0;
   if (n > MAX_TOKEN) return MAX_TOKEN;
-  return n; // 小数原样保留（部分源上报非整数 token）
+  return n;
 }
 
-/** 文本字段兜底：null/undefined/非字符串 → 空串（NOT NULL 列防御） */
+
 function safeText(v) {
   return typeof v === "string" ? v : v == null ? "" : String(v);
 }
 
-/** credits 额度点：缺失/非法 → NULL（不造 0 假数据）；有限非负保留小数（REAL），封顶同 token */
+
 function safeCredits(v) {
   if (v === null || v === undefined) return null;
   const n = Number(v);
@@ -377,7 +346,7 @@ function safeCredits(v) {
   return n > MAX_TOKEN ? MAX_TOKEN : n;
 }
 
-/** 将 UsageRecord（camelCase）批量写入，返回写入条数；字段缺失/类型异常的行就地归一化，不抛错 */
+
 function insertRecords(records) {
   if (!records || records.length === 0) return 0;
   const db = get();
@@ -392,11 +361,11 @@ function insertRecords(records) {
   db.exec("BEGIN");
   try {
     for (const r of records) {
-      // 跳过无法定位的畸形行（无 id 或无时间戳无法归档），不阻断整批
+
       if (!r || typeof r.id !== "string" || !r.id) continue;
       const startedAt = Number.isFinite(Number(r.startedAt)) ? Math.floor(Number(r.startedAt)) : null;
-      // 时间戳窗口外的行（远早于 2020 / 晚于现在+48h）一律丢弃：与锚点推进共用同一判据（isValidTs），
-      // 防止未来垃圾时间戳入库并把增量锚点拉到不可用区间（2026-09-10 审计 H2/N3）
+
+
       if (startedAt === null || !isValidTs(startedAt)) continue;
       const completedAt = Number(r.completedAt);
       const durationMs = Number(r.durationMs);
@@ -419,13 +388,11 @@ function insertRecords(records) {
     db.exec("ROLLBACK");
     throw e;
   }
-  // 新记录落库：总览/趋势/热力图的聚合结果全部失效（只在实际写入了行时才失效，
-  // 空轮同步不触发，避免无意义的缓存抖动）
+
+
   if (written > 0) _invalidateAggCache();
   return written;
 }
-
-// ===== meta / checkpoint / device_meta =====
 
 function getMeta(key) {
   const row = get().prepare("SELECT value FROM meta WHERE key = ?").get(key);
@@ -458,12 +425,12 @@ function upsertDevice(deviceId, deviceName, source, lastSyncAt) {
   get().prepare(
     "INSERT OR REPLACE INTO device_meta (device_id, device_name, source, last_sync_at) VALUES (?,?,?,?)"
   ).run(deviceId, deviceName, source, lastSyncAt ?? null);
-  // 联动更新已存记录中的设备名称，确保同一设备 ID 下名称绝对统一；名称未变化时跳过，避免每次全量 UPDATE
+
   if (deviceName && (!existing || existing.device_name !== deviceName)) {
     get().prepare(
       "UPDATE usage_record SET device_name = ? WHERE device_id = ?"
     ).run(deviceName, deviceId);
-    // 设备名变了：breakdowns 的展示名来自 device_meta，聚合缓存需要失效
+
     _invalidateAggCache();
   }
 }
@@ -473,15 +440,13 @@ function getLastSyncAt(deviceId) {
   return row ? row.t : null;
 }
 
-// ===== 同步日志 =====
-
 function addLog(kind, level, message, detail) {
   get().prepare(
     "INSERT INTO sync_log (time, kind, level, message, detail) VALUES (?,?,?,?,?)"
   ).run(Date.now(), kind, level, message, detail ?? null);
 }
 
-/** 分页查询同步日志：kind/level 筛选下推 SQL，limit/offset 控制页，返回 total 供前端翻页 */
+
 function getLogs({ limit = 20, offset = 0, kind = null, level = null } = {}) {
   const where = [];
   const params = [];
@@ -499,18 +464,13 @@ function clearLogs() {
   get().exec("DELETE FROM sync_log");
 }
 
-/** 只保留最近 keep 条日志（随同步完成自动裁剪） */
+
 function pruneLogs(keep = 1000) {
   get().prepare(
     "DELETE FROM sync_log WHERE id NOT IN (SELECT id FROM sync_log ORDER BY id DESC LIMIT ?)"
   ).run(keep);
 }
 
-// ===== 聚合查询 =====
-
-// ---- 计费辅助 ----
-// 显示币种与汇率由 ipc 层在加载/保存配置时注入（setBillingFx），
-// 换算在 JS 层完成而非 SQL：汇率修改后所有查询即时生效，无需重建视图。
 const billingFx = { displayCurrency: "CNY", usdToCny: 7.2 };
 
 function setBillingFx(displayCurrency, usdToCny) {
@@ -524,7 +484,7 @@ function setBillingFx(displayCurrency, usdToCny) {
   }
 }
 
-/** 原生币种成本 → 显示币种成本 */
+
 function toDisplay(costNative, currency) {
   if (!currency || currency === billingFx.displayCurrency) return costNative;
   if (currency === "USD" && billingFx.displayCurrency === "CNY") return costNative * billingFx.usdToCny;
@@ -534,41 +494,33 @@ function toDisplay(costNative, currency) {
   return costNative;
 }
 
-/** GROUP BY cost_currency 的聚合行 → 显示币种合计 */
+
 function sumCostByCurrency(rows) {
   return rows.reduce((a, r) => a + toDisplay(r.s, r.cur), 0);
 }
 
-// Antigravity 系记录的数值是配额百分比点而非 token，不参与任何费用聚合（明细中照常展示）
+
 const QUOTA_SOURCES_SQL = "source NOT IN ('antigravity','antigravity-ide')";
 
 function nowMs() {
   return Date.now();
 }
 
-/** 今日零点（本地时区）epoch ms */
+
 function todayStartMs() {
   const now = new Date();
   return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
 }
 
-/** 本地日期键（YYYY-MM-DD）→ 当天零点 epoch ms。
- *  非法/越界输入返回 null（调用方按「无该日期」处理，不猜值）。
- *  用本地 Date 构造而非 UTC：与 SQL 里的 date(..., 'localtime') 同一时区口径，
- *  跨 DST 时 new Date(y, m, d) 给出的是当地钟表零点，正是「这一天」的边界。 */
 function localDayStartMs(day) {
   const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String(day || "").trim());
   if (!m) return null;
   const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  // Date 对 2026-2-31 这类溢出会进位到下月：回读校验能拦住它
+
   if (d.getFullYear() !== Number(m[1]) || d.getMonth() !== Number(m[2]) - 1 || d.getDate() !== Number(m[3])) return null;
   return d.getTime();
 }
 
-/** 日期范围 [startDate, endDate]（含端点，本地时区）→ 毫秒边界 [fromMs, toMsExclusive)。
- *  任一端非法返回 null。这是「函数包住列」谓词的索引可走替代：
- *  date(started_at/1000,'unixepoch','localtime') >= ? 对每行求值，索引完全用不上；
- *  started_at >= ? AND started_at < ? 直接命中 idx_record_cover 的 started_at 序。 */
 function localDayRangeMs(startDate, endDate) {
   const from = localDayStartMs(startDate);
   const to = localDayStartMs(endDate);
@@ -576,23 +528,16 @@ function localDayRangeMs(startDate, endDate) {
   return { fromMs: from, toMsExclusive: to + 86400000 };
 }
 
-/** 口径后缀：完整口径额外加 reasoning_tokens */
+
 function extraExpr(mode) {
   return mode === "full" ? " + reasoning_tokens" : "";
 }
-
-// ---- 模型价格 CRUD ----
 
 const num0 = (v) => {
   const n = Number(v);
   return isFinite(n) && n >= 0 ? n : 0;
 };
 
-/**
- * 保存价格：与 [from, ∞) 重叠的【同来源】既有段，起点更晚的直接删除（覆盖重复配置/导入），
- * 起点更早的把终点收口到 from；历史段（终点 ≤ from）与其它来源的段不动。事务内完成，时段永不重叠。
- * source：UI/导入路径写入 manual；远程拉取走 applyRemotePricing（remote）。
- */
 function savePrice(entry, updatedBy = "") {
   const db = get();
   const modelId = String(entry.modelId || "").trim();
@@ -612,10 +557,10 @@ function savePrice(entry, updatedBy = "") {
     db.prepare(
       "INSERT INTO model_price (provider_id, model_id, input_per_m, output_per_m, cache_read_per_m, cache_write_per_m, currency, effective_from, effective_to, updated_at, updated_by, source) VALUES (?,?,?,?,?,?,?,?,NULL,?,?,?)"
     ).run(providerId, modelId, num0(entry.inputPerM), num0(entry.outputPerM), num0(entry.cacheReadPerM), num0(entry.cacheWritePerM), currency, from, Date.now(), updatedBy, source);
-    // 计费价格 LWW 时钟（与行内 updated_at 解耦：删除操作也要推进时钟，否则删光后被远端旧价覆盖）
+
     setMeta("prices_local_updated", String(Date.now()));
     db.exec("COMMIT");
-    // 价格变化直接改写 v_record_cost 的费用匹配，聚合缓存整体失效
+
     _invalidateAggCache();
   } catch (e) {
     db.exec("ROLLBACK");
@@ -623,7 +568,7 @@ function savePrice(entry, updatedBy = "") {
   }
 }
 
-/** 删除某模型（含供应商维度）的全部价格版本（任何来源，含内置/远程） */
+
 function deleteModelPrices(providerId, modelId) {
   get().prepare(
     "DELETE FROM model_price WHERE model_id = ? AND COALESCE(provider_id, '') = COALESCE(?, '')"
@@ -632,17 +577,10 @@ function deleteModelPrices(providerId, modelId) {
   _invalidateAggCache();
 }
 
-// ---- 模型别名 CRUD（归并计费）----
-
-/** 全部别名（价格表页展示 / WebDAV 同步导出用） */
 function listAliases() {
   return get().prepare("SELECT alias, target_model_id AS targetModelId FROM model_alias ORDER BY alias").all();
 }
 
-/** 增/改绑别名（同别名覆盖旧目标）；目标模型是否存在不强制（无价格时等于未配置，无害）。
- *  返回归并效果摘要：affected=该模型有 token 消耗的记录数，unresolved=归并后仍无价可套的记录数
- *  （口径同 listUnpricedModels）——目标缺少可匹配价格行时前端据此提示补价，
- *  避免「确认归并」后模型滞留未配置列表却无任何解释（issue #96） */
 function addAlias(alias, targetModelId) {
   const a = String(alias || "").trim();
   const t = String(targetModelId || "").trim();
@@ -652,9 +590,9 @@ function addAlias(alias, targetModelId) {
   db.prepare(
     "INSERT INTO model_alias (alias, target_model_id) VALUES (?, ?) ON CONFLICT(alias) DO UPDATE SET target_model_id = excluded.target_model_id"
   ).run(a, t);
-  // 归并影响全部历史费用，与改价同一条 LWW 时钟：多设备同步时后改的一方生效
+
   setMeta("prices_local_updated", String(Date.now()));
-  // 别名归并直接改写 v_record_cost 的 model_id 归并结果，聚合缓存整体失效
+
   _invalidateAggCache();
   const billable = `(${QUOTA_SOURCES_SQL})`;
   const affected = db.prepare(
@@ -666,7 +604,7 @@ function addAlias(alias, targetModelId) {
   return { affected, unresolved };
 }
 
-/** 取消归并 */
+
 function removeAlias(alias) {
   get().prepare("DELETE FROM model_alias WHERE alias = ?").run(String(alias || "").trim());
   setMeta("prices_local_updated", String(Date.now()));
@@ -691,15 +629,13 @@ function priceRow(row) {
   };
 }
 
-/** 全部价格版本（价格历史抽屉 / WebDAV 同步导出用） */
+
 function listAllPrices() {
   return get().prepare(
     "SELECT id, provider_id, model_id, input_per_m, output_per_m, cache_read_per_m, cache_write_per_m, currency, effective_from, effective_to, updated_at, updated_by, source FROM model_price ORDER BY model_id, COALESCE(provider_id,''), effective_from"
   ).all().map(priceRow);
 }
 
-/** 每个模型（+供应商维度）的最新价格段（价格表页展示），附版本数与是否生效中。
- *  取行语义与 v_record_cost 匹配一致：组内按「来源优先级 → 生效时间最新」取最优行（窗口函数）。 */
 function listCurrentPrices() {
   const now = nowMs();
   return get().prepare(
@@ -729,14 +665,14 @@ function listCurrentPrices() {
   }));
 }
 
-/** 某模型的全部价格版本（历史时间线，时间倒序） */
+
 function listPriceVersions(providerId, modelId) {
   return get().prepare(
     "SELECT id, provider_id, model_id, input_per_m, output_per_m, cache_read_per_m, cache_write_per_m, currency, effective_from, effective_to, updated_at, updated_by, source FROM model_price WHERE model_id = ? AND COALESCE(provider_id,'') = COALESCE(?, '') ORDER BY effective_from DESC"
   ).all(modelId, providerId || null).map(priceRow);
 }
 
-/** 扫描无价格且有 token 消耗的模型（费用页提醒 / 计费规则页「从用量生成草稿」） */
+
 function listUnpricedModels(source = null) {
   return get().prepare(
     `SELECT r.provider_id AS providerId, r.model_id AS modelId, COUNT(*) AS records,
@@ -749,13 +685,10 @@ function listUnpricedModels(source = null) {
   ).all(...(source ? [source] : []));
 }
 
-/** 价格表整体替换（WebDAV 同步远端更新时用）；clockMs 为远端时钟，保留它防止下载后再回传的乒乓。
- *  aliases 为随表的归并别名：远端携带该字段（含空数组）→ 按整表 LWW 替换；旧版远端无该字段
- *  （undefined）→ 保留本机别名——旧客户端上传一次 prices.json 不至于把刚归并好的映射抹掉 */
 function replacePrices(prices, clockMs, aliases) {
   const db = get();
-  // 整表替换前先记下本地 New API 段数量：远端若来自不认识 newapi 来源的旧版客户端，
-  // 替换后这些段会凭空消失（见函数末尾的自愈处理）
+
+
   const hadNewApi = countSourcePrices("newapi");
   const remoteHasNewApi = (Array.isArray(prices) ? prices : []).some((p) => p && p.source === "newapi");
   db.exec("BEGIN");
@@ -764,7 +697,7 @@ function replacePrices(prices, clockMs, aliases) {
     const stmt = db.prepare(
       "INSERT INTO model_price (provider_id, model_id, input_per_m, output_per_m, cache_read_per_m, cache_write_per_m, currency, effective_from, effective_to, updated_at, updated_by, source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"
     );
-    const seenKeys = new Set(); // 畸形远端文件可能携带重复 (provider,model,source,effective_from) 行，去重防唯一索引冲突
+    const seenKeys = new Set();
     for (const p of Array.isArray(prices) ? prices : []) {
       if (!p || typeof p.modelId !== "string" || !p.modelId) continue;
       const providerId = p.providerId ?? null;
@@ -784,8 +717,8 @@ function replacePrices(prices, clockMs, aliases) {
         source
       );
     }
-    // 别名整表替换（与价格同一 LWW 生命周期）；畸形行（缺字段 / 自归并 / 重复别名）跳过。
-    // 远端 payload 未携带 aliases（旧版客户端格式）时不删除，保住本机归并映射
+
+
     if (aliases !== undefined) {
       db.prepare("DELETE FROM model_alias").run();
       const astmt = db.prepare("INSERT INTO model_alias (alias, target_model_id) VALUES (?, ?)");
@@ -804,11 +737,9 @@ function replacePrices(prices, clockMs, aliases) {
     db.exec("ROLLBACK");
     throw e;
   }
-  // 价格与别名整表替换：v_record_cost 匹配结果全变，聚合缓存整体失效
+
   _invalidateAggCache();
-  // 托底：旧版客户端（不认识 newapi 来源）上传的价格表会整表覆盖掉本地 New API 价格段。
-  // 清掉拉取锚点，让下一轮同步立即重拉恢复——不清锚点的话哈希比对会认为「远端没变」而跳过，
-  // 价格段就永久消失、费用静默回落到远程/内置价。只在真的丢过段时触发，不会反复拉取。
+
   if (hadNewApi > 0 && !remoteHasNewApi) {
     setMeta("newapi_pricing_hash", "");
     setMeta("newapi_pricing_at", "0");
@@ -816,7 +747,7 @@ function replacePrices(prices, clockMs, aliases) {
   }
 }
 
-/** 远程价格行与候选条目的同价判断（四价 + 币种） */
+
 function remotePriceSame(row, e) {
   return row.currency === e.currency && row.effective_to === null &&
     ["input_per_m", "output_per_m", "cache_read_per_m", "cache_write_per_m"].every(
@@ -824,15 +755,9 @@ function remotePriceSame(row, e) {
     );
 }
 
-/** 自动拉取类价格来源的展示名（写进 updated_by，价格历史里可读） */
+
 const SOURCE_LABELS = { newapi: "New API", remote: "远程价格源" };
 
-/**
- * 应用自动拉取的价格来源（来源 newapi / remote）：只对「本地出现过用量」的模型生效。
- * 逐模型：无该来源段 → 插入首段（拉取时刻起生效，历史回落其它来源的既有段）；
- * 同价且现行 → 跳过；异价 → 关旧段 + 开新段。不触碰 manual / builtin 行。
- * 两个来源各写各的段，互不覆盖——「以谁为主」由视图排序键决定，不靠删除对方实现。
- */
 function applySourcePricing(entries, source) {
   const src = source === "newapi" ? "newapi" : "remote";
   const db = get();
@@ -851,7 +776,7 @@ function applySourcePricing(entries, source) {
       if (!e || !e.modelId) continue;
       const cur = latest.get(e.modelId, e.providerId ?? null, src);
       if (cur && remotePriceSame(cur, e)) { skipped++; continue; }
-      // 新段起点：与旧段同毫秒时 +1ms，避开 (provider,model,source,effective_from) 唯一索引
+
       const from = cur ? Math.max(now, cur.effective_from + 1) : now;
       if (cur) closeOld.run(from, cur.id);
       ins.run(e.modelId, num0(e.inputPerM), num0(e.outputPerM), num0(e.cacheReadPerM), num0(e.cacheWritePerM),
@@ -860,8 +785,8 @@ function applySourcePricing(entries, source) {
     }
     setMeta("prices_local_updated", String(now));
     db.exec("COMMIT");
-    // 价格段开/关影响 v_record_cost 匹配，聚合缓存整体失效
-    // （全部同价跳过时白清一次，代价只是下轮重算）
+
+
     _invalidateAggCache();
   } catch (e) {
     db.exec("ROLLBACK");
@@ -870,12 +795,12 @@ function applySourcePricing(entries, source) {
   return { added, updated, skipped };
 }
 
-/** 兼容旧调用点：远程价格表（来源 remote） */
+
 function applyRemotePricing(entries) {
   return applySourcePricing(entries, "remote");
 }
 
-/** 某来源的现行段数量（0 说明价格段被整表替换冲掉了，拉取方据此跳过哈希短路强制重拉） */
+
 function countSourcePrices(source) {
   const src = String(source || "");
   if (!src) return 0;
@@ -895,11 +820,7 @@ function whereSql(clauses) {
 }
 
 function getSummary(mode, targetDeviceId = null, source = null) {
-  // 聚合结果缓存：同一 (mode, device, source) 在数据未变期间直接复用。
-  // getSummary 是总览首屏最重的一条（真实库实测 ~224ms，含视图文本聚合与费用聚合两段），
-  // 而它的调用频率远高于数据变化频率（切 tab / 切设备 / 跨天重拉都会进）。
-  // 键含当天零点：汇总里有「今日 / 本月 / 上月同期」等随日期滑动的窗口，跨天即使零写入
-  // 结果也应重算（否则「今日用量」会一直挂着昨天的值），加日期让跨天自然失效。
+
   const cacheKey = JSON.stringify(["summary", mode, targetDeviceId ?? null, source ?? null, todayStartMs()]);
   return _cached(cacheKey, () => _getSummaryImpl(mode, targetDeviceId, source));
 }
@@ -911,23 +832,17 @@ function _getSummaryImpl(mode, targetDeviceId = null, source = null) {
 
   const t0 = todayStartMs();
   const now = new Date();
-  // 本月 1 日 / 上月 1 日 / 上月同日零点（本地时区）：本月费用 + 较上月同期
+
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
   const prevMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime();
-  // 同日需钳制到上月末（如 3/31 → 2/28）：JS Date 对不存在的日期会溢出进位到下月，
-  // 不钳制时「上月同期」实际会多算上月末到下月溢出日的费用
+
+
   const prevMonthDays = new Date(now.getFullYear(), now.getMonth(), 0).getDate();
   const prevMonthSameDay = new Date(now.getFullYear(), now.getMonth() - 1, Math.min(now.getDate(), prevMonthDays)).getTime();
 
-  // 「全部」视图的缓存命中率：只统计有缓存机制的源（cache_read 全期为 0 的源不参与，
-  // 避免无缓存源稀释整体命中率——2026-09-11 需求：命中率一直为 0 的源不计入总览统计）
-  // 单源视图（source 非 null）不做此过滤，如实展示该源命中率（无缓存源自然为 0%）。
-  // 用 CTE 表述源集合：条件在 SQL 里出现 4 次，若改成参数列表会重复占位导致绑定错位
   const cacheScopeSql = !source ? "WITH cache_src AS (SELECT source FROM usage_record GROUP BY source HAVING SUM(cache_read_tokens) > 0) " : "";
   const cacheCond = !source ? "(source IN (SELECT source FROM cache_src))" : "";
 
-  // 单次扫描算出「总量 / 分项 / 今日分项 / 缓存域命中（全期 + 今日）」：
-  // 原先 5 条全表聚合合并为 1 条条件聚合，扫描次数与连接往返都降到 1/5
   const row = db.prepare(
     `${cacheScopeSql}SELECT COALESCE(SUM(input_tokens + output_tokens${extra} + COALESCE(credits, 0)), 0) AS t,
             COUNT(*) AS c,
@@ -947,17 +862,12 @@ function _getSummaryImpl(mode, targetDeviceId = null, source = null) {
             COALESCE(SUM(CASE WHEN ${cacheCond} AND started_at >= ? THEN cache_read_tokens END), 0) AS ctcr` : ""}
      FROM usage_record${whereSql(selectedScope.clauses)}`
   ).get(t0, t0, t0, t0, ...(cacheCond ? [t0, t0] : []), ...selectedScope.params);
-  // 缓存域数值：单源视图下与全量口径相同（原实现 cacheScope 直接复用 selectedScope）
+
   const cacheInput = cacheCond ? row.ci : row.i;
   const cacheRead = cacheCond ? row.ccr : row.cr;
   const todayCacheInput = cacheCond ? row.cti : row.td_i;
   const todayCacheRead = cacheCond ? row.ctcr : row.td_cr;
 
-  // 费用聚合：一次视图扫描算出「全期 / 今日 / 本月 / 上月同期」四个窗口 + 未计价统计
-  // （原先 4 个窗口各扫一遍视图、未计价再扫一遍，合并为 1 条条件聚合）。
-  // 按币种分组后在 JS 换算为显示币种（汇率修改即时生效）。
-  // 未计价行 LEFT JOIN 无价格 → cost_currency 恒为 NULL，落在同一组，故 up_* 各组求和与
-  // 原「不分币种一条查询」等价。
   let totalCost = 0;
   let todayCost = 0;
   let monthCost = 0;
@@ -994,8 +904,8 @@ function _getSummaryImpl(mode, targetDeviceId = null, source = null) {
   return {
     totalTokens: row.t,
     todayTokens: row.td_t,
-    // 命中率与其脚注的「命中/输入」数值须同口径：都用过滤后的子集，避免显示
-    // 「命中率按子集算、脚注按全集算」的自相矛盾
+
+
     cacheHitRate: cacheInput > 0 ? cacheRead / cacheInput : 0,
     todayCacheHitRate: todayCacheInput > 0 ? todayCacheRead / todayCacheInput : 0,
     cacheReadTokens: cacheRead,
@@ -1034,7 +944,7 @@ function getDevices(localDeviceId, mode, source = null) {
     deviceName: row.deviceName,
     source: row.source,
     lastSyncAt: row.lastSyncAt ?? null,
-    // 本机恒视为在线；其他设备按最近同步时间（7 天内）判定在线
+
     online: row.deviceId === localDeviceId ? true : row.lastSyncAt != null && now - row.lastSyncAt < 7 * 86400000,
     totalTokens: row.base,
     isLocal: row.deviceId === localDeviceId,
@@ -1042,7 +952,7 @@ function getDevices(localDeviceId, mode, source = null) {
 }
 
 function getDeviceBreakdowns(localDeviceId, mode, targetDeviceId = null, source = null) {
-  // 同 getSummary：设备分视图是总览第二重的聚合（实测 ~250ms），数据不变期间结果恒定
+
   const cacheKey = JSON.stringify(["deviceBreakdowns", localDeviceId ?? null, mode, targetDeviceId ?? null, source ?? null]);
   return _cached(cacheKey, () => _getDeviceBreakdownsImpl(localDeviceId, mode, targetDeviceId, source));
 }
@@ -1065,7 +975,7 @@ function _getDeviceBreakdownsImpl(localDeviceId, mode, targetDeviceId = null, so
      ${filter}
      GROUP BY d.device_id, d.device_name ORDER BY totalTokens DESC, d.device_name ASC`
   ).all(...params);
-  // 各设备费用（显示币种；Antigravity 配额点不计）
+
   const costClauses = [
     ...recordScope(source, targetDeviceId).clauses,
   ];
@@ -1096,10 +1006,7 @@ function _getDeviceBreakdownsImpl(localDeviceId, mode, targetDeviceId = null, so
 }
 
 function getTrend(mode, days, targetDeviceId = null, source = null, day = null) {
-  // 近 N 天模式（day=null）缓存：days 的取值集小（7/30/90…），缓存键空间有限。
-  // 键含当天零点：窗口起点是「现在 − N 天」的滑动窗口，跨天即使零写入边界也会前移，
-  // 加日期让跨天自然失效（同一天内的亚天级滑动差异可忽略，与前端按天展示的口径一致）。
-  // 单日模式（day 非空）不缓存——它是用户点某一天的交互查询，实时性优先且量小（实测 ~6ms）。
+
   if (day == null) {
     const cacheKey = JSON.stringify(["trend", mode, days, targetDeviceId ?? null, source ?? null, todayStartMs()]);
     return _cached(cacheKey, () => _getTrendImpl(mode, days, targetDeviceId, source, null));
@@ -1110,14 +1017,12 @@ function getTrend(mode, days, targetDeviceId = null, source = null, day = null) 
 function _getTrendImpl(mode, days, targetDeviceId = null, source = null, day = null) {
   const extra = extraExpr(mode);
   const scope = recordScope(source, targetDeviceId);
-  // day 存在时为「单日模式」：按该天 0-23 时分桶，前端展示该天每小时趋势；忽略 days
+
   const byHour = !!day;
   const bucketExpr = byHour
     ? "strftime('%H', started_at/1000, 'unixepoch', 'localtime')"
     : "date(started_at/1000, 'unixepoch', 'localtime')";
-  // 单日模式的范围过滤用毫秒边界（与 getHeatmap 同一优化）：date()=? 形态对每行求值，
-  // 全表逐行算函数；started_at >= dayStart AND < nextDayStart 直接走索引。
-  // 非法日期回退旧谓词，保持行为兼容（宁可慢也不能空集）。
+
   const dayStart = byHour ? localDayStartMs(day) : null;
   const clauses = byHour
     ? dayStart != null
@@ -1136,8 +1041,8 @@ function _getTrendImpl(mode, days, targetDeviceId = null, source = null, day = n
             SUM(cache_read_tokens) AS cacheReadTokens
      FROM usage_record${whereSql(clauses)} GROUP BY bucket, model ORDER BY bucket ASC`
   ).all(...params);
-  // token 分项与「按模型拆分」一次扫描取回（bucket 级数值由模型明细求和得到，加法可分配）；
-  // 原实现为此多扫一遍全表，单日/近七天每次加载都白付一次
+
+
   const byBucket = new Map();
   for (const r of detail) {
     let e = byBucket.get(r.bucket);
@@ -1151,7 +1056,7 @@ function _getTrendImpl(mode, days, targetDeviceId = null, source = null, day = n
     e.cacheReadTokens += r.cacheReadTokens || 0;
     e.models[model] = (e.models[model] || 0) + (r.total || 0);
   }
-  // 每日费用（按币种分组后 JS 换算；与 token 同一日期口径，Antigravity 配额点不计）
+
   const costScope = clauses.length ? " AND " + clauses.join(" AND ") : "";
   const costRows = get().prepare(
     `SELECT ${bucketExpr} AS bucket, cost_currency AS cur, SUM(cost_native) AS s
@@ -1163,7 +1068,7 @@ function _getTrendImpl(mode, days, targetDeviceId = null, source = null, day = n
     if (!costByDate.has(r.bucket)) costByDate.set(r.bucket, []);
     costByDate.get(r.bucket).push(r);
   }
-  // 单日模式补齐 0-23 时空小时（保证曲线均匀等距），输出 date="HH:00"
+
   let list = [...byBucket.values()];
   if (byHour) {
     list = Array.from({ length: 24 }, (_, i) => {
@@ -1183,8 +1088,8 @@ function _getTrendImpl(mode, days, targetDeviceId = null, source = null, day = n
 }
 
 function getHeatmap(mode, startDate, endDate, targetDeviceId = null, source = null) {
-  // 同 getSummary 的缓存策略：键含日期窗口与范围参数；窗口参数由前端每次以「今天」为锚
-  // 生成，日期一变键自然不同（不存在跨天拿旧窗口的问题）
+
+
   const cacheKey = JSON.stringify(["heatmap", mode, startDate, endDate, targetDeviceId ?? null, source ?? null]);
   return _cached(cacheKey, () => _getHeatmapImpl(mode, startDate, endDate, targetDeviceId, source));
 }
@@ -1192,11 +1097,7 @@ function getHeatmap(mode, startDate, endDate, targetDeviceId = null, source = nu
 function _getHeatmapImpl(mode, startDate, endDate, targetDeviceId = null, source = null) {
   const extra = extraExpr(mode);
   const scope = recordScope(source, targetDeviceId);
-  // 日期范围用毫秒边界过滤（localDayRangeMs），让谓词直接作用于 started_at 裸列——
-  // 索引（idx_record_cover 以 started_at 为序）可走，全表 13 万行不再逐行求 date() 函数。
-  // 原先的 date(started_at/1000,'unixepoch','localtime') >= ? 形态把列包在函数里，
-  // SQLite 只能全表扫；GROUP BY 里的 date() 只作用于已过滤行，保留不动。
-  // 非法日期输入（解析失败）回退到旧谓词形态，宁可慢也不能把查询变成空集。
+
   const range = localDayRangeMs(startDate, endDate);
   const clauses = range
     ? ["started_at >= ?", "started_at < ?", ...scope.clauses]
@@ -1218,7 +1119,7 @@ function _getHeatmapImpl(mode, startDate, endDate, targetDeviceId = null, source
      ${whereSql(clauses)}
      GROUP BY date ORDER BY date ASC`
   ).all(...params);
-  // 每日费用（DayModal 展示；Antigravity 配额点不计）
+
   const costScope = clauses.length ? " AND " + clauses.join(" AND ") : "";
   const costRows = get().prepare(
     `SELECT date(started_at/1000, 'unixepoch', 'localtime') AS date, cost_currency AS cur, SUM(cost_native) AS s
@@ -1234,7 +1135,7 @@ function _getHeatmapImpl(mode, startDate, endDate, targetDeviceId = null, source
 }
 
 function getAggregate(mode, dim, from, to, source = null) {
-  // 设备维度按 device_id 分组，避免两台同名电脑被合并；展示名取 device_name（同 ID 行名一致，upsertDevice 已保证）
+
   const isDevice = dim === "device";
   const dimCol = isDevice ? "device_id" : dim === "provider" ? "provider_id" : dim === "source" ? "source" : "model_id";
   const dimSel = isDevice ? `${dimCol} AS k, MAX(device_name) AS kName` : `${dimCol} AS k`;
@@ -1250,7 +1151,7 @@ function getAggregate(mode, dim, from, to, source = null) {
        ${source ? "AND source = ?" : ""}
      GROUP BY k ORDER BY total DESC`
   ).all(from, from, to, to, ...(source ? [source] : []));
-  // 各维度费用（按币种分组换算）与未配置计数
+
   const costRows = get().prepare(
     `SELECT ${dimCol} AS k, cost_currency AS cur, SUM(cost_native) AS s,
             SUM(CASE WHEN price_id IS NULL AND (input_tokens + output_tokens + reasoning_tokens) > 0 THEN 1 ELSE 0 END) AS unpriced
@@ -1283,8 +1184,6 @@ function getAggregate(mode, dim, from, to, source = null) {
   });
 }
 
-/** 维度取值列表（明细页下拉选项）：只 GROUP BY 走覆盖索引，不触碰计费视图与全量 SUM；
- *  按出现次数降序（常用值在前，与原 getAggregate 下拉的「热的在前」顺序一致），空值原样保留 */
 function getDimensions(dim, source = null) {
   const col = dim === "provider" ? "provider_id" : dim === "source" ? "source" : "model_id";
   const rows = get().prepare(
@@ -1293,7 +1192,7 @@ function getDimensions(dim, source = null) {
   return rows.map((r) => r.k);
 }
 
-/** 行 → UsageRecord（camelCase）；cost* 字段仅来自 v_record_cost 的查询（getRecordsByDay 无此列，导出 undefined） */
+
 function rowToRecord(row) {
   return {
     id: row.id,
@@ -1324,16 +1223,13 @@ function rowToRecord(row) {
   };
 }
 
-// ===== 按天分片读取（同步上传用：避免全量记录驻留内存与分页 COUNT 浪费） =====
-
-/** 本机有记录的全部 UTC 日（"YYYY-MM-DD" 升序），与上传分片文件名口径一致（SQLite date() 默认 UTC） */
 function getRecordDays(deviceId) {
   return get().prepare(
     "SELECT DISTINCT date(started_at/1000, 'unixepoch') AS day FROM usage_record WHERE device_id = ? ORDER BY day ASC"
   ).all(deviceId).map((r) => r.day);
 }
 
-/** 某设备某 UTC 日的全部记录（升序），返回 UsageRecord 结构 */
+
 function getRecordsByDay(deviceId, day) {
   const m = String(day || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return [];
@@ -1351,7 +1247,7 @@ function getRecordsByDay(deviceId, day) {
   ).all(deviceId, start, start + 86400000).map(rowToRecord);
 }
 
-/** 记录筛选条件 → { whereStr, params }（getRecords 与导出共用同一套条件语义） */
+
 function buildRecordFilter(filter = {}) {
   const clauses = [];
   const params = [];
@@ -1373,8 +1269,6 @@ function buildRecordFilter(filter = {}) {
   return { whereStr: clauses.length ? ` WHERE ${clauses.join(" AND ")}` : "", params };
 }
 
-// 明细页查询列：在原始记录列上追加按记录计价的费用（price_id 为空即未配置价格）；
-// costDisplay 换算在 JS 层用 toDisplay 完成（与聚合同一换算来源）
 const RECORD_SELECT = `
     SELECT id, device_id AS deviceId, device_name AS deviceName, source, provider_id AS providerId,
            model_id AS modelId, variant, task_type AS taskType, session_id AS sessionId, agent, mode,
@@ -1402,8 +1296,6 @@ function getRecords(filter = {}) {
   return { records, total };
 }
 
-// ===== 导出 =====
-
 function fmtLocal(ms) {
   const d = new Date(ms);
   const p = (n) => String(n).padStart(2, "0");
@@ -1421,17 +1313,17 @@ function allRecords(filter = {}) {
     });
 }
 
-/** 导出 CSV；返回 { content, count }，count 用于空结果提示 */
+
 function exportCsv(filter = {}) {
   const records = allRecords(filter);
   const esc = (v) => {
     let s = String(v ?? "");
-    // 防 Excel 公式注入：先加前缀再做引号包裹，确保最终单元格首字符不是 = + - @
+
     if (/^[=+\-@]/.test(s)) s = "'" + s;
     if (/[",\n\r]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
     return s;
   };
-  // 费用列按显示币种保留 6 位小数（单条记录费用常为小额，4 位以内会大量截断为 0）
+
   const head = "时间,设备,软件源,模型,供应商,输入,输出,推理,缓存命中,缓存写入,状态,费用";
   const rows = records.map((r) =>
     [fmtLocal(r.startedAt), r.deviceName, r.source, r.modelId, r.providerId,
@@ -1442,18 +1334,18 @@ function exportCsv(filter = {}) {
   return { content: [head, ...rows].join("\r\n"), count: records.length };
 }
 
-/** 导出 JSON；返回 { content, count }，count 用于空结果提示 */
+
 function exportJson(filter = {}) {
   const records = allRecords(filter);
   return { content: JSON.stringify(records, null, 2), count: records.length };
 }
 
-/** LIKE 模式转义（配 ESCAPE '\' 使用），防止设备 ID 中的 %/_ 干扰前缀匹配 */
+
 function escapeLike(s) {
   return String(s).replace(/[\\%_]/g, "\\$&");
 }
 
-/** 删除某设备的全部本地数据（明细 + 设备元数据 + 增量合并记账），用于退役设备清理 */
+
 function deleteDeviceData(deviceId) {
   const db = get();
   db.exec("BEGIN");
@@ -1462,7 +1354,7 @@ function deleteDeviceData(deviceId) {
     db.prepare("DELETE FROM device_meta WHERE device_id = ?").run(deviceId);
     db.prepare("DELETE FROM meta WHERE key LIKE ? ESCAPE '\\'").run(escapeLike(`merged:${deviceId}:`) + "%");
     db.exec("COMMIT");
-    // 该设备的明细与元数据没了：breakdowns/summary 聚合直接变，缓存整体失效
+
     _invalidateAggCache();
   } catch (e) {
     db.exec("ROLLBACK");
@@ -1470,11 +1362,6 @@ function deleteDeviceData(deviceId) {
   }
 }
 
-/**
- * 清空本地缓存：删除全部明细、增量抽取锚点、上传/合并记账与他机设备元数据；
- * 保留本机 device_id 与 Antigravity 快照基线（snapshot: 清除会导致配额差值重复入账）。
- * WebDAV 远端数据不动；下次同步自动全量重传/重拉（分片覆盖写与合并均幂等）。
- */
 function clearLocalCache(localDeviceId) {
   const db = get();
   db.exec("BEGIN");
@@ -1484,7 +1371,7 @@ function clearLocalCache(localDeviceId) {
     db.prepare("DELETE FROM device_meta WHERE device_id != ?").run(localDeviceId ?? "");
     db.prepare("DELETE FROM meta WHERE key LIKE 'uploaded:%' OR key LIKE 'merged:%' OR key IN ('codex_archived_index', 'dsh_sessions_index')").run();
     db.exec("COMMIT");
-    // 明细清空：全部聚合结果作废
+
     _invalidateAggCache();
   } catch (e) {
     db.exec("ROLLBACK");
@@ -1510,7 +1397,7 @@ module.exports = {
   deleteDeviceData, clearLocalCache,
   exportCsv, exportJson,
   todayStartMs,
-  // 计费
+
   setBillingFx,
   savePrice, deleteModelPrices,
   listAllPrices, listCurrentPrices, listPriceVersions, listUnpricedModels,

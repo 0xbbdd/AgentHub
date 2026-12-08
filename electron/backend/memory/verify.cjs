@@ -15,8 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 连接三级校验：配置态（文件里有没有）→ 握手态（真拉起桥发 initialize+tools/list）
-// → 真实调用态（桥有没有回传心跳）。三级全过才是绿色"已连接"（§5.4）。
 "use strict";
 
 const fs = require("fs");
@@ -28,12 +26,12 @@ const agents = require("./agents.cjs");
 const inject = require("./inject.cjs");
 const { localAppData } = require("../platform-paths.cjs");
 
-// MCP 桥物理路径候选（修正清单 B1：args 指向物理 JS，走 ELECTRON_RUN_AS_NODE）
+
 function bridgeCandidates(appPath, resourcesPath) {
   const out = [];
   if (resourcesPath) out.push(path.join(resourcesPath, "mcp", "mcp-memory-server.cjs"));
   if (appPath) out.push(path.join(path.dirname(appPath), "resources", "mcp", "mcp-memory-server.cjs"));
-  // 开发环境：源码树
+
   out.push(path.resolve(__dirname, "..", "..", "..", "tools", "mcp-memory-server.cjs"));
   return out;
 }
@@ -46,7 +44,7 @@ function resolveBridge(appPath, resourcesPath) {
 }
 
 function resolveHostExe(appPath) {
-  // process.execPath 在开发态是 electron，在打包态是 AgentHub 自身；macOS/Linux 没有 .exe 后缀。
+
   const candidates = [appPath, process.execPath].filter(Boolean);
   if (hostPlatform.isWindows()) {
     candidates.push(
@@ -58,8 +56,6 @@ function resolveHostExe(appPath) {
   return appPath || process.execPath || null;
 }
 
-// 注入预览/实际写入用的命令行（含路径可达性预检结果）。
-// opts.agentId：写入具体 Agent 配置时必须带上，桥用它上报心跳归属（三级校验按 adapter.id 匹配）。
 function connectionCommand(opts) {
   const host = resolveHostExe(opts.appPath);
   const bridge = resolveBridge(opts.appPath, opts.resourcesPath);
@@ -76,9 +72,12 @@ function connectionCommand(opts) {
 }
 
 function renderSnippet(adapter, cmd, format) {
-  const fmt = format || (adapter.format === "toml-mcp_servers" ? "toml" : "json");
-  // 只有 command/args/env 可以进用户配置，hostExists 等内部预检字段不外泄
+  const fmt = format || (adapter.format === "toml-mcp_servers" ? "toml" : adapter.format === "yaml-cordis-patch" ? "yaml" : "json");
+
   const pub = { command: cmd.command, args: cmd.args, env: cmd.env };
+  if (fmt === "yaml") {
+    return inject.cordisPatchBlock(pub.command, pub.args, pub.env);
+  }
   if (fmt === "toml") {
     const envPairs = Object.entries(pub.env || {}).map(([k, v]) => `${k} = ${inject.tomlString(v)}`).join(", ");
     return [
@@ -98,8 +97,6 @@ function renderSnippet(adapter, cmd, format) {
   return JSON.stringify({ mcpServers: { [inject.SERVER_KEY]: { type: "stdio", ...pub } } }, null, 2);
 }
 
-// ---------- 三级校验 ----------
-
 function verifyConfig(adapter) {
   const result = { level: "config", ok: false, message: "", detail: {} };
   if (!adapter.configExists) {
@@ -113,6 +110,21 @@ function verifyConfig(adapter) {
     }
     result.ok = true;
     result.message = "已配置";
+    return result;
+  }
+  if (adapter.format === "yaml-cordis-patch") {
+    const has = inject.yamlCordisPatchHasEntry(adapter);
+    if (!has || !has.present) {
+      result.message = "cordis.patch.yml 中没有 agenthub-memory 行";
+      return result;
+    }
+    if (has.disabled) {
+      result.message = "条目存在但 disabled=true";
+      return result;
+    }
+    result.ok = true;
+    result.message = "已配置";
+    result.detail.entry = has;
     return result;
   }
   const has = inject.jsonHasEntry(adapter);
@@ -153,16 +165,16 @@ function handshake(cmd, timeoutMs) {
     const finish = (payload) => {
       if (settled) return;
       settled = true;
-      // 统一在收口处清定时器：否则成功/失败都留着未触发的 20s 定时器（事件循环被白占）
+
       if (timer) clearTimeout(timer);
-      try { child.kill(); } catch { /* 进程可能已退出 */ }
+      try { child.kill(); } catch {   }
       resolve(payload);
     };
     timer = setTimeout(() => finish({ ok: false, message: "握手超时（20 秒）" }), timeoutMs || 20000);
     child.on("error", (e) => finish({ ok: false, message: `桥进程错误：${e.message}` }));
-    // 子进程秒退时立刻返回，不必等满 20 秒超时
+
     child.on("exit", (code) => { if (!settled) finish({ ok: false, message: `桥进程退出（code ${code}）` }); });
-    if (child.stdin) child.stdin.on("error", () => { /* 子进程先退出时的 EPIPE，按失败处理即可 */ });
+    if (child.stdin) child.stdin.on("error", () => {   });
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {
       buffer += chunk;
@@ -232,8 +244,8 @@ async function verifyAll(opts) {
   const list = agents.list(cfgAgents).filter((a) => a.enabled);
   const beats = opts && opts.beats ? opts.beats : [];
   const out = [];
-  // 限并发批量握手：串行时每个 agent 最坏 20s 超时，N 个 agent = N×20s 才能出结果
-  // （巡检页转圈半分钟起步）。握手是各自 spawn 独立子进程，无共享状态，4 路并发安全
+
+
   const CONCURRENCY = 4;
   for (let i = 0; i < list.length; i += CONCURRENCY) {
     const batch = list.slice(i, i + CONCURRENCY);

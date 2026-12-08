@@ -8,8 +8,8 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 工具适配器：内置注册表 + 用户自定义条目 + 电脑扫描发现
-// 一个适配器 = { id, name, icon, enabled, paths[] }，id 是引用键（manifest/冲突/报告都记它），创建后不可改
+
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -17,17 +17,16 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { roamingAppData, localAppData } = require("./platform-paths.cjs");
 
-// 内置工具：id/图标/默认候选路径定在这，config.json 只覆盖用户可改的部分（name/paths/enabled）
+
 const TOOL_REGISTRY = [
   { id: "zcode", name: "ZCode", icon: "ph-terminal-window", defaultPaths: [".zcode/skills"] },
   { id: "codex", name: "Codex CLI", icon: "ph-command", defaultPaths: [".codex/skills"] },
   { id: "claude", name: "Claude Code", icon: "ph-sparkle", defaultPaths: [".claude/skills"] },
+  { id: "dsh", name: "DeepSeek Harness", icon: "ph-terminal-window", defaultPaths: [".dsh/skills"] },
   { id: "antigravity", name: "Antigravity", icon: "ph-airplane-tilt", defaultPaths: [".gemini/antigravity/skills", ".gemini/config/skills"] },
   { id: "agents", name: "通用 ~/.agents", icon: "ph-package", defaultPaths: [".agents/skills"] },
 ];
 
-// 社区常见 agent 技能目录探测表：只只读探测，用户确认添加才写进配置。
-// 路径支持 ~（用户目录）与 %APPDATA% / %LOCALAPPDATA% 前缀。路径是"社区常见"，不保证都准，命中即建议、用户可改
 const KNOWN_AGENTS = [
   { suggestId: "cursor", name: "Cursor", icon: "ph-robot", hitPaths: [".cursor/skills", "%APPDATA%/Cursor/User/skills"] },
   { suggestId: "qoder", name: "Qoder", icon: "ph-command", hitPaths: [".qoder/skills"] },
@@ -42,12 +41,12 @@ const KNOWN_AGENTS = [
 
 const ID_REGEX = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
-// 自测脚本用 AGENT_SKILLS_FAKE_HOME 把 home 指到临时目录，绝不碰用户真实 home
+
 function fakeHome() {
   return process.env.AGENT_SKILLS_FAKE_HOME || os.homedir();
 }
 
-// 候选路径展开：~ → 用户目录；%APPDATA%/%LOCALAPPDATA%（大小写不敏感）→ 系统数据目录；相对路径按用户目录算
+
 function expandPath(p) {
   const s = String(p || "").trim();
   if (!s) return "";
@@ -64,7 +63,7 @@ function isBuiltinId(id) {
   return TOOL_REGISTRY.some((b) => b.id === id);
 }
 
-// 名称转 id：英文数字连字符保留，其余压成 -；压没了就给 agent
+
 function slugifyId(name) {
   const s = String(name || "")
     .toLowerCase()
@@ -77,7 +76,7 @@ function slugifyId(name) {
   return "agent";
 }
 
-// 生成不撞号的可用 id：与内置注册表和现有工具都不重复，撞了就加 -2/-3
+
 function freshId(cfg, want) {
   const base = slugifyId(want);
   const taken = new Set(Object.keys(cfg.tools || {}));
@@ -89,7 +88,7 @@ function freshId(cfg, want) {
   return `${base}-${Date.now()}`;
 }
 
-// 融合出完整条目：内置的拿注册表默认再叠 config 覆盖；注册表里没有的按自定义条目解析
+
 function toolEntry(cfg, id) {
   const meta = TOOL_REGISTRY.find((b) => b.id === id);
   const t = (cfg.tools || {})[id];
@@ -112,7 +111,7 @@ function toolEntry(cfg, id) {
   };
 }
 
-// 全部工具 id：内置在前，用户自定义的跟在后
+
 function toolIds(cfg) {
   const ids = TOOL_REGISTRY.map((b) => b.id);
   for (const k of Object.keys(cfg.tools || {})) {
@@ -121,7 +120,7 @@ function toolIds(cfg) {
   return ids;
 }
 
-// 候选路径按顺序找，全都没有就返回 dir: null（调用方自己看着办）
+
 function resolveToolDir(cfg, toolId) {
   const e = toolEntry(cfg, toolId);
   if (e.enabled === false) return null;
@@ -140,20 +139,20 @@ function resolveScanTargets(cfg) {
   }
   for (const abs of cfg.customDirs || []) {
     const p = expandPath(abs);
-    // 每条自定义目录按路径派生独立 id：全部硬编码 "custom" 会让多条目录的挂载记录
-    // 以 (tool,name) 为键互相顶掉、启停开关串扰
+
+
     if (p && fs.existsSync(p)) out.push({ id: customDirId(p), name: "自定义目录", icon: "ph-folder-open", dir: p });
   }
   return out;
 }
 
-// 自定义目录的稳定 id：custom- + 路径哈希（路径不变 id 不变，挂载台账可对应）
+
 function customDirId(absPath) {
   const h = crypto.createHash("sha1").update(String(absPath).toLowerCase()).digest("hex").slice(0, 8);
   return `custom-${h}`;
 }
 
-// 设置页用：包含没启用/没找到的，好让界面上能看出来
+
 function listTools(cfg) {
   const rows = [];
   for (const id of toolIds(cfg)) {
@@ -173,7 +172,7 @@ function listTools(cfg) {
   return rows;
 }
 
-// 目录下子目录数（Windows 上 junction 的 dirent.isDirectory() 是 false，天然不计），仅探测展示用
+
 function countSkillDirs(dir) {
   try {
     return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).length;
@@ -182,7 +181,7 @@ function countSkillDirs(dir) {
   }
 }
 
-// 电脑扫描发现：只读探测第三方 agent 技能目录，不写任何东西。已注册的 id 与其命中路径都过滤掉
+
 function probeAgents(cfg) {
   const registeredIds = new Set(toolIds(cfg));
   const registeredDirs = new Set();

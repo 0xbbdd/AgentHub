@@ -357,7 +357,7 @@ The default store lives in `~/AgentHub/memory`: `projects/<project>/l1/<agent>/<
 
 1. **Connect an agent**: open **Agent access**, find your agent (ZCode, Codex CLI, WorkBuddy, Claude Code, DeepSeek Harness, Trae Solo, Cursor and the generic `~/.agents` are built in) and click inject. It does two things: adds an MCP launch entry to the agent config, and writes a controlled block into its instruction file (`AGENTS.md` / `CLAUDE.md` etc.). Both are backed up first, and uninstalling removes only its own parts
 2. **Verify**: the three-level check on the card confirms in order "config entry present → the bridge can actually launch and list tools → this agent has really called it". Only a heartbeat at level three proves it is in use
-3. **Import history**: open **Import & dedupe** to bring existing conversation history in as base material (Codex, ZCode, WorkBuddy and others are supported), with a dry-run preview first
+3. **Import history**: open **Import & dedupe** to bring existing conversation history in as base material (Codex, ZCode, WorkBuddy, DeepSeek Harness and others are supported), with a dry-run preview first
 4. **Turn on automation**: open **Automation** and enable what you need. The nine tasks fall into two groups:
    - Local algorithms: project grouping suggestions, index self-healing (no tokens)
    - Model-based: structured extraction, summaries, auto-tagging, staleness decisions, L2 distillation, dedupe merging, persona / preference profiling

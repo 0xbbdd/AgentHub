@@ -32,6 +32,7 @@
     "electron:pack": "npm run build && npm run native:prepare && electron-builder --dir",
     "gen:icon": "node tools/gen-icon.cjs",
     "verify:memory": "node tools/verify/m-run-all.cjs",
+    "verify:dsh": "node tools/verify/test-dsh-integration.cjs",
     "electron:build:win": "npm run build && npm run native:prepare:win:x64 && electron-builder --win nsis --x64",
     "electron:build:mac": "npm run build && npm run native:prepare && electron-builder --mac dmg zip",
     "electron:build:mac:x64": "npm run build && npm run native:prepare:mac:x64 && electron-builder --mac dmg zip --x64",
