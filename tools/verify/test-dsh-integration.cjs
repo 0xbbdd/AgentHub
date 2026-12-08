@@ -45,12 +45,25 @@ ok("空数组文件注入后能解析并找到 agenthub-memory", () => {
   assert.ok(r.ok, r.message);
   const has = inject.yamlCordisPatchHasEntry(adapter);
   assert.ok(has && has.present && !has.disabled);
-  assert.ok(fs.readFileSync(patchFile, "utf8").includes("# user patch"));
+  const text = fs.readFileSync(patchFile, "utf8");
+  assert.ok(text.includes("# user patch"));
+  assert.ok(text.includes("command: !!js process.execPath"));
+  assert.ok(text.includes("process.env.AGENTHUB_ROOT"));
+  assert.ok(!text.includes("/bin/AgentHub"));
+  assert.ok(!text.includes("/bridge.cjs"));
 });
 ok("重复注入幂等（只保留一个受控块）", () => {
   inject.injectYamlCordisPatch(adapter, "/bin/AgentHub", ["/bridge.cjs"], { ELECTRON_RUN_AS_NODE: "1" });
   const n = (fs.readFileSync(patchFile, "utf8").match(/# agenthub-memory:begin/g) || []).length;
   assert.strictEqual(n, 1);
+});
+ok("重复注入不写回本机绝对路径", () => {
+  const r = inject.injectYamlCordisPatch(adapter, "/opt/other/AgentHub", ["C:\\AgentHub\\mcp-memory-server.cjs"], { ELECTRON_RUN_AS_NODE: "1" });
+  assert.ok(r.ok, r.message);
+  const text = fs.readFileSync(patchFile, "utf8");
+  assert.ok(!text.includes("/opt/other/AgentHub"));
+  assert.ok(!text.includes("C:\\AgentHub"));
+  assert.ok(text.includes("command: !!js process.execPath"));
 });
 ok("卸载只删自己的块，保留用户内容", () => {
   const r = inject.uninjectYamlCordisPatch(adapter);
@@ -66,6 +79,9 @@ ok("手动片段：YAML 与命令行格式不串", () => {
   const y = verify.renderSnippet({ id: "dsh", format: "yaml-cordis-patch" }, cmd, "yaml");
   const c = verify.renderSnippet({ id: "dsh", format: "yaml-cordis-patch" }, cmd, "cli");
   assert.ok(y.includes("@deepseek-ai/dsh-mcp-client"));
+  assert.ok(y.includes("command: !!js process.execPath"));
+  assert.ok(y.includes("process.env.AGENTHUB_ROOT"));
+  assert.ok(!y.includes("/bin/AgentHub"));
   assert.ok(!y.includes("命令行"));
   assert.strictEqual(c, "/bin/AgentHub /bridge.cjs");
 });
@@ -75,8 +91,22 @@ ok("已有 !!js 表达式的 patch 仍可解析并保留原文", () => {
   const jsAdapter = { configPath: jsFile };
   const r = inject.injectYamlCordisPatch(jsAdapter, "/bin/AgentHub", ["/bridge.cjs"], { ELECTRON_RUN_AS_NODE: "1" });
   assert.ok(r.ok, r.message);
-  assert.ok(fs.readFileSync(jsFile, "utf8").includes("!!js process.cwd()"));
+  const text = fs.readFileSync(jsFile, "utf8");
+  assert.ok(text.includes("!!js process.cwd()"));
+  assert.ok(text.includes("command: !!js process.execPath"));
   assert.ok(inject.yamlCordisPatchHasEntry(jsAdapter));
+});
+ok("顶层覆盖行也输出可移植表达式", () => {
+  const rowFile = path.join(root, ".dsh", "cordis-row.patch.yml");
+  fs.writeFileSync(rowFile, "- id: agenthub-memory\n  config:\n    serverName: agenthub-memory\n");
+  const rowAdapter = { configPath: rowFile };
+  const r = inject.injectYamlCordisPatch(rowAdapter, "/bin/AgentHub", ["/bridge.cjs"], { ELECTRON_RUN_AS_NODE: "1" });
+  assert.ok(r.ok, r.message);
+  const text = fs.readFileSync(rowFile, "utf8");
+  assert.ok(text.includes("- id: agenthub-memory"));
+  assert.ok(!text.includes("- insert:"));
+  assert.ok(text.includes("command: !!js process.execPath"));
+  assert.ok(!text.includes("/bin/AgentHub"));
 });
 
 console.log("2. DSH 多 frame zstd 会话解析");

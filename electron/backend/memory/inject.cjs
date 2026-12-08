@@ -33,6 +33,10 @@ const YAML_BLOCK_BEGIN = "# agenthub-memory:begin";
 const YAML_BLOCK_END = "# agenthub-memory:end";
 const SERVER_KEY = "agenthub-memory";
 const DSH_MCP_CLIENT = "@deepseek-ai/dsh-mcp-client";
+const DSH_PORTABLE_COMMAND = "!!js process.execPath";
+const DSH_PORTABLE_ARGS = [
+  "!!js \"(process.env.AGENTHUB_ROOT || ((process.env.HOME || process.env.USERPROFILE || '') + '/AgentHub')) + '/tools/mcp-memory-server.cjs'\"",
+];
 
 const INSTRUCTION_BLOCK = `${BLOCK_BEGIN}
 ## 记忆中枢（AgentHub · 本机项目记忆）
@@ -266,7 +270,6 @@ function yamlString(value) {
 
 
 function cordisPatchBlock(command, args, env, { insert = true } = {}) {
-  const argsList = Array.isArray(args) ? args : [];
   const envEntries = Object.entries(env || {});
   const body = insert
     ? [
@@ -283,14 +286,10 @@ function cordisPatchBlock(command, args, env, { insert = true } = {}) {
   body.push(
     `${indent}serverName: ${SERVER_KEY}`,
     `${indent}transport: stdio`,
-    `${indent}command: ${yamlString(command)}`,
+    `${indent}command: ${DSH_PORTABLE_COMMAND}`,
+    `${indent}args:`,
   );
-  if (argsList.length) {
-    body.push(`${indent}args:`);
-    for (const arg of argsList) body.push(`${indent}  - ${yamlString(arg)}`);
-  } else {
-    body.push(`${indent}args: []`);
-  }
+  for (const arg of DSH_PORTABLE_ARGS) body.push(`${indent}  - ${arg}`);
   if (envEntries.length) {
     body.push(`${indent}env:`);
     for (const [key, value] of envEntries) body.push(`${indent}  ${yamlString(key)}: ${yamlString(value)}`);
