@@ -14,8 +14,8 @@
   https://github.com/0xbbdd/AgentHub
   本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
 -->
-<!-- 记忆中枢 · 自动化任务：总控（含预算）+ 9 张任务卡（状态为主）+ 时间线
-     成本明细在仪表盘「AI 花费」；模型配置在配置页；隐私开关在配置页「隐私」分组 -->
+
+
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { toast as ElMessage } from "../../utils/toast";
@@ -39,7 +39,7 @@ type TaskRow = {
   enabled: boolean; intervalMin: number | null; daily: string | null; weekly: number | null; weeklyTime: string | null;
   batchSize: number | null; thresholdCount: number | null;
   lastAt: number; nextAt: number; successRate: number | null; runs: number; tokens: number;
-  /** 出厂节奏（TASK_DEFS 原始定义，不受用户配置覆盖）：「恢复默认时间」按钮的数据源 */
+
   default: TaskRhythm;
 };
 type StatusShape = {
@@ -56,15 +56,10 @@ const timelineAll = ref(false);
 const limitInput = ref(0);
 const limitEl = ref<HTMLInputElement | null>(null);
 
-/** 任务 id → 中文名：以后端 status.tasks 的 name 为准（它就是任务卡上显示的名字），
-    后端没给（历史记录里的旧任务）再退回 labels.ts 的短名，最后兜底原 id */
 function taskNameOf(id: string): string {
   return status.value?.tasks.find((t) => t.id === id)?.name || taskLabelZh(id);
 }
 
-/** 轻量刷新：只回读自动化状态与时间线（任务在执行期间事件触发，一秒最多一次）。
- *  silent=true 用于事件驱动的后台轮询：主进程暂时繁忙时不该每 800ms 弹一次相同错误（会刷屏），
- *  用户手动进入页面时（silent=false）仍如实报错。 */
 async function refreshStatus(silent = false) {
   try {
     status.value = (await api.memoryAutoStatus()) as unknown as StatusShape;
@@ -75,7 +70,7 @@ async function refreshStatus(silent = false) {
     const t = await api.memoryAutoTimeline(50);
     timeline.value = t.entries as unknown as typeof timeline.value;
   } catch {
-    /* 忽略 */
+
   }
 }
 
@@ -84,8 +79,6 @@ async function refresh() {
   await refreshStatus();
 }
 
-/** 执行进度实时跟进：后端 task / task-progress 事件触发节流回读，
-    正在执行卡片的百分比与阶段始终以后端 running 快照为准（单一数据源，不做本地推测） */
 let statusTimer: number | undefined;
 function scheduleStatusRefresh() {
   if (statusTimer) return;
@@ -100,29 +93,26 @@ function onAutoEvent(p: { type?: string; phase?: string }) {
   if (p.type === "task" || p.type === "task-progress") scheduleStatusRefresh();
 }
 
-/** 收口重试的定时器：组件卸载时必须清掉，避免回调打到已卸载实例 */
+
 let finishTimer: number | undefined;
 
-/** 立即执行改排队跟踪：点「立即执行」入队（忙时排队，可连点多个任务，不必等一个跑完），
-    弹窗跟随后端 running 快照（排队中/执行中）；结束后从时间线取本次结果展示。
-    弹窗正跟踪别的任务时再点，只入队并 toast 提示，不抢走弹窗 */
 const runOpen = ref(false);
 const trackId = ref("");
 const trackName = ref("");
 const trackStartedAt = ref(0);
 const runPhase = ref("");
 const runResult = ref<{ ok: boolean; message: string; extra?: string[] } | null>(null);
-/** 弹窗「正在跑」：入队或执行中都算跑（排队中走阶段文案，执行中跟随后端快照） */
+
 const runTracking = computed(() => !!trackId.value && !runResult.value);
 let trackResolving = false;
 
 async function runTask(id: string) {
-  // 在发请求前记录启动时间戳，避免极快完成的任务在 IPC 返回前就写完时间线导致 e.at < trackStartedAt
+
   const startedAt = Date.now();
   try {
     const r = await api.memoryAutoTaskRun(id);
     if (!r.ok) {
-      // 超预算或未知任务：直接报失败（弹窗正跟踪别的任务时只 toast，不抢走弹窗）
+
       if (trackId.value && runOpen.value) {
         ElMessage.error(r.message || "任务失败");
         return;
@@ -156,8 +146,6 @@ async function runTask(id: string) {
   }
 }
 
-/** 跟踪收口：任务不在跑也不在队后，从时间线找本次执行记录（e.at >= 开始时间戳），
-    找到即回填结果；时间线在事件节流下可能滞后，补一拍再收口，仍没有按「已跳过」处理 */
 function finishTrack(entry?: { ok: boolean; detail: string; tokens: number }) {
   if (!trackId.value) return;
   trackId.value = "";
@@ -176,7 +164,7 @@ watch(status, (s) => {
   const rt = s?.running && s.running.id === trackId.value ? s.running : null;
   if (rt) {
     runPhase.value = rt.phase || "执行中…";
-    trackStartedAt.value = rt.startedAt; // 弹窗已用时长以后端开始时间为准
+    trackStartedAt.value = rt.startedAt;
     return;
   }
   if (s?.queue?.includes(trackId.value)) {
@@ -201,14 +189,14 @@ watch(status, (s) => {
 
 const taskConfirm = ref<TaskRow | null>(null);
 
-/** 正在执行卡片：任务名/阶段/百分比全部用后端快照（进度是任务自报的真实推进，不是按时长估的） */
+
 const running = computed(() => status.value?.running || null);
 const runPercent = computed(() => {
   const p = running.value?.percent;
   return typeof p === "number" ? Math.max(2, Math.min(100, Math.round(p))) : 0;
 });
 
-/** 排队中的任务（按入队顺序依次执行）：名称跟随任务表，队列里的旧 id 也给得出名字 */
+
 const queueRows = computed(() => (status.value?.queue || []).map((id) => ({ id, name: taskNameOf(id) })));
 
 async function cancelRun() {
@@ -221,8 +209,6 @@ async function cancelRun() {
   }
 }
 
-/** 节奏编辑弹窗：三种节奏（每隔 N 分钟 / 每天固定时间 / 每周固定日+时间）任选其一。
-    保存时把不用的模式置 null——后端 taskConfig 会合并默认值，只有置空才能切换模式 */
 const editOpen = ref(false);
 const editTask = ref<TaskRow | null>(null);
 const editKind = ref<"interval" | "daily" | "weekly">("interval");
@@ -284,8 +270,6 @@ async function saveEdit(successMsg = "") {
   }
 }
 
-/** 恢复默认时间：把节奏表单回填成出厂值（status.tasks[].default）并立即保存。
-    走 saveEdit 同一条保存路径，校验/关闭弹窗/回读全部复用 */
 function restoreDefaultRhythm() {
   const t = editTask.value;
   const d = t?.default;
@@ -305,7 +289,7 @@ function restoreDefaultRhythm() {
 }
 
 function toggleTask(t: TaskRow) {
-  // 开启前把预计消耗说清楚（成本闸门 6），确认走 MemDialog（模块弹窗统一）
+
   if (!t.enabled) {
     taskConfirm.value = t;
     return;
@@ -322,7 +306,7 @@ function confirmEnableTask() {
 async function saveTaskEnabled(t: TaskRow) {
   try {
     await api.memoryAutoTaskSave(t.id, { enabled: !t.enabled });
-    // 先回读真实状态再弹提示：提示这一步出任何岔子都不该让开关停在旧视觉上（v1.25.2 前的 RangeError 就这么冻住了开关）
+
     await refresh();
     ElMessage.success(`${t.name} 已${t.enabled ? "关闭" : "开启"}`);
   } catch (e) {
@@ -334,7 +318,7 @@ async function saveTaskEnabled(t: TaskRow) {
 const pauseConfirmOpen = ref(false);
 
 function pauseAll(resume = false) {
-  // 恢复不需要确认；暂停走 MemDialog 确认（模块弹窗统一，不再用 ElMessageBox）
+
   if (resume) return doPause(true);
   pauseConfirmOpen.value = true;
 }
@@ -359,18 +343,18 @@ async function exportReport() {
   }
 }
 
-/** 在系统文件管理器里打开报告所在目录（memory_open_dir 接受相对仓库根的路径） */
+
 async function openReportDir() {
   if (!reportPath.value) return;
   try {
-    // memoryAutoReport 返回的是绝对路径；memoryOpenDir 走绝对路径直开
+
     await api.memoryOpenDir(reportPath.value);
   } catch (e) {
     ElMessage.error((e as Error).message || "打开失败");
   }
 }
 
-/** 报告导出结果改为弹窗显示（toast 3 秒就消失，用户找不到路径要再点一次） */
+
 const reportOpen = ref(false);
 const reportPath = ref("");
 
@@ -381,7 +365,7 @@ async function saveLimit(value: number) {
   }
   try {
     await mem.save({ "auto.dailyTokenLimit": Number(value) });
-    // 状态里的日上限要一起回读，否则「今日消耗 x / y」里的 y 还显示旧预算
+
     await refresh();
     ElMessage.success("日预算已更新");
   } catch (e) {
@@ -389,7 +373,7 @@ async function saveLimit(value: number) {
   }
 }
 
-/** 模板内联开关的统一保存：失败要提示且强制 refresh 把复选框视觉态拉回真实配置 */
+
 async function saveKV(entries: Record<string, unknown>) {
   try {
     await mem.save(entries);
@@ -400,7 +384,7 @@ async function saveKV(entries: Record<string, unknown>) {
   }
 }
 
-/** 超预算时不用「一键取消限制」这种危险快捷方式，而是把光标送到预算输入框让你自己定 */
+
 function focusLimit() {
   limitEl.value?.focus();
   limitEl.value?.select();
@@ -413,7 +397,7 @@ watch(
   },
 );
 
-/** 每个任务实际做什么（卡片上大白话一行，避免「抽取结构化信息」这类术语看天书） */
+
 const TASK_DESC: Record<string, string> = {
   extract: "给新记忆补一句摘要与重要度",
   summarize: "为会话/日记生成规整摘要",
@@ -435,11 +419,11 @@ function fmtInterval(t: TaskRow) {
 
 onMounted(async () => {
   await refresh();
-  // 自动化任务由 60s tick 触发：没有事件订阅时页面要等切页才刷新，任务跑完了界面还停在旧状态
+
   offEvent = api.onUpdateEvent((e) => {
     const p = e as { event?: string; type?: string; phase?: string };
     if (p.event !== "memory") return;
-    if (!active.value) return; // 页面 v-show 保活：隐藏时不轮询（切回时 watch(active) 会补一次）
+    if (!active.value) return;
     onAutoEvent(p);
   });
 });
@@ -457,9 +441,7 @@ watch(active, (v) => {
   <div class="memory-scope">
     <div v-if="status?.pending?.review" class="mem-head" style="justify-content: flex-end; min-height: unset; margin-bottom: 8px">
       <div class="mem-head-actions">
-        <!-- 只算待确认收件箱的 review 队列（supersede/classify/dedup 三类建议）。
-             dedup pending 是 mem.dedup_status 的「待去重判」自动流转队列，与人工确认无关，
-             计进来会出现「明明都确认完了还显示两万条」的假告警 -->
+
         <button class="btn-outline" @click="mem.gotoReview()">
           {{ status?.pending?.review }} 条待确认建议 →
         </button>
@@ -475,7 +457,7 @@ watch(active, (v) => {
         <div class="mem-progress" style="flex: 1"><i :style="{ width: `${runPercent}%` }"></i></div>
         <span class="mem-chip accent">{{ runPercent }}%</span>
       </div>
-      <!-- 排队显示跟在「正在执行」卡内：空闲但有排队（如手动入队后点了暂停）也单独给一张卡 -->
+
       <div v-if="queueRows.length" class="mem-row" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--mem-line); flex-wrap: wrap; gap: 6px; align-items: center">
         <span class="mem-hint" style="flex: 0 0 auto">排队中（依次执行）：</span>
         <span v-for="(q, i) in queueRows" :key="q.id" class="mem-chip">{{ i + 1 }}. {{ q.name }}</span>
@@ -494,16 +476,13 @@ watch(active, (v) => {
       <button class="btn btn-ghost" @click="focusLimit">调整预算</button>
     </div>
 
-    <!-- 总控 + 预算合成一张：开关、花销、待确认、日上限、超预算行为都是「一个地方管全局」。
-         左列＝运行状态（今日消耗 / 待确认），右列＝闸门设置（日上限 / 超预算行为），
-         两列各自成组，读起来是「现在怎么样」与「超了怎么办」两件事 -->
     <div class="mem-card">
       <div class="mem-card-title">
         总控
         <MemHelp text="总开关停掉全部自动化；「暂停」只是临时停（手动执行不受影响）。日 token 上限到顶后只停会调模型的任务，索引自检这类零成本任务照跑。" />
         <span class="mem-hint">{{ status?.paused ? "已暂停" : status?.enabled ? "运行中" : "已关闭" }}</span>
       </div>
-      <!-- 总开关是主控件，暂停是次级文字按钮：分组显示避免误点 -->
+
       <div class="mem-row" style="gap: 14px; padding: 4px 0; border-bottom: 1px solid var(--mem-line); margin-bottom: 8px; align-items: center">
         <span class="mem-row" style="gap: 8px; align-items: center">
           <div class="switch" :class="{ on: !!status?.enabled }" role="switch" :aria-checked="!!status?.enabled" @click="saveKV({ 'auto.enabled': !status?.enabled })"></div>
@@ -514,7 +493,7 @@ watch(active, (v) => {
         </button>
       </div>
       <div class="mem-two-col" style="gap: 4px 14px">
-        <!-- 左列：运行状态 -->
+
         <div class="mem-kv">
           <span class="k">今日消耗<MemHelp text="自动化任务调用模型花掉的 token（含输入+输出）。上限到顶后模型类任务自动跳过，第二天 0 点重置。" /></span>
           <span class="v">
@@ -537,7 +516,7 @@ watch(active, (v) => {
             </button>
           </span>
         </div>
-        <!-- 右列：闸门设置 -->
+
         <div class="mem-kv">
           <span class="k">日 token 上限<MemHelp text="每天允许自动化花掉的 token 上限（0 = 不限）。到顶后只跳过会调模型的任务，第二天 0 点自动重置。" /></span>
           <span class="v">
@@ -573,7 +552,7 @@ watch(active, (v) => {
         </div>
         <div class="t-row"><span>说明</span><span>{{ TASK_DESC[t.id] || "—" }}</span></div>
         <div class="t-row"><span>节奏</span><span>{{ fmtInterval(t) }}</span></div>
-        <!-- 上次 / 下次合并一行两列：标签|值|标签|值 四列网格，值右对齐 -->
+
         <div class="t-dual">
           <span>上次</span><span>{{ t.lastAt ? timeAgo(t.lastAt) : "从未执行" }}</span>
           <span>下次</span><span>{{ t.enabled && t.nextAt ? timeUntil(t.nextAt) : "—" }}</span>
@@ -600,7 +579,7 @@ watch(active, (v) => {
           <button class="btn-outline" @click="exportReport">导出报告</button>
         </span>
       </div>
-      <!-- 定高滚动 + 表头粘顶：时间线会一直累积，列表自己滚，不把页面拉长 -->
+
       <div v-if="timeline.length" class="mem-table-wrap mem-table-scroll">
         <table class="mem-table">
           <thead><tr><th>时间</th><th>任务</th><th>结果</th><th>耗时</th><th>token</th><th>详情</th></tr></thead>
@@ -619,7 +598,7 @@ watch(active, (v) => {
       <div v-else class="mem-empty">还没有执行记录（首轮 tick 会在启动约 90 秒后进行）</div>
     </div>
 
-    <!-- 立即执行的进度弹窗：入队后跟随后端快照（排队中/执行中），跑完显示结果，长任务不会一闪而过 -->
+
     <MemProgressDialog
       v-model:open="runOpen"
       :title="`立即执行 · ${trackName}`"
@@ -630,7 +609,7 @@ watch(active, (v) => {
       :result="runResult"
     />
 
-    <!-- 开启任务的成本确认：耗 token 的操作先说清楚再开 -->
+
     <MemDialog :open="!!taskConfirm" title="开启自动化任务" sub="确认前先看预计消耗" width="520px" @update:open="(v: boolean) => { if (!v) taskConfirm = null; }">
       <p v-if="taskConfirm" style="margin: 0; line-height: 1.8">
         「{{ taskConfirm.name }}」预计消耗：{{ taskConfirm.estimate }}<br />
@@ -642,7 +621,7 @@ watch(active, (v) => {
       </template>
     </MemDialog>
 
-    <!-- 节奏编辑：三种模式二选一，保存时把不用的模式置空（后端按非空项生效） -->
+
     <MemDialog :open="editOpen" :title="`编辑节奏 · ${editTask?.name || ''}`" sub="改的是调度节奏，不影响任务本身" width="520px" @update:open="(v: boolean) => { if (!v) editOpen = false; }">
       <div v-if="editTask" style="display: grid; gap: 12px">
         <div class="mem-row" style="gap: 10px; align-items: center">
@@ -682,7 +661,7 @@ watch(active, (v) => {
       </template>
     </MemDialog>
 
-    <!-- 暂停全部确认：暂停是次级操作，确认后停止调度（手动「立即执行」不受影响） -->
+
     <MemDialog v-model:open="pauseConfirmOpen" title="暂停自动化" sub="临时停止，随时可恢复" width="480px">
       <p style="margin: 0; line-height: 1.7">
         暂停后所有自动化任务停止调度；手动点「立即执行」不受影响，点「恢复自动化」即回到原节奏。
@@ -693,7 +672,7 @@ watch(active, (v) => {
       </template>
     </MemDialog>
 
-    <!-- 报告导出结果（路径很长、需要复制/打开；toast 3 秒就消失找不到） -->
+
     <MemDialog v-model:open="reportOpen" title="报告已生成" sub="完整 Markdown 报告路径如下" width="600px">
       <div class="mem-section">
         <div class="s-title">报告路径</div>

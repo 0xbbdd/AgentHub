@@ -8,38 +8,22 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 小浣熊每日积分「两步懒结算」自测（全离线，stub 全局 fetch）
-//
-// 背景（2026-10-07 00:11 双账号实测）：每日 300 的落账是懒结算——服务端 00:00 只记账
-// （grant_at），实际写入（created_at）要等当天首次 Web 会话活动。客户端启动时先调
-// setting_info 再调 grant，两步缺一不可：单独 POST grant 恒返回 granted:false 且
-// 积分明细（/points/v1/bills）当日无 daily_grant 单据。
-//
-// 本自测用 stub fetch 验证适配器 checkin 的契约：
-//   T1 调用顺序：setting_info（GET）必须先于 grant（POST）——懒结算顺序
-//   T2 granted:true  → claimed:true / already:false（本次新发放）
-//   T3 granted:false → already:true  / claimed:false（当日已发放，幂等语义）
-//   T4 setting_info 失败不阻断 grant（激活失败时仍要尝试领取）
-//   T5 grant 401 → 凭证失效提示
-//   T6 配置契约：settingUrl 与 grantUrl 同域同通道、均在 raccoon 配置中
-//
-// 跑法（与其它自测一致，需 Electron 的 Node）：
-//   ELECTRON_RUN_AS_NODE=1 "node_modules/electron/dist/electron.exe" tools/proxy-raccoon-selftest.cjs
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const assert = require("node:assert");
 
-// 沙箱：绝不碰真实号池与真实配置
+
 const SANDBOX = fs.mkdtempSync(path.join(os.tmpdir(), "raccoon-selftest-"));
 process.env.AGENTHUB_DATA_DIR = SANDBOX;
 process.env.APPDATA = SANDBOX;
 
-// ---- fetch stub：记录调用顺序 + 按路由返回 ----
+
 const realFetch = global.fetch;
-let stubRoutes = []; // [{ urlPart, method, status, body }]
-let stubCalls = [];  // [{ seq, url, method, headers }]
+let stubRoutes = [];
+let stubCalls = [];
 let stubSeq = 0;
 
 function installStub() {
@@ -178,13 +162,13 @@ async function T(name, fn) {
     installStub();
     await ad.checkin(acc, secrets);
     const gr = callsOf("/desktop/v1/login/points/grant", "POST")[0];
-    // HTTP 头大小写不敏感：适配器用小写 authorization（服务端等价接受）
+
     const names = Object.keys(gr.headers || {}).map((k) => k.toLowerCase());
     assert.ok(names.includes("authorization"), "grant 应带 Authorization，实际头=" + names.join(","));
     assert.ok(names.includes("x-client-platform"), "grant 应带 X-Client-Platform");
   });
 
-  // ===== 思考参数归一（issue #78）：上游对 GLM 系发 off 直接 400（真实流水实证）=====
+
   console.log("\n[2] 思考参数归一（GLM 系）");
   const raccoonAd = adapters.get("raccoon");
   const rBody = (model, extra) => raccoonAd.rewriteBody(model, { model, messages: [{ role: "user", content: "hi" }], ...extra });
@@ -200,7 +184,7 @@ async function T(name, fn) {
     assert.strictEqual(rBody("sn-glm-5-3-flash", { reasoning_effort: "high" }).reasoning_effort, "high");
     assert.strictEqual(rBody("sn-glm-5-3-flash", { reasoning_effort: "max" }).reasoning_effort, "max");
     assert.strictEqual(rBody("sn-glm-5-3-flash", { reasoning_effort: "on" }).reasoning_effort, "high", "未知/开启类取值按官方开思考档归一");
-    // 客户端发别名（glm-5.3）也要命中：归一跑在 mapModel 之后的 id 上
+
     assert.strictEqual(rBody("glm-5.3", { reasoning_effort: "off" }).reasoning_effort, "low");
   });
 
@@ -212,7 +196,7 @@ async function T(name, fn) {
     assert.strictEqual(out.temperature, 0.3, "其它标准字段原样透传");
   });
 
-  // 恢复真实 fetch
+
   global.fetch = realFetch;
   stubRoutes = [];
   stubCalls = [];

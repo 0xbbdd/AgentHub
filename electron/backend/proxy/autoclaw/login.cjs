@@ -8,17 +8,12 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · AutoClaw 登录协议（协议事实：登录 + oauth 实测）
-//
-// 国内版 = 手机验证码两跳（send-code / agent-login/）；国际版 = OAuth 三跳
-// （captcha-config → zai-oauth-url 带 ali_captcha_verify_param → 浏览器登录 → zai-oauth-login）。
-// 上游错误码是**人话翻译层**：631002 实义是「缺风控验证」、630014 是「验证码校验未通过」，
-// 直接透传原文会把用户引向完全错误的方向。
+
 "use strict";
 
 const headersMod = require("./headers.cjs");
 
-/** 上游错误码 → 用户可读文案（登录 / oauth 错误表） */
+
 const LOGIN_ERR_MESSAGES = {
   400001: "请求参数有误，请检查手机号与验证码格式后重试",
   630101: "获取验证码过于频繁，请稍后再试",
@@ -28,30 +23,25 @@ const LOGIN_ERR_MESSAGES = {
   631002: "本次登录缺少风控验证（验证码未通过或已过期），请重新点击登录再试一次",
 };
 
-/** 上游 {code,msg|message} 响应 → 翻译后的失败（message 优先走错误码表，其次上游原文） */
+
 function translateError(data, fallback) {
   const code = Number(data && data.code);
   if (code && LOGIN_ERR_MESSAGES[code]) return LOGIN_ERR_MESSAGES[code];
   return String((data && (data.msg || data.message)) || fallback || `请求失败（HTTP 层 code=${code}）`);
 }
 
-/** 手机号归一：去空白/连字符、去 +86/86 前缀；必须是 11 位 1[2-9] 开头（不合法返回空串） */
+
 function normalizePhone(input) {
   let s = String(input || "").replace(/[\s-]/g, "");
   s = s.replace(/^\+86/, "").replace(/^86(?=1[2-9])/, "");
   return /^1[2-9]\d{9}$/.test(s) ? s : "";
 }
 
-/** device_id：32 字节密码学随机 → 64 位小写十六进制（官方是公钥 SHA-256，服务端只当不透明串） */
+
 function newDeviceId() {
   return require("node:crypto").randomBytes(32).toString("hex");
 }
 
-/**
- * 国内版发验证码：POST {userapi}/userapi/v1/agent-send-code（匿名签名头，token 空串）。
- * 成功判据：code==0 **且** data.result===true（result 假也算失败）。**不带 device_id 实测 400001**。
- * 返回 { ok, deviceId } / { ok:false, message }。
- */
 async function sendSmsCode(env) {
   const { cfg, httpJson } = env;
   const phone = normalizePhone(env.phone);
@@ -70,11 +60,6 @@ async function sendSmsCode(env) {
   return { ok: true, deviceId, phone };
 }
 
-/**
- * 国内版登录：POST {userapi}/userapi/v1/agent-login/（结尾斜杠是上游要求）。
- * code 必须是 **JSON number**——传字符串上游回 400001「请求数据有问题」。
- * 登录沿用发码时的 device_id。成功 { ok, token, refreshToken, deviceId, phoneTail }。
- */
 async function smsLogin(env) {
   const { cfg, httpJson } = env;
   const phone = normalizePhone(env.phone);
@@ -102,10 +87,6 @@ async function smsLogin(env) {
   };
 }
 
-/**
- * 国际版风控配置：POST {userapi}/userapi/overseasv1/oauth-captcha-config。
- * 上游 data {enabled, region, prefix, scene_id, captcha_supplier} → 归一 sceneId/supplier 驼峰。
- */
 async function oauthCaptchaConfig(env) {
   const { cfg, httpJson } = env;
   const base = String(cfg.userapiBase || "").replace(/\/+$/, "");
@@ -128,18 +109,13 @@ async function oauthCaptchaConfig(env) {
   };
 }
 
-/** OAuth 路径族：zai / google 两变体 */
+
 function oauthPaths(cfg, vendor) {
   return vendor === "google"
     ? { url: cfg.oauthGoogleUrlPath || "/userapi/overseasv1/google-oauth-url", login: cfg.oauthGoogleLoginPath || "/userapi/overseasv1/google-oauth-login", callback: "/auth/callback-google" }
     : { url: cfg.oauthUrlPath || "/userapi/overseasv1/zai-oauth-url", login: cfg.oauthLoginPath || "/userapi/overseasv1/zai-oauth-login", callback: "/auth/callback-zai" };
 }
 
-/**
- * OAuth 第②跳：验证串换授权地址。captchaVerifyParam（前端阿里云 SDK 产物）原样转交上游
- * ali_captcha_verify_param——网关不解析。631002/630014 在此翻译（参数校验顺序实测：
- * 先验验证码、后验 navigate_uri）。
- */
 async function oauthStart(env) {
   const { cfg, httpJson } = env;
   const param = String(env.captchaVerifyParam || "").trim();
@@ -164,10 +140,6 @@ async function oauthStart(env) {
   return { ok: true, oauthUrl, deviceId, callbackPath: paths.callback, loginPath: paths.login };
 }
 
-/**
- * OAuth 第③跳：授权码换 token（本步**不需要**验证码——假 code 回 631001 而非 630014）。
- * navigate_uri 必须与第②跳逐字相同。成功 { ok, token, refreshToken, userId, userName }。
- */
 async function oauthExchange(env) {
   const { cfg, httpJson } = env;
   const paths = oauthPaths(cfg, env.vendor);
@@ -197,7 +169,7 @@ async function oauthExchange(env) {
   };
 }
 
-/** best-effort 邮箱回填（user-profile 的 source_id 固定 autotyper）。失败返回空串 */
+
 async function fetchUserEmail(env) {
   const { cfg, httpJson } = env;
   try {
@@ -211,7 +183,7 @@ async function fetchUserEmail(env) {
       const d = r.data.data && typeof r.data.data === "object" ? r.data.data : {};
       return String(d.email || "").trim();
     }
-  } catch { /* best-effort */ }
+  } catch {   }
   return "";
 }
 

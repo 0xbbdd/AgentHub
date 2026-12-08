@@ -1,4 +1,4 @@
-// 开机自启：Windows/macOS 走 Electron 登录项；Linux 写 XDG autostart 桌面文件。
+
 "use strict";
 
 const fs = require("node:fs");
@@ -22,7 +22,7 @@ function executablePath(app) {
   if (process.env.APPIMAGE) return process.env.APPIMAGE;
   try {
     if (app && typeof app.getPath === "function") return app.getPath("exe");
-  } catch { /* 非 Electron 环境回退到当前进程 */ }
+  } catch {   }
   return process.execPath;
 }
 

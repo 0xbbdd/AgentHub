@@ -15,9 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 自测脚本（P0 全链路）：分词、写入、索引、检索、失效、回收站、项目归类、digest。
-// 用法：ELECTRON_RUN_AS_NODE=1 electron.exe tools/memory-smoke.cjs [--root <dir>]
-// 不依赖 Electron API，用系统 Node 亦可运行（node:sqlite 需 Node ≥22）。
 "use strict";
 
 const fs = require("fs");
@@ -57,8 +54,6 @@ async function main() {
   const svc = new MemoryService(root, cfg, { deviceId: "dev_smoke", onEvent: () => {} }).init();
   const events = [];
 
-  // 项目 slug 会被 sanitizeSlug 做大小写折叠（NTFS 不区分大小写，见 layout.cjs）：写入时给展示名，
-  // 落盘目录 / 检索过滤 / 台账 slug 一律用折叠后的 slug
   const PROJ = "0xbbdd--AgentHub";
   const PROJ_SLUG = "0xbbdd--agenthub";
 

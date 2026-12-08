@@ -9,7 +9,7 @@
   ============================================================
 -->
 <script setup lang="ts">
-// 技能仓库 · 仪表盘：中央技能库与各工具连接状态总览
+
 import { ref, onMounted } from "vue";
 import { getOverview, adoptHubSkill, type Overview } from "../../api/ipc";
 import { useAppStore } from "../../stores/app";

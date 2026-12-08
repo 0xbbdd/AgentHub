@@ -23,7 +23,7 @@ const day = computed(() => props.data.find((x) => x.date === props.date));
 const total = computed(() => (day.value ? day.value.total : 0));
 const cost = computed(() => (day.value && day.value.cost != null ? day.value.cost : null));
 const currency = computed(() => app.config.billing?.displayCurrency || "CNY");
-// 缓存命中率：与总览卡片同口径 cacheRead/input（input 含 cache_read），当日无调用时显示 —
+
 const hitRate = computed(() => {
   const d = day.value;
   if (!d || !d.callCount) return null;
@@ -35,7 +35,7 @@ const cacheReadTokens = computed(() => day.value?.cacheReadTokens ?? 0);
 const billingOn = computed(() => !!app.config.billing?.enabled);
 const hasDay = computed(() => !!day.value && (day.value.total > 0 || callCount.value > 0));
 
-// 次级指标卡片：费用（开启计费才显示）/ 缓存命中率 / 调用次数，缺一行时栅格自动等宽
+
 const cells = computed(() => {
   const out: { key: string; label: string; val: string; foot: string }[] = [];
   if (billingOn.value && cost.value !== null) {
@@ -51,10 +51,10 @@ const cells = computed(() => {
   return out;
 });
 
-// 打开瞬间重流动画：内容块错落上浮
+
 const animKey = computed(() => `${props.show}-${props.date}`);
 
-// Esc 关闭（与遮罩点击同语义）
+
 function onKeydown(e: KeyboardEvent) {
   if (e.key === "Escape" && props.show) emit("close");
 }
@@ -87,7 +87,7 @@ onUnmounted(() => {
       </div>
 
       <div class="dm-body" :key="animKey">
-        <!-- 当日消耗主数值：accent 渐弱底衬托 -->
+
         <div class="dm-hero" style="--i: 0">
           <div class="dm-hero-top">
             <span class="dm-hero-label">当日消耗</span>
@@ -96,7 +96,7 @@ onUnmounted(() => {
           <span class="dm-hero-val">{{ formatToken(total) }}<small> token</small></span>
         </div>
 
-        <!-- 次级指标栅格 -->
+
         <div class="dm-grid">
           <div v-for="(c, i) in cells" :key="c.key" class="dm-cell" :style="{ '--i': i + 1 }">
             <span class="dm-cell-label">{{ c.label }}</span>
@@ -114,8 +114,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-/* Teleport 到 body，scoped 样式照常生效（组件内元素带 data-v 属性）；
-   不依赖 sync.css 的后代选择器，避免同元素双类坑 */
 
 .dm-overlay {
   position: fixed;
@@ -154,7 +152,7 @@ onUnmounted(() => {
   transform: translate(-50%, -50%) scale(1);
 }
 
-/* ===== 头部：日期主标题 + 类别小字 + 圆形关闭钮 ===== */
+
 .dm-head {
   display: flex;
   align-items: center;
@@ -201,7 +199,7 @@ onUnmounted(() => {
   padding: 14px 16px 16px;
 }
 
-/* ===== 主数值卡 ===== */
+
 .dm-hero {
   padding: 14px 16px 13px;
   border-radius: var(--r-ctl, 12px);
@@ -245,7 +243,7 @@ onUnmounted(() => {
   margin-left: 3px;
 }
 
-/* ===== 次级指标栅格：等宽自适应 ===== */
+
 .dm-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
@@ -287,7 +285,7 @@ onUnmounted(() => {
   margin: 12px 2px 0;
 }
 
-/* 内容块错落上浮 */
+
 @media (prefers-reduced-motion: no-preference) {
   .dm-modal.show .dm-hero,
   .dm-modal.show .dm-cell,

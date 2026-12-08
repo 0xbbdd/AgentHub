@@ -8,30 +8,14 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 小浣熊账号 ID（uid）解析自测：JWT 里到底该取哪个 claim
-//
-// 背景（2026-10-14 用**真实 token** 解出 claim 核实）：
-//   小浣熊 access/refresh JWT 的 payload：
-//     iss = "xiaohuanxiong.com/iam"      ← **签发方**，对所有账号都是同一个常量，**不是**账号 ID
-//     sub = "pu-00000000-0000-0000-…"    ← **账号 ID**（每个账号稳定且唯一）—— 要的是它
-//     sid = "ses-00000000-…"             ← 登录**会话** ID，每次登录都变
-//     jti = "ak-00000000-…"              ← 本次 token 的 ID
-//   而 tokenUid 原先取 `iss || sid`，两个都错且各错一个方向：
-//     · 取 iss ⇒ 所有账号 uid 相同 ⇒ discovery 的 find(a => a.uid === uid) 恒命中「已存在」
-//       ⇒ **号池里加不进第二个小浣熊号**（每次登录只更新既有那条，不新增）
-//     · 取 sid ⇒ 每次登录都变 ⇒ 每次都新增一条（用户得手动删）
-//   跨机更糟：号池合并键是 channel:uid ⇒ 不同机器上的不同账号 uid 全同
-//   ⇒ 被当成同一个账号互相覆盖凭据 ⇒ **多机掉登录**。
-//
-// 跑法（与其它自测一致，需 Electron 的 Node）：
-//   ELECTRON_RUN_AS_NODE=1 "node_modules/electron/dist/electron.exe" tools/proxy-raccoon-uid-selftest.cjs
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const assert = require("node:assert");
 
-// 沙箱：绝不碰真实号池与真实配置
+
 const SANDBOX = fs.mkdtempSync(path.join(os.tmpdir(), "raccoon-uid-selftest-"));
 process.env.AGENTHUB_DATA_DIR = SANDBOX;
 process.env.APPDATA = SANDBOX;
@@ -39,13 +23,13 @@ process.env.APPDATA = SANDBOX;
 const ROOT = path.join(__dirname, "..");
 const raccoonAuth = require(path.join(ROOT, "electron/backend/proxy/raccoonAuth.cjs"));
 
-// ---- 造一个像真小浣熊那样的 JWT（三段，payload 带 iss/sub/sid/jti）----
+
 const b64u = (o) => Buffer.from(JSON.stringify(o)).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const jwt = (payload) => [b64u({ alg: "RS256", typ: "JWT" }), b64u(payload), "signature"].join(".");
 const RACCOON_ISS = "xiaohuanxiong.com/iam";
 const tokenFor = (sub, sid) => jwt({ sid, ver: 0, iss: RACCOON_ISS, sub, aud: ["xiaohuanxiong.com"], exp: 1794578621, nbf: 1791986616, iat: 1791986621, jti: "ak-" + sid.slice(4) });
 
-// 旧实现（沿用改前的代码），用于反向对照：证明旧行为确实是坏的
+
 const oldTokenUid = (token) => {
   const p = String(token || "").trim().split(".");
   if (p.length < 2) return "";
@@ -70,7 +54,7 @@ console.log("\n=== T2 两个不同账号必须得到不同 uid（否则号池加
   const A = tokenFor("pu-00000000-0000-0000-0000-000000000000", "ses-aaaa");
   const B = tokenFor("pu-11111111-1111-1111-1111-111111111111", "ses-bbbb");
   ok("T2a 新实现：不同账号 → 不同 uid", raccoonAuth.tokenUid(A) !== raccoonAuth.tokenUid(B), raccoonAuth.tokenUid(A) + " vs " + raccoonAuth.tokenUid(B));
-  // 反向对照：旧实现在同一组 token 上必然撞车
+
   ok("T2b 反向对照：旧实现（iss||sid）两个账号 uid 相同 = 加不进第二个号", oldTokenUid(A) === oldTokenUid(B) && oldTokenUid(A) === RACCOON_ISS, oldTokenUid(A) + " vs " + oldTokenUid(B));
 }
 
@@ -81,7 +65,7 @@ console.log("\n=== T3 同一账号重新登录（sid 变了）uid 必须不变 =
   const t2 = tokenFor(sub, "ses-zzzz");
   ok("T3a 新实现：sid 变化不影响 uid", raccoonAuth.tokenUid(t1) === raccoonAuth.tokenUid(t2), raccoonAuth.tokenUid(t1) + " vs " + raccoonAuth.tokenUid(t2));
   ok("T3b 反向对照：旧实现取 sid 兜底时会每次新增（此例取 iss 恒同，故仅断言其等于常量）", oldTokenUid(t1) === RACCOON_ISS);
-  // 没有 iss 的极端形态：旧实现会退回 sid（每次登录都变）
+
   const noIss1 = jwt({ sid: "ses-1", sub: "pu-x" });
   const noIss2 = jwt({ sid: "ses-2", sub: "pu-x" });
   ok("T3c 反向对照：无 iss 时旧实现取 sid ⇒ 两次登录 uid 不同（= 每次新增一条）", oldTokenUid(noIss1) !== oldTokenUid(noIss2), oldTokenUid(noIss1) + " vs " + oldTokenUid(noIss2));
@@ -117,9 +101,7 @@ console.log("\n=== T6 一次性迁移：历史行 uid 由域名纠正为 sub ===
 
 console.log("\n=== T7 口径一致：scanRaccoon / ideswitch 与 tokenUid 必须同一条链 ===");
 {
-  // 这条守卫来自真实返工：只改 tokenUid 与登录落库、漏改 scanRaccoon 时，同一条凭据
-  // 「本机扫描入池」与「OAuth 登录落库」会算出两个不同 uid —— 同一账号在号池里出现两条，
-  // 且 store.open() 的一次性历史纠正会被下一次扫描重新打回域名形态（来回震荡，修不干净）。
+
   const disc = fs.readFileSync(path.join(ROOT, "electron/backend/proxy/discovery.cjs"), "utf8");
   const ide = fs.readFileSync(path.join(ROOT, "electron/backend/proxy/ideswitch.cjs"), "utf8");
   ok("T7a scanRaccoon 与 tokenUid 同链（sub → uid → id → iss）",

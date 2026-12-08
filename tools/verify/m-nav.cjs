@@ -8,10 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-/**
- * 记忆中枢 · 跨 Tab 联动与导航状态机自动化单测
- * 纯 Node.js，零 GUI
- */
+
 "use strict";
 
 const fs = require("fs");
@@ -35,7 +32,7 @@ function runCheck(isAssert = false) {
     return false;
   }
 
-  // 1. 纯函数模块测试 (src/stores/memory-nav.ts)
+
   const navTsPath = path.join(ROOT, "src/stores/memory-nav.ts");
   if (fs.existsSync(navTsPath)) {
     const content = fs.readFileSync(navTsPath, "utf8");
@@ -43,7 +40,7 @@ function runCheck(isAssert = false) {
     const hasResolveNav = /function\s+resolveMemNav/.test(content);
     assertCheck("memory-nav.ts 源码定义 pickReviewTab 与 resolveMemNav 函数", hasPickTab && hasResolveNav);
 
-    // 提取纯 JS 逻辑并执行严格测试用例
+
     try {
       const jsCode = content
         .replace(/export\s+type\s+[\s\S]*?;/g, "")
@@ -75,7 +72,7 @@ function runCheck(isAssert = false) {
     assertCheck("src/stores/memory-nav.ts 存在", false, "文件尚未创建");
   }
 
-  // 2. 静态代码断言：gotoReview 不直接赋值 activePage
+
   const memStorePath = path.join(ROOT, "src/stores/memory.ts");
   if (fs.existsSync(memStorePath)) {
     const memStoreContent = fs.readFileSync(memStorePath, "utf8");
@@ -94,7 +91,7 @@ function runCheck(isAssert = false) {
     );
   }
 
-  // 3. 静态代码断言：MemReviewPanel total 与 store 同源
+
   const panelPath = path.join(ROOT, "src/components/memory/MemReviewPanel.vue");
   if (fs.existsSync(panelPath)) {
     const panelContent = fs.readFileSync(panelPath, "utf8");
@@ -106,7 +103,7 @@ function runCheck(isAssert = false) {
     );
   }
 
-  // 4. 静态代码断言：memory.css 清除 .is-2nd 死代码
+
   const cssPath = path.join(ROOT, "src/styles/memory.css");
   if (fs.existsSync(cssPath)) {
     const cssContent = fs.readFileSync(cssPath, "utf8");
@@ -114,7 +111,7 @@ function runCheck(isAssert = false) {
     assertCheck("memory.css 清除死代码 .is-2nd", !hasIs2nd, "仍存在 .is-2nd 规则");
   }
 
-  // 5. 静态代码断言：BrowseView browseViewHint 告警与兜底
+
   const browsePath = path.join(ROOT, "src/views/memory/BrowseView.vue");
   if (fs.existsSync(browsePath)) {
     const browseContent = fs.readFileSync(browsePath, "utf8");

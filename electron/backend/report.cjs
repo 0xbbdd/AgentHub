@@ -8,7 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 每次同步固定骨架写一份 MD 报告到 reports/
+
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
@@ -97,7 +97,7 @@ function writeSyncReport(result) {
   }
   lines.push("");
 
-  // 同秒撞名（watch 自动同步与手动同步同秒完成）：追加 -2/-3 后缀，报告不互相覆盖
+
   let file = path.join(hub.reportsDir(), reportFileName(now));
   for (let i = 2; fs.existsSync(file) && i < 100; i++) {
     file = path.join(hub.reportsDir(), reportFileName(now).replace(/\.md$/, `-${i}.md`));
@@ -107,7 +107,7 @@ function writeSyncReport(result) {
   return file;
 }
 
-// 报告只保留最近 limit 份，超出按文件名时间序删除最早的（与列表页排序同口径）
+
 function pruneReports(prefix, limit) {
   const dir = hub.reportsDir();
   if (!fs.existsSync(dir)) return;
@@ -116,7 +116,7 @@ function pruneReports(prefix, limit) {
     try {
       fs.unlinkSync(path.join(dir, f));
     } catch {
-      /* 单份删除失败不阻断报告写入 */
+
     }
   }
 }
@@ -132,14 +132,14 @@ function listReports(limit, prefix = "sync-") {
 }
 
 function readReport(file) {
-  // 只让读 reports 目录里的东西
+
   const dir = hub.reportsDir();
   const p = path.join(dir, path.basename(file));
   if (!p.startsWith(dir)) throw new Error("非法路径");
   return fs.readFileSync(p, "utf-8");
 }
 
-// WebDAV 跨设备同步报告（文件名 webdav-*.md，与本地同步 sync-*.md 区分）
+
 function writeRemoteSyncReport(result) {
   hub.ensureHub();
   const now = new Date();

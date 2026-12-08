@@ -8,17 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 自定义模型提供商自测：node scripts/test-custom-provider.cjs
-// 用 AGENTHUB_DATA_DIR 造临时库 + 假上游 + 测试端口，不碰真实数据、不碰用户自己的 9527。
-//
-// 这份闸守的是「用户自己加一个上游」这件事里最容易静默错的几条：
-//   ① 校验只在写入侧做一次（两处拼接口径迟早漂）；
-//   ② 提供商的模型**只以 slug/model 出现在目录里**，绝不出现裸名——否则一条自建条目就能
-//      在 /v1/models 里顶掉内置池的同名模型；
-//   ③ 裸名兜底必须「内置优先 + 歧义不猜」；
-//   ④ 改完配置不必重启（动态适配器实例缓存以 updated_at 为键）；
-//   ⑤ 提供商是 API Key 直连：没有余额概念，三条额度刷新入口都得跳过它；
-//   ⑥ 探测不动号池状态（不打冷却、不记流水、不动 lastUsed）。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -43,18 +33,18 @@ function ok(cond, name, extra) {
   else { failed++; console.log(`  \u2717 ${name}${extra !== undefined ? ` → got ${JSON.stringify(extra)}` : ""}`); }
 }
 const GW = 19581;
-const UP = 19582;   // 提供商一号假上游
-const UP2 = 19583;  // 换地址用的二号假上游（验「不必重启」）
+const UP = 19582;
+const UP2 = 19583;
 
-// ===== ① 校验层（纯函数，不出网） =====
+
 console.log("① base_url 归一：写入侧就存成规范值");
 {
   const cases = [
     ["https://a.one/api/openai/v1", "https://a.one/api/openai"],
     ["https://a.one/api/openai/v1/", "https://a.one/api/openai"],
     ["https://a.one/v1/chat/completions", "https://a.one"],
-    ["https://a.one/api/openai/v1/v1", "https://a.one/api/openai"], // 剥到不动为止
-    ["https://a.one/chat/completions", "https://a.one/chat/completions"], // 完整端点形态：不剥
+    ["https://a.one/api/openai/v1/v1", "https://a.one/api/openai"],
+    ["https://a.one/chat/completions", "https://a.one/chat/completions"],
   ];
   for (const [raw, want] of cases) {
     const r = provider.normalizeBaseUrl(raw);
@@ -90,8 +80,6 @@ console.log("\n② 模型清单 / 别名 / 档位 / 自定义头与 body");
 
   ok(provider.normalizeModels([{ model: "a", unknownField: 1 }]).ok && !("unknownField" in provider.normalizeModels([{ model: "a", unknownField: 1 }]).models[0]), "白名单之外的键一律丢掉：留着只会让人以为生效了");
 
-  // 模型名与别名必须各记一份集合：合成一个时，后一个模型的**名字**恰好等于前一个模型的
-  // **别名**会被去重分支静默吃掉（条目消失、没有任何提示），用户只看到「配了却没生效」
   const nameHitsAlias = provider.normalizeModels([{ model: "glm", aliases: ["glm-air"] }, { model: "glm-air" }]);
   ok(nameHitsAlias.ok === false && /别名/.test(nameHitsAlias.message || ""), "模型名撞前面某条目的别名 → 拒（不静默丢条目）", nameHitsAlias);
   ok(provider.normalizeModels([{ model: "glm", aliases: ["glm-air"] }, { model: "GLM" }]).ok === true, "同一个模型写两遍（大小写不同）仍是宽容去重，不是错误");
@@ -123,7 +111,7 @@ console.log("\n③ 标识规矩与防遮蔽");
   ok(provider.create({ ...base, id: "v1" }).ok === false, "保留名 v1 不许占用（会让 /v1/models 解析歧义）");
   ok(provider.create({ ...base, id: "auto" }).ok === false, "保留名 auto 不许占用");
 
-  // 目录里已有 `kimi/k2` 这条内置模型时，slug=kimi 会让它的 id 与提供商前缀无法区分
+
   const file = path.join(rules.rulesDir(), "catalog.json");
   fs.writeFileSync(file, JSON.stringify({ trae: { syncedAt: 1, models: [{ id: "kimi/k2" }] } }), "utf8");
   rules.reload("catalog.json");
@@ -164,12 +152,12 @@ console.log("\n④ Key 管理");
   ok(provider.removeKey("not-an-account").ok === false, "账号不存在时如实回错");
   const builtinAcc = store.addAccount({ channel: "trae", name: "内置号", token: "sk-builtin" });
   ok(provider.removeKey(builtinAcc).ok === false, "内置渠道的账号不许从提供商入口删（不属于任何提供商）");
-  store.removeAccount(builtinAcc); // 立刻清掉：留着它，⑨ 的全量刷新会拿它去打真实上游
+  store.removeAccount(builtinAcc);
   ok(provider.removeKey(k1.id).ok === true, "提供商的 Key 能删");
   provider.remove("relkey");
 }
 
-// ===== 假上游 =====
+
 function fakeUpstream(port, opts) {
   const o = opts || {};
   const seen = [];
@@ -189,8 +177,8 @@ function fakeUpstream(port, opts) {
       const b = JSON.parse(raw || "{}");
       seen.push({ path: url, auth: String(req.headers.authorization || ""), xkey: String(req.headers["x-a"] || ""), model: b.model, stream: b.stream, body: b });
       const ch = (d, f, u) => `data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", created: 1, model: b.model, choices: [{ index: 0, delta: d, finish_reason: f || null }], ...(u ? { usage: u } : {}) })}\n\n`;
-      // 整包回 JSON 的两种形态（正常应答 / 把欠费写成错误体）：内容类型必须在 writeHead 一次定下，
-      // 先 writeHead 再 setHeader 会抛 ERR_HTTP_HEADERS_SENT 把假上游打穿
+
+
       if (b.model === "whole" || b.model === "owe") {
         res.writeHead(200, { "content-type": "application/json" });
         if (b.model === "owe") { res.end(JSON.stringify({ error: { message: "余额不足，请充值" } })); return; }
@@ -213,7 +201,7 @@ function parseSse(text) {
       if (line.startsWith("data:")) {
         const s = line.slice(5).trim();
         if (s === "[DONE]") continue;
-        try { out.push(JSON.parse(s)); } catch { /* 非 JSON 帧交给别的断言判 */ }
+        try { out.push(JSON.parse(s)); } catch {   }
       }
     }
   }
@@ -221,12 +209,12 @@ function parseSse(text) {
 }
 
 let GWKEY = { secret: "" };
-// 裸名兜底开关：settings 是每次请求重读的闭包，翻转这个变量即等价于用户在配置里改了一档
+
 let BARE_ON = true;
 function chat(body, keyOrNone) {
   return new Promise((resolve, reject) => {
     const req = http.request(
-      // agent:false —— 网关重启/换绑后复用同一 host:port 的旧 socket 会直接 ECONNRESET（闸自己的基础设施坑）
+
       { host: "127.0.0.1", port: GW, path: "/v1/chat/completions", method: "POST",
         headers: { "content-type": "application/json", authorization: "Bearer " + (keyOrNone === undefined ? GWKEY.secret : keyOrNone) }, agent: false },
       (res) => {
@@ -259,7 +247,7 @@ function listModels() {
   store.open();
   GWKEY = store.createKey({ name: "provider-e2e", route: "auto" });
 
-  // ===== ⑤ 模型名解析（纯函数层） =====
+
   console.log("\n⑤ 模型名解析：前缀直达 / 裸名兜底");
   {
     provider.create({ id: "p1", baseUrl: `http://127.0.0.1:${UP}/v1`, models: [{ model: "gpt-x", upstream: "glm-4.7", aliases: ["gpt-y"] }], extraHeaders: { "x-a": "relay-tag" } });
@@ -276,7 +264,7 @@ function listModels() {
     provider.update("off", { enabled: false });
     ok(provider.parseModelRef("off/z-model") === null, "停用后前缀彻底失效（不能被选中）");
 
-    // 内置优先：拿目录里真实存在的一条内置裸名当探针（不硬编码模型名——目录改名时这条判据不该跟着漂）
+
     const builtinName = adapters.mergedModels().map((m) => m.id).find((id) => !id.includes("/") && adapters.modelOwners(id).length);
     ok(!!builtinName, "夹具前提：内置目录里确实有可被认领的裸名", builtinName);
     provider.create({ id: "p3", baseUrl: `http://127.0.0.1:${UP}/v1`, models: [builtinName] });
@@ -294,7 +282,7 @@ function listModels() {
   }));
   ok(sr.ok === true && sr.port === GW, "网关在测试端口起来", sr);
 
-  // ===== ⑥ 端到端路由 =====
+
   console.log("\n⑥ 端到端：前缀请求打到该提供商，并把上游真名换掉");
   {
     up.seen.length = 0;
@@ -364,9 +352,7 @@ function listModels() {
     const beforeUsage = store.recentRequests(50).length;
     const p = await provider.probe({ id: "p1", accountId: acc.id, baseUrl: `http://127.0.0.1:${UP2}/v1`, model: "gpt-x" });
     ok(p.ok === true && /你好/.test(p.sample || ""), "从号池挑一把 Key 就能探（明文不过渲染层）", p);
-    // 别名也是清单里的入口：探测必须与真实请求共用同一张映射表，
-    // 否则"探测失败但真实请求成功"会把用户引向改错方向。判据落在"上游确实收到新一次请求、
-    // 且收到的是真名"——只断 ok 或只看最后一条 seen 都可能在"根本没出网"时假绿
+
     const seenBefore = up2.seen.length;
     await provider.probe({ id: "p1", accountId: acc.id, baseUrl: `http://127.0.0.1:${UP2}/v1`, model: "gpt-y" });
     ok(up2.seen.length === seenBefore + 1 && up2.seen[seenBefore].model === "glm-4.7", "拿别名探测同样命中清单，且上游收到的是条目里配的真名", up2.seen[seenBefore]);
@@ -384,9 +370,9 @@ function listModels() {
 
   console.log("\n⑪ 拉模型目录");
   {
-    // p1 的地址在 ⑧ 已被改到 UP2，这里断言的自然是那一个新地址收到的头
+
     up2.modelsSeen.length = 0;
-    // p1 的地址在 ⑧ 已被改到 UP2，这里断言的自然是那一个新地址收到的头
+
     up2.modelsSeen.length = 0;
     const r = await provider.fetchModels("p1");
     ok(r.ok === true && JSON.stringify(r.models) === '["up-1","up-2","up-3"]', "GET /v1/models 的三种字段名都认（id/model/name）", r);
@@ -396,7 +382,7 @@ function listModels() {
     provider.create({ id: "nom", baseUrl: `http://127.0.0.1:${UP}/v1`, models: [] });
     const noKey = await provider.fetchModels("nom");
     ok(noKey.ok === false && /Key/.test(noKey.message || ""), "一把 Key 都没有时说得清要先加 Key", noKey);
-    // 上游没开模型目录接口（404）：文案必须指向「手填」，否则用户只会对着一个 HTTP 404 猜下一步
+
     const four = http.createServer((req, res) => { res.writeHead(404, { "content-type": "application/json" }); res.end("{}"); });
     await new Promise((r) => four.listen(19584, "127.0.0.1", r));
     provider.create({ id: "nomod", baseUrl: "http://127.0.0.1:19584/v1", models: [] });
@@ -413,12 +399,12 @@ function listModels() {
     provider.addKey("owep", { key: "sk-owe1" });
     const r = await chat({ model: "owep/owe", messages: [{ role: "user", content: "hi" }], stream: true });
     const row = store.recentRequests(10).find((x) => /owe/.test(String(x.model)));
-    // 判据落在「流里有 error 对象」而不是上游那句文案：头已提交，状态码改不动，错误只能按流内下发；
-    // 文案此刻已被网关换成自己的聚合措辞，钉原文等于钉一条随时会改的字符串
+
+
     ok(/"error"\s*:\s*\{/.test(r.text), "欠费错误以流内 error 对象到达客户端（不是静默的空回答）", r.text.slice(-200));
     ok(row && row.status === 402, "流水记的是 402 而不是 200/502：只有 402 会走「切号 + planLimit」这条既有链路", row && [row.model, row.status, row.error]);
     ok(store.accountRows("owep")[0].cool_until > 0, "欠费的那把 Key 进了冷却（不冷却就等于当好 Key 反复打）", store.accountRows("owep")[0].cool_until);
-    // 正对照：同一条判据对正常应答必须为假，否则上面那条是恒真断言
+
     const healthy = await chat({ model: "p1/gpt-x", messages: [{ role: "user", content: "hi" }], stream: true });
     ok(!/"error"\s*:\s*\{/.test(healthy.text), "正常应答的流里没有 error 对象（上一条判据不是恒真）", healthy.text.slice(-120));
     provider.remove("owep");
@@ -458,10 +444,6 @@ function listModels() {
   ok(store.listProviders().length === 0, "清理后没有残留提供商", store.listProviders().map((x) => x.id));
   ok(store.channelList().every((c) => c.kind === "builtin"), "提供商删干净后路由视图回到内置集合", store.channelList().map((c) => c.id));
 
-  // ===== 补充·上游错误分类：限流与欠费必须分开 =====
-  // 原来只按裸 "quota" 判 402，把 "rate limit quota exceeded" 这类限流也算成欠费 →
-  // planLimit → pool.coolAccount("credit") 把账号冷却到次日 04:00。一个只是被限流的好号
-  // 被按「没余额」静默跳过一整天，池子可用容量骤降。中转站大量用这种措辞。
   console.log("\n补充·上游错误分类：限流（429）与欠费（402）必须分开");
   {
     const st = adapters.statusFromCompatError;

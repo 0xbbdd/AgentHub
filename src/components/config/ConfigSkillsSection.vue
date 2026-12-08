@@ -8,9 +8,7 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 技能仓库 · 配置页（右上「配置」按钮切换的模块页）：工具适配器 / 同步与去重 / 调度 / 回收站 / 危险区
-     内容承接原技能仓库「模块设置页」（sk- 版式）；页面内的二级子板块 tab 在这里切换；
-     WebDAV 服务器在左下角「设置 · WebDAV 同步」配置，中央仓库跨设备同步在「WebDAV 同步」页 -->
+
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { ElMessageBox } from "element-plus";
@@ -21,10 +19,10 @@ import type { AppConfig, ToolRow, TrashRow, ProbeRow } from "../../types";
 
 const app = useAppStore();
 
-// 页面内的二级子板块：工具适配器 / 同步与调度 / 回收站与危险区
+
 const tab = ref<"tools" | "sync" | "data">("tools");
 
-// 表单独立持一份磁盘配置快照（技能仓库的字段都在这份上改），保存时整份回写并同步 store
+
 const skCfg = ref<AppConfig | null>(null);
 const skTools = ref<ToolRow[]>([]);
 const skTrash = ref<TrashRow[]>([]);
@@ -32,21 +30,21 @@ const skHubDir = ref("%USERPROFILE%\\.agent_skills");
 const skMsg = ref("");
 const skSaving = ref(false);
 
-// ---- 工具适配器：扫描发现 / 手动新增 ----
+
 const probeOpen = ref(false);
 const probeLoading = ref(false);
 const probed = ref<ProbeRow[]>([]);
 
 const manualOpen = ref(false);
 const manual = ref({ name: "", id: "", path: "" });
-const idTouched = ref(false); // 用户手动改过 id 后，改名字就不再覆盖它
+const idTouched = ref(false);
 
-// 名字改了就联动生成 id，除非用户已经自己改过 id
+
 function onNameInput() {
   if (!idTouched.value) manual.value.id = slugId(manual.value.name);
 }
 
-// 每次激活都重新拉磁盘配置，避免其它入口改完这里显示旧值
+
 const active = computed(() => app.activeModule === "skills" && app.activePage === "config");
 watch(active, (v) => { if (v) loadSkillsSettings(); }, { immediate: true });
 
@@ -54,7 +52,7 @@ async function loadSkillsSettings() {
   try {
     skCfg.value = await api.loadConfig();
     skTools.value = (await api.listTools()) || [];
-    // 旧配置里工具条目可能没存 name，按后端解析结果补齐，让卡片显示默认名
+
     for (const t of skTools.value) {
       const tc = skCfg.value?.tools?.[t.id];
       if (tc && !tc.name) tc.name = t.name;
@@ -74,7 +72,7 @@ async function saveSkillsSettings() {
     const r = await api.saveConfig(skCfg.value);
     skMsg.value = r?.ok ? "设置已保存，同步中心重新扫描后生效" : r?.message || "保存失败";
     if (r?.ok) {
-      // 回写 store 里的共享配置（主题 / 调度等字段同一份），并刷新全站工具显示名
+
       Object.assign(app.config, JSON.parse(JSON.stringify(skCfg.value)));
       skTools.value = (await api.listTools()) || [];
       await app.refreshTools();
@@ -86,7 +84,7 @@ async function saveSkillsSettings() {
   }
 }
 
-// 名称转 id：英文数字连字符保留，其余压成 -，给手动新增当默认值，用户可改
+
 function slugId(name: string): string {
   const s = name
     .toLowerCase()
@@ -116,7 +114,7 @@ function adopt(row: ProbeRow) {
   if (!skCfg.value) return;
   let id = row.suggestId;
   let n = 2;
-  while (skCfg.value.tools[id]) id = `${row.suggestId}-${n++}`; // 理论不撞，防御一下
+  while (skCfg.value.tools[id]) id = `${row.suggestId}-${n++}`;
   const paths = row.hitDirs.length ? [row.hitDirs[0]] : [""];
   skCfg.value.tools[id] = { name: row.name, icon: row.icon, enabled: true, paths };
   skTools.value.push({ id, name: row.name, icon: row.icon, builtin: false, deletable: true, enabled: true, dir: paths[0], candidatePaths: paths });
@@ -164,7 +162,7 @@ async function startRemove(t: ToolRow) {
   try {
     await ElMessageBox.confirm(text, "删除工具适配器", { confirmButtonText: "删除", cancelButtonText: "取消", type: "warning" });
   } catch {
-    return; // 用户点了取消
+    return;
   }
   const r = await api.removeTool(t.id, true).catch(() => null);
   skMsg.value = r?.ok ? r.message || "已删除" : r?.message || "删除失败，请重试";
@@ -199,20 +197,20 @@ async function purgeAll() {
       type: "warning",
     });
   } catch {
-    return; // 用户点了取消
+    return;
   }
   const r = await api.trashPurge().catch(() => null);
   skMsg.value = r ? `已清理 ${r.purged} 项` : "清理失败，请重试";
   await loadSkillsSettings();
 }
 
-/** 打开框架设置弹窗并落到「同步时间」页 */
+
 function gotoTiming() {
   app.settingsTab = "timing";
   app.settingsOpen = true;
 }
 
-/** 当前调度状态摘要（引导行里给用户看现状） */
+
 const scheduleSummary = computed(() => {
   const c = skCfg.value;
   if (!c) return "";
@@ -227,7 +225,7 @@ async function openDataDir() {
   try {
     await api.openDataDir();
   } catch {
-    /* 浏览器预览无此能力 */
+
   }
 }
 </script>
@@ -245,7 +243,7 @@ async function openDataDir() {
       </div>
     </div>
 
-    <!-- 二级子板块 tab：页面内切换，不占横条菜单的位置 -->
+
     <div class="cfg-subtabs">
       <button class="cfg-subtab" :class="{ active: tab === 'tools' }" @click="tab = 'tools'"><i class="ph ph-plugs"></i>工具适配器</button>
       <button class="cfg-subtab" :class="{ active: tab === 'sync' }" @click="tab = 'sync'"><i class="ph ph-arrows-counter-clockwise"></i>同步与调度</button>
@@ -301,7 +299,7 @@ async function openDataDir() {
               <span class="sk-small sk-muted" style="align-self:center">探测只读不写配置，你点添加才会进列表。</span>
             </div>
 
-            <!-- 发现结果：点添加即进工具列表，保存后生效 -->
+
             <div class="probe-panel" v-if="probeOpen">
               <div class="sk-muted sk-small" v-if="!probed.length">没有发现未注册的 agent 技能目录。装过 Cursor、Qoder、Roo Code 等但没扫到？用「手动新增」直接填目录。</div>
               <div class="sk-tool-row" v-for="r in probed" :key="r.suggestId">
@@ -314,7 +312,7 @@ async function openDataDir() {
               </div>
             </div>
 
-            <!-- 手动新增：名字 + id + 首个路径 -->
+
             <div class="probe-panel" v-if="manualOpen">
               <div class="sk-field">
                 <label>显示名</label>
@@ -418,7 +416,7 @@ async function openDataDir() {
         </div>
       </div>
 
-      <!-- 后台与调度 / 自动感知：同步时间统一在「设置 · 同步时间」管理，这里只读状态并引导 -->
+
       <div class="sk-section">
         <h2>后台与调度</h2>
         <p class="desc">定时 WebDAV 同步、本地目录自动感知的开关与周期，统一在左下角「设置 · 同步时间」调整；托盘常驻 / 开机自启在「设置 · 通用」。</p>
@@ -474,13 +472,13 @@ async function openDataDir() {
 <style scoped>
 .mono-in { font-family: var(--font-code); font-size: 12px; }
 
-/* el-radio 默认圆角与项目统一 8px 对齐（其它 EP 控件已全部换成统一样式） */
+
 :deep(.el-radio.is-bordered) { border-radius: var(--r-sm); }
 
-/* 左右两栏内容高度不同，顶对齐即可 */
+
 .top-grid { align-items: start; }
 
-/* 选项行：左标题+描述，右控件；相邻行用分隔线 */
+
 .opt-row {
   display: flex;
   align-items: center;
@@ -493,7 +491,7 @@ async function openDataDir() {
 .opt-row .sk-help { margin-top: 2px; }
 .opt-inline { display: flex; align-items: center; gap: 10px; }
 
-/* 工具块：标题行 + 路径行 + 命中/添加，间距统一 */
+
 .tool-block { padding: 16px 0; }
 .tool-block + .tool-block { border-top: 1px solid var(--border-soft); }
 .tool-head {
@@ -512,13 +510,13 @@ async function openDataDir() {
 .hit-line { margin: 8px 0; }
 .add-line { margin-top: 4px; }
 
-/* 发现/新增面板：工具区底部的一组入口 + 内联结果 */
+
 .probe-area { border-top: 1px solid var(--border-soft); padding: 16px 0 4px; }
 .probe-panel { margin-top: 14px; padding: 14px 16px; background: var(--panel-2); border: 1px solid var(--border-soft); border-radius: 10px; }
 .probe-panel .sk-tool-row { padding: 10px 0; }
 .probe-panel .sk-field { margin-bottom: 12px; }
 
-/* 挂载模式：两张可选卡片 */
+
 .mount-radio {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -539,7 +537,7 @@ async function openDataDir() {
 .r-title { display: block; font-size: 13px; font-weight: 500; }
 .r-desc { display: block; font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
 
-/* 回收站天数：最后一行不留大空隙 */
+
 .days-field { margin-bottom: 0; padding-top: 13px; }
 .days-field + .opt-row { border-top: 1px solid var(--border-soft); }
 </style>

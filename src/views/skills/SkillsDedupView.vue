@@ -9,7 +9,7 @@
   ============================================================
 -->
 <script setup lang="ts">
-// 技能仓库 · 去重与冲突
+
 import { computed, ref, nextTick, onMounted } from "vue";
 import {
   syncPlan, listConflicts, getConflictDiff, resolveConflict, dismissConflict, loadConfig,
@@ -30,7 +30,7 @@ const detailRef = ref<HTMLElement | null>(null);
 const diffLines = ref<{ left: DiffLine[]; right: DiffLine[] } | null>(null);
 const diffStatsRow = ref({ del: 0, add: 0 });
 
-// diff-link 的链接现状：指向哪份、还在不在、中央有没有对应真身
+
 const link = computed(() => diff.value?.link ?? null);
 const linkTargetText = computed(() => {
   const l = link.value;
@@ -38,7 +38,7 @@ const linkTargetText = computed(() => {
   if (!l.target) return "（读不到链接目标）";
   return l.resolves ? l.target : `${l.target}（目标已不存在）`;
 });
-/** 两个动词各自的前提：缺哪个就置灰并在面板上写明原因，别让人点了没反应 */
+
 const canRelink = computed(() => link.value?.centralExists === true);
 const canAdopt = computed(() => {
   const l = link.value;
@@ -66,13 +66,13 @@ async function load() {
   }
 }
 
-/** 手动刷新：只有这里清掉上一条结果提示——裁决后的反馈不能被紧随其后的重拉抹掉 */
+
 async function refresh() {
   actionMsg.value = "";
   await load();
 }
 
-/** 行图标：跨设备冲突是云、链接指向异常是断链，其余是合并分支 */
+
 function rowIcon(c: ConflictItem): string {
   if (c.kind === "remote") return "ph-cloud";
   if (c.kind === "diff-link") return "ph-link-break";
@@ -84,8 +84,8 @@ async function pick(c: ConflictItem, reveal = false) {
   diff.value = null;
   diffLines.value = null;
   diffStatsRow.value = { del: 0, add: 0 };
-  // 三类都走双栏 SKILL.md 对比：content 是工具版 vs 中央版，remote 的右侧是同步时暂存的远端版，
-  // diff-link 的左侧是链接现在指向的那份（悬空时读不到）
+
+
   if (c.kind === "content" || c.kind === "remote" || c.kind === "diff-link") {
     const d = await getConflictDiff(c.id).catch(() => null);
     diff.value = d;
@@ -98,15 +98,15 @@ async function pick(c: ConflictItem, reveal = false) {
       };
     }
   }
-  // 点「查看 / 裁决」要的是这一条的裁决面：面板在列表下方，长列表时落在屏幕外，
-  // 不滚一下跟没反应一样。首次自动选中不滚，别抢用户当前的位置
+
+
   if (reveal) {
     await nextTick();
     detailRef.value?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
 }
 
-/** 裁决确认文案：diff-link 的两个动词都不删内容，套用「落选版本进回收站」会把人吓退 */
+
 function confirmText(c: ConflictItem, choice: string): string {
   if (c.kind !== "diff-link") return `确认裁决：${c.title}\n落选版本将移入回收站（保留 ${cfg.value?.trashDays ?? 7} 天）。`;
   if (choice === "relink") return `确认重建链接？\n${c.title}\n只替换工具目录里的那个链接，它当前指向的内容不会被删除。`;
@@ -117,8 +117,8 @@ async function resolve(choice: string) {
   if (!active.value) return;
   const c = active.value;
   if (!confirm(confirmText(c, choice))) return;
-  // 后端拒绝的理由（中央还没有真身、链接悬空、指向中央内部……）必须原样说出来，
-  // 吞成「裁决失败」等于又回到"点了没反应"
+
+
   const r = await resolveConflict(c.id, choice).catch((e: unknown) => ({ ok: false, message: String((e as Error).message || e) }));
   actionMsg.value = r?.message || (r?.ok ? "已裁决" : "裁决失败");
   await load();
@@ -208,7 +208,7 @@ onMounted(load);
         </div>
       </div>
 
-      <!-- 跨设备冲突：两台电脑都改了同一技能，裁决后下次 WebDAV 同步按结果执行 -->
+
       <div class="sk-section" v-if="active && active.kind === 'remote'">
         <h2>跨设备冲突：{{ active.skill }}</h2>
         <p class="desc">{{ active.detail }}。本机版哈希 <span class="sk-mono">{{ (active.localHash || "").slice(0, 12) }}</span>，远端版哈希 <span class="sk-mono">{{ (active.remoteHash || "").slice(0, 12) }}</span>。</p>
@@ -237,8 +237,6 @@ onMounted(load);
         </div>
       </div>
 
-      <!-- 链接指向异常：工具目录那个位置有链接，但不指向中央真身。先亮现场（指向哪份、中央有没有），
-           再给两个动词——只重建链接，或先把链接指向的那份收进中央 -->
       <div class="sk-section" v-if="active && active.kind === 'diff-link'">
         <h2>链接指向异常：{{ active.skill || active.title }}</h2>
         <p class="desc">{{ active.detail }}。</p>

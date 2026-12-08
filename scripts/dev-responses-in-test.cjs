@@ -8,21 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · /v1/responses（OpenAI Responses 入站，Codex CLI 直连）自测
-//
-// 跑法：node scripts/dev-responses-in-test.cjs
-// 隔离：APPDATA 指到 mkdtemp 的临时目录，不碰真实 %APPDATA%；端口 19572，
-//       与 dev-sink-golden(19551) / dev-anthropic-in-test(19571) 都错开，可并发。
-//
-// 三条判据是从 Codex 解析器的行为反推的，不是照着实现写的（改出线之前先复核它们）：
-//   1. EOF 之前必须有 response.completed —— 缺了 Codex 报 "stream closed before response.completed"；
-//      response.incomplete 被它当失败，所以截断也发 completed，信息放 incomplete_details。
-//   2. reasoning item 必须有 encrypted_content 这个 key（值可为 null）—— 缺 key 整个 item
-//      解析失败并被静默丢弃。
-//   3. function_call item 的 name / arguments / call_id 三键必需，call_id 与入站保真。
-// 另外整条流的 sequence_number 必须严格递增且不重号：按它排序的客户端在重号时会错序。
-//
-// 打桩清单照 dev-anthropic-in-test.cjs（同一套接缝），不写全就会打到真实渠道上变成出网请求。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -42,7 +28,7 @@ function ok(cond, msg, got) {
 
 const rin = require("../electron/backend/proxy/protocols/responses-in.cjs");
 
-// ===== ① 入站归一：Responses 请求体 → 内部规范形 =====
+
 console.log("① 入站归一（纯函数）:");
 {
   ok(rin.toInternal({ input: "hi" }).ok === false, "① 缺 model 被拒");
@@ -67,7 +53,7 @@ console.log("① 入站归一（纯函数）:");
   ok(r.body.messages[0].role === "system" && r.body.messages[0].content === "你是一个助手", "① instructions → 首条 system", r.body.messages);
   ok(r.body.max_tokens === 512 && r.body.temperature === 0.3 && r.body.top_p === 0.9, "① max_output_tokens → max_tokens，采样参数透传", [r.body.max_tokens, r.body.temperature]);
 
-  // 客户端发来的 messages 数组（不是 Responses 的写法）：能接就接
+
   r = rin.toInternal({ model: "gpt-x", messages: [{ role: "user", content: "直接发 chat 形状" }] });
   ok(r.ok && r.body.messages[0].content === "直接发 chat 形状" && r.notes.some((n) => /messages 而非 input/.test(n)),
     "① 混用 chat 的 messages 写法时照收并留痕（不为难用户）", [r.body.messages, r.notes]);
@@ -78,7 +64,7 @@ console.log("① 入站归一（纯函数）:");
     "① 只有 instructions 没有 input 仍算空请求（客户端漏了 user 轮，续写无从谈起）");
 }
 
-// ===== ② input item[] 映射 =====
+
 console.log("\n② input item 映射:");
 {
   const r = rin.toInternal({
@@ -115,7 +101,7 @@ console.log("\n② input item 映射:");
   ok(r2.body.messages[0].content === "[image] https://x/y.png\n截图", "② 工具结果里的图片转可读引用（不静默丢）", r2.body.messages[0].content);
 }
 
-// ===== ③ tools / tool_choice / reasoning =====
+
 console.log("\n③ tools 与档位:");
 {
   const r = rin.toInternal({
@@ -141,10 +127,6 @@ console.log("\n③ tools 与档位:");
   ok(r.body.reasoning_effort === "high", "③ reasoning.effort 归一小写后走既有档位降级", r.body.reasoning_effort);
   ok(r.notes.some((n) => /reasoning\.summary/.test(n)), "③ reasoning 的其余键留痕（只有 effort 有对应位置）", r.notes);
 
-  // effort:"none" 是 Responses 的「不推理」档（gpt-5.1 起的正式取值，Codex 的
-  // model_reasoning_effort = "none" 走的就是它），本仓内部用 "off" 表示同一个意思。
-  // 不归一的话 "none" 不是已知档位，会被原样透到上游；落到按家族改写的渠道（GLM 那条
-  // 认不出就按「未知值 = 开思考」）反而抬成 high——用户关掉推理却拿到最耗的档。
   const none = rin.toInternal({ model: "m", input: "hi", reasoning: { effort: "none" } });
   ok(none.body.reasoning_effort === "off", "③ effort:none（不推理）归一到内部开关值 off", none.body.reasoning_effort);
   ok(none.notes.some((n) => /none/.test(n) && /off/.test(n)), "③ none→off 的归一留痕（可追溯）", none.notes);
@@ -159,7 +141,7 @@ console.log("\n③ tools 与档位:");
   ok(hc.body.tool_choice === "auto" && hc.notes.some((n) => /hosted_tool/.test(n)), "③ hosted_tool 退化成 auto 并留痕", [hc.body.tool_choice, hc.notes]);
 }
 
-// ===== ④ 收下但忽略 / parallel_tool_calls 的取值集合 =====
+
 console.log("\n④ 忽略项与 parallel_tool_calls:");
 {
   const r = rin.toInternal({
@@ -191,7 +173,7 @@ console.log("\n④ 忽略项与 parallel_tool_calls:");
     "④ store:false 也只留痕：网关本来就不保存会话，不需要「替用户关掉上游持久化」这个动作", [st.notes, Object.keys(st.body)]);
 }
 
-// ===== 端到端：真 HTTP 打进真调度核心，只桩掉「上游」与「号池」 =====
+
 const store = require("../electron/backend/proxy/store.cjs");
 const pool = require("../electron/backend/proxy/pool.cjs");
 const adapters = require("../electron/backend/proxy/adapters.cjs");
@@ -220,8 +202,8 @@ function post(urlPath, body, headers) {
     for (const k of Object.keys(h)) if (h[k] === undefined) delete h[k];
     const req = http.request({
       host: "127.0.0.1", port: PORT, path: urlPath, method: "POST", headers: h,
-      // agent:false —— Node 19+ 的 globalAgent 带连接池，网关重启后复用同 host:port 的旧
-      // socket 会直接 ECONNRESET。这是闸自己的基础设施坑，别让它伪装成被测代码的缺陷
+
+
       agent: false,
     }, (res) => {
       let text = "";
@@ -318,8 +300,8 @@ const MSG = (extra) => Object.assign({ model: MODEL, input: "你好", stream: tr
     port: PORT, bind: "127.0.0.1", rateLimitPerMin: 0, concurrency: 8,
     routeStrategy: "smart", fixedChannel: "trae", modelOverrides: {}, debugStatus: false,
     humanizeJitter: false, disabledModels: [], modelFallback: {}, modelAliases: {},
-    // 渠道降级时长压到 1ms：module 私有态（channelHealth / channelFailStreaks）跨用例残留
-    // 会让后面的用例拿到误导性的 503。本闸不测降级，缩墙钟即可，用例与顺序无关。
+
+
     channelCooldownMs: 1, channelCooldownCapMs: 1,
   }, EXTRA || {});
 
@@ -342,7 +324,7 @@ const MSG = (extra) => Object.assign({ model: MODEL, input: "你好", stream: tr
     { return: { status: 200, planLimit: false } },
   ];
 
-  // ===== ⑤ 流式事件序列与帧号 =====
+
   console.log("\n⑤ 端到端·事件序列:");
   {
     const { res, bodies } = await run({ scripts: [SUCCESS], body: MSG() });
@@ -380,7 +362,7 @@ const MSG = (extra) => Object.assign({ model: MODEL, input: "你好", stream: tr
     ok(bodies.length === 1 && bodies[0].messages[0].content === "你好", "⑤ 适配器收到的是转换后的规范形", bodies[0] && bodies[0].messages);
   }
 
-  // ===== ⑥ 工具调用三键与顺序 =====
+
   console.log("\n⑥ 端到端·工具调用:");
   {
     const { res } = await run({
@@ -408,7 +390,7 @@ const MSG = (extra) => Object.assign({ model: MODEL, input: "你好", stream: tr
     ok(frameOf(f, "response.completed").data.response.status === "completed", "⑥ finish_reason=tool_calls 仍收 completed（不是 failed）");
   }
 
-  // ===== ⑦ 截断：不能发 response.incomplete =====
+
   console.log("\n⑦ 端到端·截断:");
   {
     const { res } = await run({
@@ -420,8 +402,8 @@ const MSG = (extra) => Object.assign({ model: MODEL, input: "你好", stream: tr
       body: MSG(),
     });
     const f = parseSse(res.text);
-    // 不假设 completed 帧一定在：缺帧要让断言变红，而不是让闸自己抛异常——
-    // 崩掉的闸只给一句「闸自身异常」，看不出是哪条保护没了
+
+
     const compFrame = frameOf(f, "response.completed");
     ok(f[f.length - 1].data.type === "response.completed" && !types(f).includes("response.incomplete"),
       "⑦ max_tokens 截断也发 completed：Codex 把 response.incomplete 当失败", types(f));
@@ -429,7 +411,7 @@ const MSG = (extra) => Object.assign({ model: MODEL, input: "你好", stream: tr
       "⑦ 截断信息放在 incomplete_details 里（status 只有 completed/failed 两种）", compFrame && compFrame.data.response.incomplete_details);
   }
 
-  // ===== ⑧ 换号：只有一个 response.created =====
+
   console.log("\n⑧ 端到端·换号重发:");
   {
     const { res } = await run({
@@ -450,14 +432,14 @@ const MSG = (extra) => Object.assign({ model: MODEL, input: "你好", stream: tr
     ok(seqs.every((n, i) => i === 0 || n > seqs[i - 1]), "⑧ 换号后帧号仍不重号", seqs);
   }
 
-  // ===== ⑨ 非流式 =====
+
   console.log("\n⑨ 端到端·非流式:");
   {
     let res;
     try { res = (await run({ scripts: [SUCCESS], body: MSG({ stream: false }) })).res; }
     catch (e) { res = { status: 0, text: `<请求异常 ${String((e && (e.code || e.message)) || e)}>`, ctype: "" }; }
     let j = null;
-    try { j = JSON.parse(res.text); } catch { /* 判红 */ }
+    try { j = JSON.parse(res.text); } catch {   }
     ok(!!j && j.object === "response" && j.status === "completed" && /application\/json/.test(res.ctype || ""),
       "⑨ 非流式回一条 Response 对象而不是 SSE（中途裸写会让 res.json 抛错、请求永久挂住）", [res.status, res.ctype, res.text.slice(0, 160)]);
     ok(j && j.output[1] && j.output[1].content[0].text === "你好，世界" && j.output[0].type === "reasoning",
@@ -466,7 +448,7 @@ const MSG = (extra) => Object.assign({ model: MODEL, input: "你好", stream: tr
     ok(!/event:/.test(res.text), "⑨ 非流式响应里没有 SSE 帧", res.text.slice(0, 100));
   }
 
-  // ===== ⑩ usage 兜底（上游一个 usage 都没发） =====
+
   console.log("\n⑩ 端到端·usage 兜底:");
   {
     const { res } = await run({
@@ -482,12 +464,12 @@ const MSG = (extra) => Object.assign({ model: MODEL, input: "你好", stream: tr
       "⑩ 上游不发 usage 时用调度侧估算兜底，且三个数自洽（写 0 会让 Codex 的上下文统计失真）", u);
   }
 
-  // ===== ⑪ 错误外壳 =====
+
   console.log("\n⑪ 端到端·错误外壳:");
   {
     const badKey = await post("/v1/responses", MSG(), bearer("sk-not-a-gateway-key"));
     let j = {};
-    try { j = JSON.parse(badKey.text); } catch { /* 判红 */ }
+    try { j = JSON.parse(badKey.text); } catch {   }
     ok(badKey.status === 401 && j.error && j.error.message && j.error.type && "code" in j.error && "param" in j.error,
       "⑪ 鉴权失败回 OpenAI/Responses 的 error 外壳（四键齐备，Codex 按 error.type 分类）", [badKey.status, badKey.text.slice(0, 200)]);
     ok(j.error.code === "invalid_api_key", "⑪ 拒绝原因落在 error.code 里（只有一句话文案时用户无法自查）", j.error);
@@ -515,7 +497,7 @@ const MSG = (extra) => Object.assign({ model: MODEL, input: "你好", stream: tr
       "⑪ 打到 chat 端点的同一类拒绝仍是 chat 的 code（三条面互不串味）", chat.res.text.slice(0, 200));
   }
 
-  // ===== ⑫ 流中失败：必须是一个 response.failed 帧 =====
+
   console.log("\n⑫ 端到端·流中失败:");
   {
     const { res } = await run({
@@ -534,7 +516,7 @@ const MSG = (extra) => Object.assign({ model: MODEL, input: "你好", stream: tr
     ok(failed && !types(f).includes("response.completed"), "⑫ 失败轮不再补 completed（两个终止事件客户端会错乱）", types(f));
   }
 
-  // ===== ⑬ 模型回退：注释帧之后不产生第二个 created，帧号不重号 =====
+
   console.log("\n⑬ 端到端·模型回退:");
   {
     adapters.modelOwners = (model) => (String(model) === MODEL ? ["trae"] : []);
@@ -554,7 +536,7 @@ const MSG = (extra) => Object.assign({ model: MODEL, input: "你好", stream: tr
     adapters.modelOwners = defaultOwners;
   }
 
-  // ===== ⑭ 止血开关 =====
+
   console.log("\n⑭ 端到端·止血开关:");
   {
     resetCase({ picks: ["acc1"], scripts: [SUCCESS], extraSettings: { enableResponses: false } });

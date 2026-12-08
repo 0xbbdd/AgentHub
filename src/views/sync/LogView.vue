@@ -42,7 +42,7 @@ async function load() {
   });
   logs.value = r.rows;
   total.value = r.total;
-  // 清空或裁剪后总数变少、当前页越界时，回退到最后一页
+
   const maxPage = Math.max(0, Math.ceil(r.total / pageSize) - 1);
   if (page.value > maxPage) {
     page.value = maxPage;
@@ -51,7 +51,7 @@ async function load() {
 }
 onMounted(() => { if (active.value) load(); });
 
-// 类型/状态筛选已下推后端，筛选变化回到第一页重新查询
+
 watch([kindFilter, levelFilter], () => {
   page.value = 0;
   if (active.value) load();
@@ -59,7 +59,7 @@ watch([kindFilter, levelFilter], () => {
 
 watch(active, (on) => { if (on) load(); });
 
-// 同步结束后自动刷新（页面用 v-show 常驻，需手动触发）
+
 watch(() => app.sync.running, (now, prev) => {
   if (prev && !now && active.value) load();
 });
@@ -132,7 +132,7 @@ async function clear() {
 </template>
 
 <style scoped>
-/* el-select 高度对齐 f-select（34px），不抢布局节奏 */
+
 .f-el-select {
   width: 140px;
 }

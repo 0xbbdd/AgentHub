@@ -8,7 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 行级 diff（LCS），输出左右两列等长的行序列，方便并排渲染
+
 export type DiffLine = { text: string; kind: "ctx" | "del" | "add" | "gap" };
 
 export function sideBySideDiff(leftText: string, rightText: string): { left: DiffLine[]; right: DiffLine[] } {

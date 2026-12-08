@@ -9,7 +9,7 @@
   ============================================================
 -->
 <script setup lang="ts">
-// 技能仓库 · 中央技能库
+
 import { ref, computed, onMounted, onUnmounted, watch } from "vue";
 import { listSkills, repairMounts, adoptHubSkill, watchStatus, type SkillRow, type WatchStatus } from "../../api/ipc";
 import { useAppStore } from "../../stores/app";
@@ -22,11 +22,11 @@ const query = ref("");
 const actionMsg = ref("");
 const watchInfo = ref<WatchStatus | null>(null);
 
-// 自动扫描倒计时：按 lastScanAt + intervalSeconds 推算下一次后台扫描的剩余秒数
+
 const countdown = ref(0);
 const countdownText = computed(() => (countdown.value > 0 ? `${countdown.value}s 后自动扫描` : "正在自动扫描…"));
 let countdownTimer: ReturnType<typeof setInterval> | undefined;
-let firedBase = 0; // 已触发过静默刷新的 lastScanAt 基准，防止后端停摆时每 tick 重复拉取
+let firedBase = 0;
 
 async function load(silent = false) {
   if (!silent) loading.value = true;
@@ -44,15 +44,13 @@ function tickCountdown() {
   const w = watchInfo.value;
   if (!w?.intervalSeconds || !w?.lastScanAt) { countdown.value = 0; return; }
   countdown.value = Math.max(0, Math.ceil((w.lastScanAt + w.intervalSeconds * 1000 - Date.now()) / 1000));
-  // 到扫描点静默拉一次新数据（不闪加载态），后端停摆时同一基准只触发一次
+
   if (countdown.value === 0 && firedBase !== w.lastScanAt) {
     firedBase = w.lastScanAt;
     load(true);
   }
 }
 
-// 状态灯：一个技能可能同时命中多个状态，按异常优先取最需处理的一个；
-// 上方筛选 chips 与这里的五种状态一一对应，chip 颜色即圆点颜色
 const STATE_META = {
   error: { color: "var(--danger)", label: "错误：体检未通过，需修复后才能正常使用" },
   pending: { color: "var(--info)", label: "待收纳：新发现的技能，尚未入库" },
@@ -77,7 +75,7 @@ function dotOf(s: SkillRow) {
 
 const chip = ref<"all" | SkillState>("all");
 
-// 工具自带的系统技能（如 Codex .system 里的）默认隐藏，输入搜索词才现身
+
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();
   return skills.value.filter((s) => {
@@ -88,7 +86,7 @@ const filtered = computed(() => {
   });
 });
 
-// 统计口径跟列表一致：没在搜索时不计系统技能
+
 const visibleTotal = computed(() =>
   query.value.trim() ? skills.value.length : skills.value.filter((s) => s.origin !== "system").length
 );
@@ -122,7 +120,7 @@ async function doRepair() {
   await load();
 }
 
-// 纳管中央未登记目录：只补账，不动任何文件
+
 async function doAdopt(name: string) {
   actionMsg.value = `正在纳管 ${name}…`;
   const r = await adoptHubSkill(name).catch(() => null);
@@ -130,7 +128,7 @@ async function doAdopt(name: string) {
   await load();
 }
 
-// 未登记条目靠「纳管」处理就行，详情页没有针对它的内容
+
 function openCard(s: SkillRow) {
   if (s.origin === "hub-extra") return;
   app.openSkillDetail(s.name);
@@ -189,7 +187,7 @@ onUnmounted(stopCountdown);
 
     <div class="sk-note sk-mt-8" v-if="actionMsg"><i class="ph ph-info"></i><div>{{ actionMsg }}</div></div>
 
-    <!-- 搜索框与筛选 chips 弹性两行布局：宽屏同行两端，窄屏 chips 自动换行，永不贴死 -->
+
     <div class="sk-row-between" style="margin-bottom:16px; flex-wrap:wrap; row-gap:12px">
       <div class="sk-search-box" style="max-width:420px; flex:1 1 320px; min-width:280px">
         <i class="ph ph-magnifying-glass"></i>
@@ -208,7 +206,7 @@ onUnmounted(stopCountdown);
     <div class="sk-panel" v-if="loading" style="text-align:center; color:var(--text-3)">扫描中…</div>
 
     <div class="sk-skill-grid" v-else-if="filtered.length">
-      <!-- key 带序号：两个工具目录里同名异容的技能是两条行（L2 场景），key 不能只用 name -->
+
       <div class="sk-skill-card" v-for="(s, i) in filtered" :key="s.name + '#' + i" @click="openCard(s)">
         <div class="s-top">
           <div class="s-icon" :title="dotOf(s).label"><span class="s-dot" :style="{ color: dotOf(s).color }"></span></div>
@@ -277,7 +275,7 @@ onUnmounted(stopCountdown);
 </template>
 
 <style scoped>
-/* 页头右侧：上次扫描时间 + 自动扫描倒计时，用细竖线与操作按钮隔开 */
+
 .sk-scan-meta {
   display: inline-flex;
   align-items: center;

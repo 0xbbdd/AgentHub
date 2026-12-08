@@ -8,16 +8,14 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// Web 托管形态的传输层：浏览器里同源调 POST /api/rpc。
-// 与桌面 IPC 同契约（{cmd,args} → {ok,...} 数据 / {ok:false,message} 错误），
-// 超时看门狗由 ipc.ts 的 call() 统一维护，这里只负责传输与登录态。
+
 const TOKEN_KEY = "agenthub.adminToken";
 
 export function getToken(): string {
   try {
     return localStorage.getItem(TOKEN_KEY) || "";
   } catch {
-    return ""; // 隐私模式下 localStorage 不可用：本次会话内可用，刷新后需重登
+    return "";
   }
 }
 
@@ -25,7 +23,7 @@ export function setToken(token: string): void {
   try {
     localStorage.setItem(TOKEN_KEY, token);
   } catch {
-    /* 同上 */
+
   }
 }
 
@@ -33,12 +31,12 @@ export function clearToken(): void {
   try {
     localStorage.removeItem(TOKEN_KEY);
   } catch {
-    /* 同上 */
+
   }
 }
 
 let authLostReloading = false;
-/** 令牌失效：清掉并回登录页。并发请求会同时撞 401，用一次性闸防重复 reload */
+
 function handleAuthLost(): never {
   clearToken();
   if (!authLostReloading) {

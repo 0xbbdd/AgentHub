@@ -8,20 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · Qoder 多账号签到诊断（issue #118 取证工具）
-// 用法：ELECTRON_RUN_AS_NODE=1 electron tools/proxy-qoder-checkin-probe.cjs [channel]
-//      不传 channel 则扫描号池里所有 qoder / qoder_intl 账号。
-//      --selftest 跑内置判据自测（不读号池、不联网）。
-//
-// 只读诊断：不改号池、不触发领取。只打 campaigns 列表接口（GET，无副作用），
-// 用来区分「同机多账号签到只成功一个」的两种根因：
-//
-//   A) 服务端按机器风控身份去重 —— 两个账号的 campaigns 返回**同一 campaignId** 且都 CLAIMED。
-//      此时网关侧无解（服务端语义），只能如实展示，不能承诺修复。
-//   B) 号池里两个账号的 token 实际相同 —— 导入/续期环节串号。此时推理请求也会用错 token，
-//      属于数据正确性缺陷，必须修（同型先例见 PR #135 对 raccoon 渠道 uid 的修法）。
-//
-// 网络：直连失败时自动尝试 HTTPS_PROXY / HTTP_PROXY 环境变量（走 https-proxy-agent 隧道）。
+
 "use strict";
 const crypto = require("node:crypto");
 const https = require("node:https");
@@ -30,7 +17,7 @@ const os = require("node:os");
 const fp = (s) => crypto.createHash("sha256").update(String(s || "")).digest("hex").slice(0, 12);
 const line = (n = 70) => console.log("-".repeat(n));
 
-/** 代理 agent（有环境变量才建；require 失败不阻断——直连仍可跑） */
+
 function proxyAgent() {
   const url = process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy;
   if (!url) return null;
@@ -42,7 +29,7 @@ function proxyAgent() {
   }
 }
 
-/** 最小 GET JSON（https + 可选代理隧道）；任何异常都归一成 {status,data,error} 不抛 */
+
 function httpGetJson(url, headers, agent) {
   return new Promise((resolve) => {
     const u = new URL(url);
@@ -59,7 +46,7 @@ function httpGetJson(url, headers, agent) {
           try {
             data = JSON.parse(buf);
           } catch {
-            /* 非 JSON（HTML 错误页/空体）——raw 留片段供人工判断 */
+
           }
           resolve({ status: res.statusCode || 0, data, raw: buf.slice(0, 200) });
         });
@@ -90,7 +77,7 @@ async function fetchCampaigns(adapter, secrets, risk, machineId, agent) {
   return httpGetJson(`${base}/sash/api/v1/me/campaigns?forceRefresh=true`, hdrs, agent);
 }
 
-/** 从 campaigns 响应抽「领取态」摘要：同一 campaignId 出现在多个账号 = 服务端按机器去重 */
+
 function campaignDigest(res) {
   if (!res || !res.data) return { error: (res && (res.error || `HTTP ${res.status}`)) || "无响应", items: [] };
   const list = Array.isArray(res.data.campaigns) ? res.data.campaigns : [];
@@ -100,10 +87,6 @@ function campaignDigest(res) {
   return { items };
 }
 
-/**
- * 纯判据：rows = [{ acc:{uid,channel,name}, secrets:{token}, machineId, risk:{machineToken}, digest:{items} }]
- * 返回 { verdict:"B"|"A"|"unknown", evidence:[...] } —— 抽出来是为了可单测（--selftest）。
- */
 function diagnose(rows) {
   if (!rows || rows.length < 2) return { verdict: "unknown", evidence: ["可诊断账号不足 2 个，无法做多账号对比"] };
   const tokenFps = new Set(rows.map((r) => fp(r.secrets && r.secrets.token)));
@@ -213,7 +196,7 @@ async function main() {
   console.log("提示：本脚本只读，未修改号池、未触发领取。");
 }
 
-/** 内置判据自测：构造 rows 断言 A / B / unknown 三条分支 */
+
 function selftest() {
   const assert = (cond, msg) => {
     if (!cond) throw new Error("断言失败: " + msg);

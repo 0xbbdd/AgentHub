@@ -8,24 +8,14 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// CatPaw 工具字段归一化：OpenAI `tools` / `tool_choice` → 上游 `toolConfigs`
-// （协议依据：官方客户端实测）
-// 归一化入口：normalizeTools / toolChoiceMode。
-//
-// 字段映射（上游协议为唯一权威）：
-//   function.name → name；function.description → description（截 8000 字符）；
-//   function.parameters → inputSchema（缺省 {"type":"object","properties":{}}）；
-//   常量 enable:true / fromClient:true（客户端工具一律启用）。
-//
-// strict 一律拒绝：上游没有「强制按 schema 输出」的开关，声称支持等于骗客户端
-// （客户端以为拿到结构性保证，实际没有）。strict:false 是默认行为，放行。
+
 "use strict";
 const CatPawError = require("./errors.cjs");
 const { validateJsonValue } = require("./blocks.cjs");
 
 const TOOL_NAME_RE = /^[A-Za-z0-9_.-]+$/;
 
-/** 解析 tool_choice：undefined/null/"auto" → auto；对象形态只认 {type:"function", function:{name}} */
+
 function toolChoiceMode(toolChoice) {
   if (toolChoice === undefined || toolChoice === null) return { kind: "auto" };
   if (typeof toolChoice === "string") {
@@ -48,8 +38,6 @@ function invalidChoice() {
   return CatPawError.badRequest("tool_choice 只支持 auto、none、required 或指定 function");
 }
 
-/** `tools` → 上游 `toolConfigs`。未给 tools 返回空数组（不带工具的纯对话正常）；
- *  给了但形态不对（非数组、非 function 类型）才报 400 */
 function normalizeTools(tools) {
   if (tools === undefined || tools === null) return [];
   if (!Array.isArray(tools)) throw CatPawError.badRequest("tools 必须是数组");
@@ -74,7 +62,7 @@ function normalizeTools(tools) {
     }
     if (names.includes(name)) throw CatPawError.badRequest(`tools[${index}] 重复的工具名称: ${name}`);
     names.push(name);
-    // `fn.parameters ?? {type:'object',properties:{}}`（空值合并；空对象是合法 schema，原样用）
+
     const schema = functionDef.parameters !== undefined && functionDef.parameters !== null
       ? functionDef.parameters
       : { type: "object", properties: {} };
@@ -91,8 +79,6 @@ function normalizeTools(tools) {
   return out;
 }
 
-/** 按 tool_choice 选本轮实际下发给上游的工具集：
- *  none → 空；auto/required → 全部（required 且一个都没给报 400）；指定函数 → 只含那一个（不存在报 400） */
 function selectTools(all, choice) {
   if (choice.kind === "none") return [];
   if (choice.kind === "auto") return all.slice();

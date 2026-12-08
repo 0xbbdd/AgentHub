@@ -1,5 +1,5 @@
-// 当前平台 SQLCipher 运行时冒烟：确认 koffi、主库、依赖库与密钥 PRAGMA 都能工作。
-// 发布流水线在每个平台打包前运行，避免只做了结构校验却在真机上加载失败。
+
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");

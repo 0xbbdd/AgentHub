@@ -9,8 +9,8 @@
   ============================================================
 -->
 <script setup lang="ts">
-// 网关托管形态的登录页：校验管理令牌 → 存 localStorage → 重进主界面。
-// 独立挂载（不经主 App）：主界面挂载即发一堆请求，未登录会全 401 把界面打花
+
+
 import { ref } from "vue";
 import { setToken } from "../api/web-transport";
 

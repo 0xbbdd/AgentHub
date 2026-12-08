@@ -8,10 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// Trae OAuth 回调行为模拟测试（ELECTRON_RUN_AS_NODE 运行）
-// 不依赖真实浏览器登录：起本地回环会话，直接向回调端口打请求验证
-// ① 空参探测 → 200 挂起页且会话存活  ② error 参数 → 400 结束会话
-// ③ 空探测后带凭据回调 → 换令牌链路照常执行  ④ hash 形态粘贴解析  ⑤ authCodeInfo 解析
+
 "use strict";
 const discovery = require("../electron/backend/proxy/discovery.cjs");
 const rules = require("../electron/backend/proxy/rules.cjs");
@@ -44,7 +41,7 @@ async function begin() {
 (async () => {
   rules.init();
 
-  // ===== 会话 1：空探测 → 挂起页 → error 参数结束会话 =====
+
   let done1 = null;
   const r1 = await new Promise((resolve) => {
     discovery.beginOAuth("trae", (res) => { done1 = res; }).then(resolve);
@@ -57,7 +54,7 @@ async function begin() {
   log(`  error 参数: HTTP ${err1.status} onDone=${JSON.stringify(done1)}`);
   log(`  断言1: 空探测后会话仍存活(error 参数能被处理)=${done1 !== null && done1.ok === false}`);
 
-  // ===== 会话 2：空探测 → 挂起页 → 带凭据回调（坏 refreshToken → 走换令牌失败路径，证明链路没被探测杀） =====
+
   let done2 = null;
   const r2 = await new Promise((resolve) => {
     discovery.beginOAuth("trae", (res) => { done2 = res; }).then(resolve);
@@ -70,7 +67,7 @@ async function begin() {
   log(`  凭据回调后 onDone: ${JSON.stringify(done2)}`);
   log(`  断言2: 空探测后带凭据回调照常进入换令牌流程=${done2 !== null}`);
 
-  // ===== 会话 3：粘贴解析——hash 形态 / 无凭据形态 =====
+
   let done3 = null;
   const r3 = await new Promise((resolve) => {
     discovery.beginOAuth("trae", (res) => { done3 = res; }).then(resolve);
@@ -80,11 +77,11 @@ async function begin() {
   log(`  粘贴无凭据URL: ${JSON.stringify(noCred)} 断言3a=${noCred.ok === false && /解析|凭据/.test(noCred.message)}`);
   const hashForm = await discovery.submitCallbackUrl("http://127.0.0.1:1/authorize#refreshToken=hash-bad-token", "trae");
   await sleep(200);
-  // submit 自 2026-10-06 起透传真实结果：坏 refreshToken 换令牌失败 → ok:false + onDone 回调。
-  // onDone 被回调即证明 hash 被解析且未被校验拦截、真正走进了换令牌流程
+
+
   log(`  粘贴hash形态URL: ${JSON.stringify(hashForm)} 断言3b(hash被解析并进入换令牌流程)=${hashForm.ok === false && done3 !== null}`);
 
-  // ===== 会话 4：authCodeInfo 形态粘贴（独立会话，避免上一会话已因坏凭据结束） =====
+
   let done4 = null;
   await new Promise((resolve) => {
     discovery.beginOAuth("trae", (res) => { done4 = res; }).then(resolve);
@@ -95,11 +92,11 @@ async function begin() {
   );
   await sleep(200);
   log(`  粘贴authCodeInfo形态: ${JSON.stringify(authCodeInfoForm)} onDone=${JSON.stringify(done4)}`);
-  // 进入换令牌流程的判据=onDone 被回调 + submit 如实回传失败（ok:false，文案由真实上游决定，不做正则断言）
+
   log(`  断言3c(authCodeInfo被解析并进入授权码换令牌流程)=${authCodeInfoForm.ok === false && done4 !== null}`);
   await discovery.cancelOAuth();
 
-  // ===== 解析单元：挂起页含 hash→query 回捞脚本 =====
+
   log(`\n断言4: 挂起页含hash回捞脚本=${probe1.body.includes("location.hash") && probe1.body.includes("location.replace")}`);
 
   process.exit(0);

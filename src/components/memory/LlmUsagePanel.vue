@@ -14,8 +14,8 @@
   https://github.com/0xbbdd/AgentHub
   本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
 -->
-<!-- 记忆中枢 · 模型调用统计：今日消耗/调用次数 + 近 30 天按供应商·模型·任务的明细。
-     数据源是本模块自己的 llm_call 表（走本机网关的调用另由反代网关模块天然统计，不重复计）。 -->
+
+
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import * as api from "../../api/ipc";
@@ -25,7 +25,7 @@ import { taskLabelZh } from "./labels";
 import MemHelp from "./MemHelp.vue";
 
 const props = defineProps<{
-  /** 紧凑模式（仪表盘卡片内）：明细只列前 6 行 */
+
   compact?: boolean;
 }>();
 
@@ -39,11 +39,9 @@ const loading = ref(false);
 const limit = computed(() => (props.compact ? 6 : 50));
 const monthTotal = computed(() => rows.value.reduce((s, r) => s + r.tokensIn + r.tokensOut, 0));
 const dailyLimit = computed(() => Number(mem.cfg("auto.dailyTokenLimit", 200000)) || 0);
-/** 今日占日预算的百分比（预算 0 = 不限，不显示占比）。
- *  分子固定用本面板自己接口返回的 today.tokens，与上面「今日消耗」同一数据源——
- *  此前用 mem.stats.llmToday 会出现「数字与百分比各来自一处、对不上」的口径漂移。 */
+
 const budgetPercent = computed(() => (dailyLimit.value > 0 ? Math.round(((today.value.tokens || 0) / dailyLimit.value) * 100) : null));
-/** 按任务聚合近 30 天消耗：一眼看出钱花在哪个任务上 */
+
 const byTask = computed(() => {
   const map = new Map<string, number>();
   for (const r of rows.value) map.set(r.task, (map.get(r.task) || 0) + r.tokensIn + r.tokensOut);
@@ -62,7 +60,7 @@ async function load() {
     rows.value = r.usage as unknown as UsageRow[];
     today.value = r.today;
   } catch {
-    /* 模型未配置时不报错，留空态 */
+
   } finally {
     loading.value = false;
   }
@@ -85,7 +83,7 @@ defineExpose({ load });
       <span class="v">{{ formatInteger(monthTotal) }} token<template v-if="successRate !== null"> · 成功率 {{ successRate }}%</template></span>
     </div>
 
-    <!-- 按任务聚合：钱花在哪个任务上一眼可见（原始明细在下方表格） -->
+
     <div v-if="byTask.length" class="mem-col" style="gap: 6px">
       <div v-for="b in byTask.slice(0, 5)" :key="b.task" class="mem-funnel-row">
         <span>{{ taskLabelZh(b.task) }}</span>

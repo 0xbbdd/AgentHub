@@ -1,11 +1,3 @@
-/* ============================================================
-   AgentHub · Audit Console visual system
-   参考 CodeAuditor 的终端审计台气质：
-   - 近黑蓝底 + 青色唯一主操作色
-   - 扁平面板、1px 发丝边、紧凑网格
-   - 等宽字体承担标题、标签、数字与元信息
-   - 取消液态玻璃、余光、大圆角和装饰性位移
-   ============================================================ */
 
 :root {
   --bg: #090d12;
@@ -107,7 +99,7 @@
   --code-bg: #eef3f6;
 }
 
-/* Element Plus 的主题桥也切到青色审计台色板。 */
+
 html.dark,
 html[data-theme="light"] {
   --el-color-primary: var(--accent);
@@ -152,7 +144,7 @@ body {
   line-height: 1.5;
 }
 
-/* ===== 应用骨架：左侧固定控制栏 + 顶部页签条 + 内容舞台 ===== */
+
 .app {
   grid-template-columns: 232px minmax(0, 1fr);
   grid-template-rows: 56px minmax(0, 1fr);
@@ -200,7 +192,7 @@ body {
   border-top: 1px solid var(--line);
 }
 
-/* 品牌区：等宽字标 + 青色终端的方块光标。 */
+
 .app > .side-col .brand {
   gap: 10px;
   margin: 0 6px 17px;
@@ -393,7 +385,7 @@ body {
   height: 28px;
 }
 
-/* ===== 顶部页签：仿终端工作栏，状态由底部青色轨承担 ===== */
+
 .app > .tabs {
   min-height: 56px;
   border: 0;
@@ -457,7 +449,7 @@ body {
   box-shadow: 0 0 0 2px #0c1118;
 }
 
-/* ===== 内容舞台 ===== */
+
 .app > .main.glass {
   border: 0;
   border-radius: 0;
@@ -545,7 +537,7 @@ body {
   font-size: 12px;
 }
 
-/* ===== 面板与指标：统一成审计控制台的扁平分区 ===== */
+
 .card,
 .kpi,
 .sk-panel,
@@ -704,7 +696,7 @@ body {
   padding: 15px 16px;
 }
 
-/* 用量统计的独立视觉变量也去掉玻璃口径。 */
+
 .sync-scope {
   --surface: var(--panel);
   --surface-2: var(--panel-2);
@@ -759,7 +751,7 @@ body {
   box-shadow: none;
 }
 
-/* 彻底关停 sync / memory 残余的高成本 backdrop-filter 与表格行错峰淡入延迟 */
+
 .sync-scope .kpi,
 .sync-scope .syncbar,
 .sync-scope .src-group-menu,
@@ -787,7 +779,7 @@ body {
   animation-delay: 0ms;
 }
 
-/* ===== 按钮与输入：实边、短悬停，不做漂浮与发光 ===== */
+
 .btn,
 .el-button,
 .btn-ghost,
@@ -938,7 +930,7 @@ body {
   transform: translateX(16px);
 }
 
-/* ===== 徽章、标签、chips：更接近状态机标签 ===== */
+
 .tag,
 .pill,
 .chip,
@@ -1019,7 +1011,7 @@ body {
   color: var(--accent);
 }
 
-/* ===== 表格：左对齐的审计记录，而不是居中的展示卡片 ===== */
+
 th,
 table thead th,
 table th,
@@ -1068,7 +1060,7 @@ table th,
   background: var(--panel);
 }
 
-/* ===== 弹层与提示：与主面板同材质 ===== */
+
 .el-dialog,
 .mem-modal,
 .el-message-box,
@@ -1115,7 +1107,7 @@ html[data-theme="light"] .el-overlay {
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
 }
 
-/* ===== 滚动与动效 ===== */
+
 ::-webkit-scrollbar {
   width: 9px;
   height: 9px;

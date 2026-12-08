@@ -8,39 +8,19 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · WorkBuddy $wbEncrypted 信封加解密（workbuddy / workbuddy_ai 双渠道共用）
-//
-// 事实基线（本机 E:\WorkBuddy 5.6.2 客户端 app.asar 实证 + 运行进程内存佐证，逐字节复核）：
-//   · 官方客户端 5.6.x 起对登录文件 workbuddy-desktop(-ai).info 做「逐字段加密包装」：
-//     被保护字段（nickname / phoneNumber / auth.accessToken / auth.refreshToken …）变成
-//     { $wbEncrypted: 1, envelope: <base64> }，envelope 解开是
-//     { suite:1, keyId, nonce, authTag, ciphertext }（后四者均 base64）。
-//   · 算法：AES-256-GCM，nonce 12B / authTag 16B；AAD = WB-AAD\0 ‖ 01 ‖
-//     lenp(fmtId) ‖ lenp("sym-v1") ‖ u32be(suite) ‖ lenp(keyId) ‖ framingCode ‖ 00 ‖ 00，
-//     字段级 framing="field"（fmtId WBEV1 / code 2），整文件/keyblob 用 framing="file"（WBEF1 / 1）。
-//   · 密钥链：字段明文由「静态保护密钥」直接加密（symmetricKey，编译期注入定制 Electron 原生层，
-//     不落成明文文件）。该密钥是 32B 常量，keyId = sha256(key) 前 16 hex = 9127dea1b44020a7，
-//     全机器全进程一致（已实测 2 个 WorkBuddy 进程内存同值）。
-//   · keyblob（~/.workbuddy/keyblob）存的是「用户主密钥」userKey（32B 随机），由保护密钥以
-//     file framing 包裹——它用于 advanced(asym-v1) 路径，本模块的标准字段解密用不到，
-//     但保留解包能力以便后续需要。
-// 设计口径：保护密钥是公开客户端内嵌常量（等同于 Trae ByteCrypto 的盐表），以常量内置；
-//   运行时另从 ~/.workbuddy/keyblob 反解校验，密钥漂移时诚实降级（解不开就返回 null，
-//   绝不写出破坏登录态的脏数据）。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
-// ===== 加密基元（与官方 process-cpu-sampler.js 逐行对齐） =====
-
 const AAD_DOMAIN = Buffer.from("WB-AAD\0", "ascii");
 const SCHEME = "sym-v1";
 const STANDARD_FORMAT_ID = { file: "WBEF1", field: "WBEV1", record: "WBER1", stream: "WBES1" };
 const FRAMING_CODE = { file: 1, field: 2, record: 3, stream: 4 };
 
-/** 静态保护密钥（symmetricKey），keyId = 9127dea1b44020a7。官方客户端内嵌常量。 */
+
 const PROTECTOR_KEY_B64 = "x0qvnfCRBKXgsf0C0cKx6lhuQGaESTPzJ5chxojUQFU=";
 const PROTECTOR_KEY_ID = "9127dea1b44020a7";
 
@@ -60,7 +40,7 @@ function encodeOptionalUint64(v) {
   b.writeBigUInt64BE(v, 1);
   return b;
 }
-/** AAD（sym-v1）：与官方 buildAuthenticatedContextAad 同构，sequence/final 恒为 absent/false */
+
 function buildAad(keyId, suite, framing) {
   return Buffer.concat([
     AAD_DOMAIN,
@@ -78,16 +58,13 @@ function deriveKeyId(key) {
   return crypto.createHash("sha256").update(key).digest("hex").slice(0, 16);
 }
 
-/** 保护密钥（Buffer），keyId 自校验，漂移即判不可用 */
+
 function protectorKey() {
   const key = Buffer.from(PROTECTOR_KEY_B64, "base64");
   if (key.length !== 32 || deriveKeyId(key) !== PROTECTOR_KEY_ID) return null;
   return key;
 }
 
-// ===== 信封编解码 =====
-
-/** 解信封：input 可为 base64 信封串或已解析的 envelope 对象；framing 默认 field。失败返回 null */
 function openEnvelope(input, key, framing = "field") {
   try {
     const env = typeof input === "string" ? JSON.parse(Buffer.from(input, "base64").toString("utf8")) : input;
@@ -105,7 +82,7 @@ function openEnvelope(input, key, framing = "field") {
   }
 }
 
-/** 封信封：明文 Buffer → base64 信封串；framing 默认 field */
+
 function sealEnvelope(plaintext, key, keyId, framing = "field") {
   const nonce = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv("aes-256-gcm", key, nonce, { authTagLength: 16 });
@@ -121,8 +98,6 @@ function sealEnvelope(plaintext, key, keyId, framing = "field") {
   return Buffer.from(JSON.stringify(envelope), "utf8").toString("base64");
 }
 
-// ===== 字段包装（{ $wbEncrypted:1, envelope }） =====
-
 function isEncryptedWrapper(value) {
   return (
     !!value &&
@@ -132,7 +107,7 @@ function isEncryptedWrapper(value) {
   );
 }
 
-/** 解一个被保护字段 → utf8 字符串；非包装/解不开返回 null */
+
 function decryptField(wrapper, framing = "field") {
   if (!isEncryptedWrapper(wrapper)) return null;
   const key = protectorKey();
@@ -141,19 +116,17 @@ function decryptField(wrapper, framing = "field") {
   return plain ? plain.toString("utf8") : null;
 }
 
-/** 封一个字段值 → { $wbEncrypted:1, envelope } */
+
 function encryptField(text, framing = "field") {
   const key = protectorKey();
   if (!key) throw new Error("保护密钥不可用");
   return { $wbEncrypted: 1, envelope: sealEnvelope(Buffer.from(String(text), "utf8"), key, PROTECTOR_KEY_ID, framing) };
 }
 
-// ===== keyblob（用户主密钥，advanced 路径备用） =====
-
 function keyblobPath() {
   return path.join(os.homedir(), ".workbuddy", "keyblob");
 }
-/** 解包 keyblob → { keyId, key }（userKey）；失败返回 null。framing=file。 */
+
 function unwrapKeyblobMasterKey() {
   try {
     const wire = JSON.parse(fs.readFileSync(keyblobPath(), "utf8"));
@@ -169,7 +142,7 @@ function unwrapKeyblobMasterKey() {
   }
 }
 
-/** 探测：保护密钥是否可用 + 给定文件是否含加密包装 */
+
 function cryptoStatus() {
   const key = protectorKey();
   return {

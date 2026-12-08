@@ -8,19 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 记忆中枢 · Qoder 注入端到端自测（真实文件读写，临时目录隔离）
-// 用法：ELECTRON_RUN_AS_NODE=1 electron tools/memory-qoder-inject-selftest.cjs
-//
-// 为什么单独测：Qoder 的 ~/.qoder/settings.json **不是专门的 MCP 配置文件**，
-// 它还承载 enabledPlugins 等 CLI 设置（实测已存在 73B 内容）。
-// 注入必须走"受控子键合并"而非整体覆写——写坏了会破坏用户的 CLI 配置。
-//
-// 覆盖：
-//   1) 已有 settings.json（含 enabledPlugins）→ 注入后原有键完好、mcpServers 正确写入
-//   2) 注入可重复执行（幂等，不产生重复条目）
-//   3) 卸载（uninject）只删自己的条目、保留用户内容
-//   4) 备份文件确实产生（写坏可回滚）
-//   5) 损坏的 JSON → 拒绝写入（不静默覆盖用户文件）
+
 "use strict";
 const os = require("node:os");
 const path = require("node:path");
@@ -37,7 +25,7 @@ function main() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agenthub-qoder-inject-"));
   const file = path.join(tmp, "settings.json");
 
-  // 用户已有的 CLI 配置（模拟真实内容）
+
   const USER_CFG = { enabledPlugins: { "qoder-context@qoderapp-bundler": true } };
   fs.writeFileSync(file, JSON.stringify(USER_CFG, null, 2), "utf8");
 
@@ -83,8 +71,8 @@ function main() {
   assert(r5.ok === false, "解析失败时拒绝写入（不静默覆盖用户文件）");
   assert(fs.readFileSync(file3, "utf8") === "{ this is not json", "损坏文件未被改动");
 
-  // 清理
-  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* 忽略 */ }
+
+  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {   }
   console.log("\n[done] Qoder 记忆中枢注入自测通过");
 }
 

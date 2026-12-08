@@ -8,24 +8,12 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · CodeArts 余额：两份互相不知道对方存在的账，只读一处 = 显示一个假「还有额度」
-//
-//   1. 订阅统计（/snap-manager/v1/statistics/plugin）：只报付费套餐那几个计量表；
-//   2. 限时福利池（福利网关 /api/v1/user/tokens/balance）：另一个网关记账，福利模型额度耗尽时
-//      每一个套餐计量表都还是 0。
-//
-// 三个哨兵值（照实翻，不美化）：
-//   * limit <= 0 表示该维度无上限（不是耗尽）→ 剩余量与百分比给 -1，界面显示「无上限」；
-//   * 用量超过上限时如实报大于 100%；
-//   * 计量表行的 show:false 是上游「这行别显示」的指令 → 跳过它。
-//
-// 成功判据分两家：区域 API 看 HTTP 状态；福利网关把失败塞在 200 的响应体里，只有 envelope 的
-// error_code == "0000" 才算成功。
+
 "use strict";
 
 const models = require("./models.cjs");
 
-// 福利网关余额：只有 error_code=="0000" 才算成功（失败塞在 200 体里）
+
 async function benefitBalance(base, credential) {
   const resp = await models.signedJson(credential, base, "GET", "/api/v1/user/tokens/balance");
   const data = resp.data;
@@ -40,16 +28,12 @@ async function benefitBalance(base, credential) {
   };
 }
 
-/**
- * 查两份账并归一。
- * 返回 { available, unit, wallets[], credits?[] }；401 走调用方的「刷新后重试」链路。
- */
 async function queryBalance(base, credential) {
   const wallets = [];
   let available = 0;
   let sawAuthError = false;
 
-  // ① 订阅统计（套餐计量表）
+
   try {
     const resp = await models.signedJson(credential, base, "GET", "/snap-manager/v1/statistics/plugin");
     if (resp.status === 401 || resp.status === 403) sawAuthError = true;
@@ -57,13 +41,13 @@ async function queryBalance(base, credential) {
       const meters = Array.isArray(resp.data.meters) ? resp.data.meters
         : Array.isArray(resp.data.statistics) ? resp.data.statistics : [];
       for (const m of meters) {
-        if (m && m.show === false) continue; // 上游「这行别显示」指令 → 跳过
+        if (m && m.show === false) continue;
         const limit = Number(m.limit ?? m.total ?? 0) || 0;
         const used = Number(m.used ?? m.consumed ?? 0) || 0;
         let remain;
         let percent;
         if (limit <= 0) {
-          remain = -1; // 无上限
+          remain = -1;
           percent = -1;
         } else {
           remain = limit - used;
@@ -78,13 +62,13 @@ async function queryBalance(base, credential) {
         });
       }
     }
-  } catch { /* 区域 API 失败不阻断福利池那一半 */ }
+  } catch {   }
 
-  // ② 福利池（另一网关）
+
   try {
     const benefit = await benefitBalance(base, credential);
     if (benefit) wallets.push(benefit);
-  } catch { /* 福利池失败不阻断 */ }
+  } catch {   }
 
   if (sawAuthError && !wallets.length) {
     return { authError: true, message: "CodeArts 凭证已失效，请重新登录" };

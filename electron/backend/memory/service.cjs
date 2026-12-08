@@ -15,9 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 核心服务层：写记忆、读记忆、失效替换、回收站、项目操作、索引维护、
-// 概览与统计。上层（IPC / 本地 HTTP API / 自动化任务）都调本文件，不直接碰 store/index。
-// 纪律：单写者——所有写操作经 withWrite 串行队列；MD 先落盘成功才更新索引。
 "use strict";
 
 const fs = require("fs");
@@ -31,8 +28,6 @@ const { redact } = require("./redact.cjs");
 const { SCHEMA } = require("./config-schema.cjs");
 const { ensureSynonyms } = require("./synonyms.cjs");
 
-// schema 里声明为 map / list / providerlist / modeltable 的键要保持整体，不拆点路径。
-// 该判定只依赖静态 SCHEMA：flat() 在每次写入/读取时都会被调用，提前算一次，避免每轮重建 Set。
 const WHOLE_KEYS = new Set(
   Object.entries(SCHEMA)
     .filter(([, meta]) => ["map", "list", "providerlist", "modeltable", "orderlist"].includes(meta.type))
@@ -51,8 +46,8 @@ class MemoryService {
     this.options = options;
     this.onEvent = options.onEvent || (() => {});
     this._writeChain = Promise.resolve();
-    // 写后异步补判（asyncDedupHook）用的一次性定时器：退出时统一清理，避免 close 之后
-    // 回调仍访问已关闭的 sqlite 句柄，也避免进程退出阶段悬着待触发定时器。
+
+
     this._timers = new Set();
   }
 
@@ -61,17 +56,12 @@ class MemoryService {
     ensureSynonyms(this.root);
     this.index.open();
     if (!this.index.readOnly) this.index.setMeta("lastScanAt", String(Date.now()));
-    // 一次性迁移：file: 引用误标 kind='mem' 的存量行改标（2026-10-15）。
-    // 旧版 _replaceLinks 不认 file: 前缀，文件锚定引用全部落成 kind='mem'，而断链口径
-    // 「kind='mem' 且 dst 不在 mem 表」把每条文件链接都数成断链——仪表盘断链数虚高。
-    // src 分型修复只断新数据，存量行在这里启动时一次性收口；mem id 不会是 file: 开头，
-    // 这条 UPDATE 只会命中确实误标的行。meta 闸门保证只跑一次，失败不设闸门（下次启动
-    // 重试）；只读模式（库版本比本程序新）下跳过。
+
     if (!this.index.readOnly && this.index.getMeta("mem_link_file_kind_v1") !== "done") {
       try {
         this.index.db.prepare("UPDATE mem_link SET kind = 'file' WHERE kind = 'mem' AND dst LIKE 'file:%'").run();
         this.index.setMeta("mem_link_file_kind_v1", "done");
-      } catch { /* 迁移失败不阻塞启动，下次启动重试 */ }
+      } catch {   }
     }
     const projectFile = path.join(this.root, "projects", "_index.json");
     if (!fs.existsSync(projectFile)) {
@@ -89,19 +79,13 @@ class MemoryService {
     this.index.close();
   }
 
-  // 写队列：所有写操作串行（§21.6），避免多入口并发改同一文件
+
   withWrite(fn) {
     const next = this._writeChain.then(() => fn());
     this._writeChain = next.catch(() => {});
     return next;
   }
 
-  /**
-   * 批量写入上下文（导入专用）：窗口内的写入共享一次延迟落盘（store 层攒改动，收尾统一写盘）。
-   * 导入同一个 daily 文件动辄几千条，逐条「读全文→改→整份重写」是 O(n²) 写放大；
-   * 攒批后同一个文件一批只读写一遍。
-   * 收尾的落盘单独进写队列（此时 fn 已跑完，不会与窗口内的写入自等待）。
-   */
   async withWriteBatch(fn) {
     this.store.beginDeferred();
     let result;
@@ -112,8 +96,6 @@ class MemoryService {
     }
     return result;
   }
-
-  // ---------- 读 ----------
 
   getById(id) {
     const row = this.index.getById(id);
@@ -189,7 +171,7 @@ class MemoryService {
             staleFiles.push(`${relPath} (代码已更新)`);
           }
         }
-      } catch { /* 忽略 stat 异常 */ }
+      } catch {   }
     }
     return {
       isStale: staleFiles.length > 0,
@@ -199,13 +181,13 @@ class MemoryService {
 
   list(opts) { return this._withProjectName(this.search.list(opts || {})); }
 
-  /** 列表/检索结果补上项目显示名（slug 是机器标识，界面要显示 name） */
+
   _withProjectName(page) {
     if (!page || !Array.isArray(page.rows)) return page;
     return { ...page, rows: page.rows.map((r) => ({ ...r, projectName: this.projectNameOf(r.project) })) };
   }
 
-  /** slug → 项目台账里的显示名；台账里没有（历史脏 slug / 未登记）时原样返回 slug */
+
   projectNameOf(slug) {
     if (!slug) return "";
     const hit = this.registry.get(slug);
@@ -214,7 +196,7 @@ class MemoryService {
 
   searchMemories(query, opts, cfg) {
     const r = this.search.search(query, opts || {}, cfg || this.flat());
-    // 检索结果与浏览列表共用同一张表格，显示名口径必须一致
+
     if (r && Array.isArray(r.results)) {
       r.results = r.results.map((x) => ({ ...x, projectName: this.projectNameOf(x.project) }));
     }
@@ -229,12 +211,6 @@ class MemoryService {
   graphStats() { return this.search.graphStats(); }
   digest(maxLines) { return this.search.digest(maxLines || this.flat()["agents.digestMaxLines"]); }
 
-  /**
-   * 待确认建议的自动按推荐确认（review.autoConfirm* 三开关，默认关）：
-   * 开启后对应建议在入队时立即按推荐执行——语义与人工裁决完全一致（supersede=确认失效、
-   * classify=按 slug 归入/无推荐则忽略、dedup=采纳新记忆并标旧失效），绝不物理删除。
-   * 执行失败时建议保留 pending，回落到收件箱由人工处理。产出点在 reviewAdd 之后调用本方法。
-   */
   autoConfirmReview(kind, queueId, payload) {
     if (!queueId) return;
     const cfg = this.flat();
@@ -245,8 +221,8 @@ class MemoryService {
           .catch(() => {});
       } else if (kind === "classify" && cfg["review.autoConfirmClassify"]) {
         if (payload.slug) {
-          // 与 supersede 分支同口径：执行结果不 ok 就不 resolve，建议回落收件箱
-          // （失败返回 {ok:false} 不是 reject，.then 里不判会静默吞掉）
+
+
           void this.projectAssign([payload.memoryId], payload.slug)
             .then((r) => { if (r && r.ok !== false) this.index.reviewResolve(queueId, `assign:${payload.slug}`); })
             .catch(() => {});
@@ -258,21 +234,19 @@ class MemoryService {
           .then((r) => { if (r && r.ok) this.index.reviewResolve(queueId, "adoptNew"); })
           .catch(() => {});
       }
-    } catch { /* 开关判定或执行异常不影响建议入队 */ }
+    } catch {   }
   }
 
   flat() {
-    // 把嵌套配置拍平成点路径（引擎读取口径与 schema 一致）。
-    // schema 里声明为 map / list / providerlist / modeltable 的键保持整体——
-    // 它们本来就是「一个键装一组数据」，拆成点路径会让 taskEffort.distill 这类读取口径失真。
+
     const out = {};
     const walk = (obj, prefix) => {
       for (const [k, v] of Object.entries(obj || {})) {
         const key = prefix ? `${prefix}.${k}` : k;
         const isLeafObject = v && typeof v === "object" && !Array.isArray(v);
         if (isLeafObject && !WHOLE_KEYS.has(key)) { walk(v, key); continue; }
-        // schema 删除某键后，旧配置文件里的残留同名键必须被安全忽略，
-        // 否则引擎会读到一个「已从表单消失但仍生效」的幽灵旋钮（dedup.l4.autoDelete 就是这么踩的）
+
+
         if (!Object.prototype.hasOwnProperty.call(SCHEMA, key)) continue;
         out[key] = v;
       }
@@ -281,16 +255,6 @@ class MemoryService {
     return out;
   }
 
-  // ---------- 写 ----------
-
-  /**
-   * 写一条记忆。幂等：同 hash 且仍有效 → 返回既有条目（dupIndex 递增场景见 allowDuplicate）。
-   * @param {object} input { title, body, type?, layer?, project?, agent?, tags?, importance?,
-   *                         cwd?, session?, refs?, supersedes?, validFrom?, pinned?, starred?, allowDuplicate? }
-   * @param {object} opts 批量导入专用的旁路开关，默认全关、行为与过去完全一致：
-   *                      silent 不广播 memory-new / forceDedup 同内容一律判重 /
-   *                      skipHooks 跳过同步去重与调度阈值钩子 / noBackup 免 .bak
-   */
   async writeMemory(input, opts = {}) {
     return this.withWrite(async () => {
       const cfg = this.flat();
@@ -300,15 +264,15 @@ class MemoryService {
       if (cfg["privacy.pause"]) {
         return { ok: false, message: "隐私模式已开启，写入被暂停（可在记忆中枢设置中关闭）" };
       }
-      // 空内容校验必须在标题兜底之前：title 会先被兜底成「未命名记忆」，
-      // 之后再判 `!body && !title` 永远判不中，全空白写入会漏进来
+
+
       const rawTitle = String(input.title || "").replace(/[\r\n]+/g, " ").trim();
       const rawBody = String(input.body || "").trim();
       if (!rawBody && !rawTitle) return { ok: false, message: "内容为空" };
-      // 标题也要封顶（body 有 maxFileSizeKB 而 title 没有：超长标题会膨胀 FTS 与列表渲染）
+
       const title = (rawTitle || firstLine(input.body) || "未命名记忆").slice(0, 200);
       let body = rawBody;
-      // storage.maxFileSizeKB：单条记忆超限就截断并标注（避免一条把当天文件撑爆）
+
       const maxKb = Number(cfg["storage.maxFileSizeKB"] || 512);
       const bodyBytes = Buffer.byteLength(body, "utf8");
       if (maxKb > 0 && bodyBytes > maxKb * 1024) {
@@ -317,8 +281,8 @@ class MemoryService {
 
       let redactHits = [];
       let safeTitle = title;
-      // 调用方自带的 summary 与 body/title 同口径脱敏：它原样入索引并分词进 FTS，
-      // 漏脱敏就等于 privacy.redact 从摘要旁路被绕开（buildSummary 的输入是脱敏后的 body，无需再处理）
+
+
       let safeSummary = String(input.summary || "");
       if (cfg["privacy.redact"] !== false) {
         const rules = cfg["privacy.redactRules"];
@@ -335,34 +299,34 @@ class MemoryService {
       const type = input.type || "daily";
       const layer = input.layer || (["decision", "knowledge", "insight", "profile"].includes(type) ? "l2" : "l1");
       const agent = input.agent || "manual";
-      // 导入历史记忆时带上原时间（钳制到 2000 年至今，防脏数据把热力图打成空白）；
-      // 未传则取当前时间
+
+
       const now = clampTime(input.createdAt) || Date.now();
 
       const cls = layout.classify(
         { project: input.project, cwd: input.cwd, agent },
         this.registry,
-        // gitPreferred 之前漏传：配置项「Git 地址优先」是假旋钮，关掉后仍走 git 探测
+
         { fuzzyThreshold: cfg["classify.fuzzyThreshold"], autoCreateProject: cfg["classify.autoCreateProject"], gitPreferred: cfg["classify.gitPreferred"] },
       );
 
       const tags = normalizeTags(input.tags);
       const summary = String(safeSummary || buildSummary(body, finalTitle)).slice(0, 240);
       const hash = contentHash({ title: finalTitle, body, tags, level: cfg["dedup.l1.normalizeLevel"] });
-      // validFrom 在 MD 与索引两处必须同值（此前 MD 用 input.validFrom、索引写死 now，重建后跳变）
+
       const validFromMs = input.validFrom ? Date.parse(input.validFrom) || now : now;
 
-      // 同步去重（L1 哈希 / L2 文本近似）：写入路径必须 < 50ms，L3/L4 留给异步补判
+
       let dedupVerdict = null;
       if (!opts.skipHooks && typeof this.dedupHook === "function") {
         try {
           dedupVerdict = this.dedupHook({ title: finalTitle, body, tags, project: cls.slug, hash, type });
-        } catch { /* 去重失败不阻断写入 */ }
+        } catch {   }
       }
 
       const dup = this._findByHash(hash);
-      // forceDedup：导入历史数据时不认「同身份可多条」——那是给日常记录留的口子，
-      // 套在批量导入上会让同一批里重复出现的内容成倍落库（实测一条内容最多写了 91 份）
+
+
       const repeatable = !opts.forceDedup && this._allowsDuplicate(type, cfg);
       if (dup && !input.allowDuplicate && !repeatable) {
         return { ok: true, id: dup.id, path: dup.path, anchor: dup.anchor, hash, noop: true, redacted: redactHits, dedup: "L1 命中已有记忆" };
@@ -371,13 +335,11 @@ class MemoryService {
 
       const id = newId(new Date(now));
       const dateStr = isoDate(now);
-      // 索引 path 以磁盘真实大小写为准（canonicalRel）：目录是历史大写时（AgentHub）
-      // 否则 slug 小写会拼出 projects/agenthub/… 与 watcher 的 reindexFile 路径分叉，
-      // 造成同一 id 两条 path（界面显示两遍、删一条留幽灵）
+
       const rel = this.store.canonicalRel(layout.memoryRelPath({ slug: cls.slug, layer, agent, type, dateStr, id }));
       const projectName = cls.name;
 
-      // 关联文件与修改时间戳锚定（用于时效性过时检测）
+
       let anchoredFiles = [];
       const baseDir = input.cwd || this._projectLocalDir(cls.slug) || process.cwd();
       if (Array.isArray(input.files)) {
@@ -385,7 +347,7 @@ class MemoryService {
           if (!f || typeof f !== "string") continue;
           const trimmed = f.trim();
           if (parseFileAnchor(trimmed).mtime > 0) {
-            anchoredFiles.push(trimmed); // 已是「路径@时间戳」锚定串，原样保留
+            anchoredFiles.push(trimmed);
           } else {
             const abs = path.isAbsolute(trimmed) ? trimmed : path.resolve(baseDir, trimmed);
             try {
@@ -425,8 +387,8 @@ class MemoryService {
         refs: mergedRefs,
         files: anchoredFiles.length ? anchoredFiles : undefined,
         cwd: input.cwd || "",
-        // git 元数据不再以「归类来源是否 git」为条件：显式项目在带 cwd 时同样会探测到远程，
-        // 卡住条件的写法会让这类项目永远写不出 git 字段，存量自愈也无据可依
+
+
         git: (this.registry.get(cls.slug) || {}).remotes?.[0] || "",
         pinned: !!input.pinned,
         starred: !!input.starred,
@@ -465,10 +427,10 @@ class MemoryService {
       if (Array.isArray(input.supersedes) && input.supersedes.length) {
         superseded = await this._applySupersede(input.supersedes, id);
       }
-      // L2 判为高相似：新条更全 → 取代旧条；旧条更全 → 保留旧条并撤销本次写入
+
       if (dedupVerdict && dedupVerdict.action === "merge-into" && dedupVerdict.targetId && dedupVerdict.targetId !== id) {
         const old = this.index.getById(dedupVerdict.targetId);
-        // 判据与 dedup.informationScore 同源（长度为主、标签为辅），避免两处口径漂移
+
         const { informationScore } = require("./dedup.cjs");
         const scoreOf = (text, tagStr) => informationScore({
           len: String(text || "").length,
@@ -489,7 +451,7 @@ class MemoryService {
       } else if (dedupVerdict && (dedupVerdict.action === "queue-l4" || dedupVerdict.action === "merge-into")) {
         this.index.db.prepare("UPDATE mem SET dedup_status = 'queued' WHERE id = ?").run(id);
         if (typeof this.asyncDedupHook === "function") {
-          // 异步补判：不阻塞 memory_write 返回；句柄登记到 _timers，close() 时统一清理
+
           const timer = setTimeout(() => {
             this._timers.delete(timer);
             this.asyncDedupHook(id).catch(() => {});
@@ -498,14 +460,14 @@ class MemoryService {
         }
       }
       if (!opts.skipHooks) this._maybeTriggerAiThreshold();
-      // 归类建议（general-suggest）是给「随手写的新记忆」用的：批量导入历史时逐条生成，
-      // 只会把人工确认队列灌爆，一律跳过
+
+
       if (!opts.skipHooks && cls.origin === "general-suggest" && cls.suggestion) {
         const suggestPayload = { ...cls.suggestion, memoryId: id, title: finalTitle, path: rel };
         this.autoConfirmReview("classify", this.index.reviewAdd("classify", suggestPayload), suggestPayload);
       }
 
-      // 导入期间不逐条广播：渲染进程每条都要回查统计与索引，几万条事件会把界面淹掉
+
       if (!opts.silent) this.onEvent({ type: "memory-new", id, project: cls.slug, agent, title: finalTitle });
       return {
         ok: true, id, path: rel, anchor: type === "daily" ? id : null,
@@ -520,17 +482,17 @@ class MemoryService {
     return Array.isArray(list) && list.includes(type);
   }
 
-  /** 新增记忆达阈值时让调度器立刻跑一轮（不等定时） */
+
   _maybeTriggerAiThreshold() {
     if (typeof this.thresholdHook === "function") {
       try {
         this.thresholdHook();
-      } catch { /* 触发失败不影响写入 */ }
+      } catch {   }
     }
   }
 
   _findByHash(hash) {
-    // 走 index 的常驻语句：导入时这里会被调用几万次，每次 prepare 等于每次重新编译 SQL
+
     return this.index.findByHashActive(hash);
   }
 
@@ -543,8 +505,8 @@ class MemoryService {
       if (!row) return { ok: false, message: "记忆不存在" };
       const cfg = this.flat();
       const current = this._hydrate(row);
-      // 编辑路径与写入路径同口径：标题封顶 200（否则超长标题可经 update 绕过写入时的上限膨胀 FTS），
-      // 正文超 storage.maxFileSizeKB 同样截断（update 不该成为绕过单条上限的后门）
+
+
       const nextTitle = patch.title != null
         ? String(patch.title).replace(/[\r\n]+/g, " ").trim().slice(0, 200)
         : current.title;
@@ -562,7 +524,7 @@ class MemoryService {
         pinned: patch.pinned != null ? !!patch.pinned : current.pinned,
         starred: patch.starred != null ? !!patch.starred : current.starred,
       };
-      // 编辑路径必须与写入路径同口径脱敏，否则 privacy.redact 对 update 形同虚设
+
       let redactHits = [];
       if (cfg["privacy.redact"] !== false) {
         const rules = cfg["privacy.redactRules"];
@@ -587,11 +549,11 @@ class MemoryService {
             body: next.body,
           }), opts);
         });
-        // 文件没改成而索引照改 = 索引与事实源永久分叉，必须显式失败
+
         if (!updated) return { ok: false, message: "目标节已不存在（可能被外部修改）：请先重建索引再编辑" };
       } else {
-        // cwd/git 只存在 MD frontmatter（索引行没有这两个字段位）：从现文件取回透传，
-        // 硬编码空串会让一次编辑抹掉写入时的溯源元数据
+
+
         const curFm = parseFrontmatter(this.store.read(row.path) || "").fm;
         const fm = { ...current, ...next };
         const fmOut = {
@@ -644,8 +606,6 @@ class MemoryService {
     return this.withWrite(() => this._deleteMemoryLocked(id, { purge }));
   }
 
-  // 已在写队列内的删除（writeMemory / 去重裁决复用，避免 withWrite 重入自等待）
-  // silent：批量清理时压制逐条 deleted 事件（几千条会把前端事件流淹没），改由清理任务发一条汇总
   async _deleteMemoryLocked(id, { purge = false, silent = false } = {}) {
     const row = this.index.getById(id);
     if (!row) return { ok: false, message: "记忆不存在" };
@@ -677,7 +637,7 @@ class MemoryService {
     return this.withWrite(() => this._markSupersededLocked(id, byId, reason));
   }
 
-  // 已在写队列内的失效标记（writeMemory 的 supersedes 路径复用，避免重入自等待）
+
   async _markSupersededLocked(id, byId, reason) {
     if (id === byId) return { ok: false, message: "记忆不能让自身失效" };
     const row = this.index.getById(id);
@@ -715,8 +675,6 @@ class MemoryService {
     return done;
   }
 
-  // ---------- 回收站 ----------
-
   trashList() { return this.store.listTrash(); }
 
   async trashRestore(name, destRel) {
@@ -726,8 +684,8 @@ class MemoryService {
     return this.withWrite(async () => {
       let rel = destRel || (this.store.trashMeta(name) || {}).originPath;
       if (!rel) return { ok: false, message: "回收站文件缺少原路径记录" };
-      // abs() 只拦越界，拦不住指向 index/、reports/ 等保留路径的覆盖写：
-      // 恢复目标必须是可索引的 .md，否则一次还原能用 MD 内容毁掉索引库等内部文件
+
+
       if (!isIndexableRel(rel)) return { ok: false, message: `还原目标不是合法记忆路径：${rel}` };
       if (this.store.exists(rel)) {
         const ext = path.extname(rel);
@@ -743,9 +701,6 @@ class MemoryService {
 
   trashPurge(keepDays) { return { removed: this.store.purgeTrash(keepDays || this.flat()["storage.trashKeepDays"] || 30) }; }
 
-  // ---------- 记忆清理（五类异常记忆的自动删除；删除一律先入回收站，可恢复） ----------
-
-  /** 五类清理开关（配置页「清理」组；默认全关——自动删除是危险动作，必须显式开启） */
   cleanupFlags() {
     const cfg = this.flat();
     return {
@@ -757,17 +712,6 @@ class MemoryService {
     };
   }
 
-  /**
-   * 扫描五类待清理项（只读，不修改任何东西）。
-   * 判据全部基于索引与磁盘事实，不做猜测：
-   *   superseded 失效：被取代（superseded_by）或有效期已过（valid_to <= now）——与检索口径一致
-   *   missing    不存在：索引里有行、磁盘上没有文件（外部删除/watcher 漏看留下的孤儿行）
-   *   error      报错：文件在、但读不出来（权限/损坏），索引行永远指向空内容
-   *   conflict   冲突：同步冲突记录指向的记忆（本地与远端同时变过、尚未裁决）——路径由调用方传
-   *   invalid    无效：文件存在但解析后是空壳（无 id、无 daily 节、正文为空）——迁移/删除后的
-   *              残骸，正是 reindexFile 判「empty」拒绝索引的那批；有内容的正常文件绝不误伤
-   * @param {{ kinds?: object, conflictPaths?: string[] }} opts kinds 覆盖开关（不传按配置）；仅用于测试
-   */
   cleanupScan({ kinds, conflictPaths } = {}) {
     const enabled = kinds ? { ...this.cleanupFlags(), ...kinds } : this.cleanupFlags();
     const now = Date.now();
@@ -777,9 +721,7 @@ class MemoryService {
       "SELECT id, path, anchor, type, superseded_by, valid_to FROM mem",
     ).all();
     const files = this.store.walkMemoryFiles();
-    // 按索引 path 聚合：一个 daily 文件可能对应多节（多行），删除要按整份文件处理。
-    // 存在性用 store.exists 现场判定（而不是 walk 出来的文件清单）：路径被换成目录/链接时
-    // walk 看不见它，会把它误判成「不存在」——但那是「读不出」（error），不是「不见了」（missing）
+
     const perPath = new Map();
     for (const r of rows) {
       const key = String(r.path);
@@ -791,7 +733,7 @@ class MemoryService {
       }
     }
 
-    // error 与 invalid 共用一次读取（readCache）：全库读文件是重活，别读两遍
+
     const readCache = new Map();
     const readOnce = (rel) => {
       if (!readCache.has(rel)) readCache.set(rel, this.store.read(rel));
@@ -844,8 +786,6 @@ class MemoryService {
     };
   }
 
-  /** 空壳文件判定：解析后无 id、无 daily 节、正文为空（与 reindexFile 判 empty 的规则一字不差）。
-   *  读不出（文本为 null）或解析抛错的都返回 false —— 那是 error 类的活，避免把异常文件误删。 */
   _isEmptyShell(rel, readOnce) {
     let text;
     try { text = readOnce ? readOnce(rel) : this.store.read(rel); } catch { return false; }
@@ -860,11 +800,6 @@ class MemoryService {
     }
   }
 
-  /**
-   * 执行清理（按开关；删除一律先进回收站，回收站到期后由调度任务彻底删除）。
-   * 只在写队列内跑：与写入/搬家互斥，不会删到正在写一半的文件（写盘本身是原子的）。
-   * @param {{ conflictPaths?: string[] }} opts 同步冲突记录的路径列表（由调度器从同步状态取）
-   */
   async cleanupRun({ conflictPaths } = {}) {
     if (this.index.readOnly) {
       return { ok: false, message: "索引库来自更新版本的 AgentHub，当前处于只读模式：请升级应用后再清理" };
@@ -874,76 +809,60 @@ class MemoryService {
       const removed = { superseded: 0, missing: 0, error: 0, conflict: 0, invalid: 0 };
       const skipped = { conflict: 0 };
 
-      // ① 失效：走标准删除路径（daily 多节文件只摘失效的那节；单节文件整份进回收站）
+
       for (const it of scan.items.superseded) {
         const r = await this._deleteMemoryLocked(it.id, { purge: false, silent: true });
         if (r && r.ok) removed.superseded++;
       }
-      // ② 不存在：文件已丢，只剩索引行 → 清行（没有可入回收站的内容）
+
       for (const it of scan.items.missing) {
         this.index.removeByPath(it.path);
         removed.missing += it.ids.length;
       }
-      // ③ 报错：文件在但读不出 → 是文件就整份进回收站（回收站要求可读可还原），
-      //    是目录/连 stat 都失败这类移不进去的，只清索引行（不破坏磁盘上的东西）
+
+
       for (const it of scan.items.error) {
         try {
           if (fs.statSync(this.store.abs(it.path)).isFile()) this.store.moveToTrash(it.path);
-        } catch { /* 移不进回收站：仅清索引行 */ }
+        } catch {   }
         this.index.removeByPath(it.path);
         removed.error += it.ids.length;
       }
-      // ④ 冲突：与未裁决的同步冲突同名的记忆整份进回收站；daily 多节文件保守跳过
-      //    （冲突记录是文件级的，摘不了具体节，整份删会连带无关节）
+
+
       const conflictDeleted = [];
       for (const it of scan.items.conflict) {
         if (it.ids.length > 1) { skipped.conflict++; continue; }
-        try { this.store.moveToTrash(it.path); } catch { /* 忽略单文件失败 */ }
+        try { this.store.moveToTrash(it.path); } catch {   }
         this.index.removeByPath(it.path);
         removed.conflict += it.ids.length;
         conflictDeleted.push(it.path);
       }
-      // ⑤ 无效：空壳文件整份进回收站（保留残骸，用户可在回收站核对被清掉的是什么）
+
       for (const rel of scan.items.invalid) {
-        try { this.store.moveToTrash(rel); } catch { /* 忽略单文件失败 */ }
+        try { this.store.moveToTrash(rel); } catch {   }
         this.index.removeByPath(rel);
         removed.invalid++;
       }
 
       const total = removed.superseded + removed.missing + removed.error + removed.conflict + removed.invalid;
-      // 汇总事件（替代逐条 deleted）：浏览页收到后刷新列表与统计
+
       if (total) this.onEvent({ type: "cleanup", removed, skipped });
       return { ok: true, removed, skipped, counts: scan.counts, total, conflictPaths: conflictDeleted };
     });
   }
 
-  // ---------- 项目 ----------
-
-  /**
-   * 存量项目元数据自愈：从已落盘的记忆 frontmatter 里回收 cwd/git，补回项目台账。
-   *
-   * 为什么需要：显式项目名写入（早期实现）提前返回、不探测 Git，于是项目卡永久缺远程与本地路径；
-   * 而 frontmatter 里其实存过 cwd/git（写入时记下的）。这些信息不该要求用户手改 JSON 找回。
-   *
-   * 远程或本地路径**任一缺失**都尝试补（只补远程会漏掉「有远程但没路径」的卡）；
-   * 每个项目最多读 limitPerProject 个文件，够用即停。主进程专用：索引重建跑在 worker 里，
-   * 在那里写台账会与主进程竞争同一文件。
-   *
-   * 同时**纠正**：记忆里混进过浅路径（家目录/盘符根/家目录下的通用目录）时予以剔除——
-   * 这类路径不是项目根，留在卡上只会误导。剔除用 setMeta（覆盖式），因为 upsert 是并集、
-   * 只增不减，清不掉已写入的无效值。
-   */
   reconcileProjectMetadata({ limitPerProject = 50 } = {}) {
     if (this.index.readOnly) return { healed: 0, skipped: "read-only" };
-    // 先做 Git 归类：同一仓库的多张卡统一显示名、互相补全远程（含 gitUrl）；
-    // 之后的身份判定必须基于「已归类」的台账，组内继承来的远程才不会被误当污染清掉
+
+
     const grouped = this.registry.regroup();
     const cfg = this.flat();
     const gitPreferred = cfg["classify.gitPreferred"] !== false;
     let healed = 0;
     let pruned = 0;
-    // 远程证据计数：同一远程被多张卡持有 ⇒ 组内相互印证（regroup 继承来的值属此类，
-    // 它们有事实来源，不能以「本项目路径探测不到 origin」为由清空）
+
+
     const remoteHolders = new Map();
     for (const e of this.registry.list()) {
       for (const r of e.remotes || []) {
@@ -955,11 +874,7 @@ class MemoryService {
       const hadRemotes = (p.remotes || []).filter(Boolean);
       const hadPathsRaw = (p.localPaths || []).filter(Boolean);
       const manual = new Set((p.manualPaths || []).filter(Boolean));
-      // 台账里的路径**不天然可信**：历史版本写入时没做归属校验，脏值（会话 cwd 里的无关目录）
-      // 就是这么进来的。可信的只有两类：
-      //   ① manualPaths —— 用户手动关联过（显式断言，永不自愈删除）
-      //   ② 能通过归属证明的（目录名匹配项目名，或该仓库 origin 与项目远程一致）
-      // 其余一律按「未验证」处理，证明不了就剔除。
+
       const hadPaths = hadPathsRaw.filter((x) => layout.isProjectDirCandidate(x));
       let rows = [];
       try {
@@ -982,7 +897,7 @@ class MemoryService {
           candidates.add((gitPreferred && layout.findGitRoot(cwd)) || cwd);
         }
       }
-      // 用「已记录路径 + 候选」一起探远程补全身份（fork/上游），再据此判定归属
+
       if (gitPreferred) {
         for (const dir of [...new Set([...hadPaths, ...candidates])]) {
           for (const d of layout.displayRemotesFor(dir)) remotes.add(d);
@@ -991,18 +906,18 @@ class MemoryService {
       const identity = { slug: p.slug, name: p.name, aliases: p.aliases || [], remotes: [...remotes] };
       const keep = (x) => manual.has(x) || layout.isPathForProject(x, identity);
       const finalPaths = [...new Set([...hadPaths.filter(keep), ...[...candidates].filter(keep)])];
-      // 身份纠正：无 origin 的项目不得留着远程（历史写入可能已污染）
+
       const identityRemotes = new Set();
       for (const dir of finalPaths) for (const d of layout.displayRemotesFor(dir)) identityRemotes.add(d);
-      // 身份判据：本项目路径探测到 origin，或该远程被组内其它卡片独立持有（归类的继承值）
+
       const hasOrigin = identityRemotes.size > 0
         || hadRemotes.some((r) => (remoteHolders.get(String(r).trim().toLowerCase()) || 0) > 1);
       const finalRemotes = hasOrigin ? [...remotes] : [];
-      // 幂等判据比对「存储值 vs 最终值」：候选路径每轮都会从 frontmatter 被重新发现，
-      // 若拿中间集合判定就会永远「有变化」，自愈每轮写一次台账（实测踩过）。
+
+
       const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
-      // 完整 git 地址：从已确认路径里的 origin 取（host/owner/repo），供界面悬停显示。
-      // 已有值不覆盖（避免把早前探测到的地址抹成空）
+
+
       let gitUrl = String(p.gitUrl || "").trim();
       if (!gitUrl && gitPreferred) {
         for (const dir of finalPaths) {
@@ -1022,19 +937,12 @@ class MemoryService {
       if (prunedSomething) pruned++;
       healed++;
     }
-    // 结尾再归一次组：本轮刚探测到的 gitUrl/remotes 要立刻同步给同仓库的其它卡片
-    // （开头那次归组时它们还都是空值，靠这一趟补齐；幂等，无变化不落盘）
+
+
     const regrouped = this.registry.regroup();
     return { healed, pruned, grouped: grouped.changed + regrouped.changed };
   }
 
-  /**
-   * 正式关联入口：把一个本地目录关联到既有项目卡（不新建卡、不改 slug）。
-   *
-   * 供「项目归档」卡片的维护菜单调用，替代「让用户手改台账」：
-   * 目录存在即记录本地路径；是 Git 仓库则额外补上全部远程地址。
-   * 非 Git 目录、未装 Git 都按「只关联路径」成功返回，不阻断用户。
-   */
   projectAttachPath(slug, dir) {
     const entry = this.registry.get(slug);
     if (!entry) return { ok: false, message: "项目不存在" };
@@ -1046,25 +954,25 @@ class MemoryService {
     const cfg = this.flat();
     const gitPreferred = cfg["classify.gitPreferred"] !== false;
     const root = gitPreferred ? layout.findGitRoot(target) : null;
-    // 身份口径与归类一致：有 origin 才记远程（只挂 upstream 的目录不算本项目身份）
+
     const remotes = gitPreferred ? layout.displayRemotesFor(target) : [];
     const localPath = root || target;
-    // 过浅的目录（家目录/盘符根/家目录下的通用目录）不是项目根：明确拒绝并说明，
-    // 而不是默默记下一条没意义的路径（用户手选也照样挡，语义上它不成立）
+
+
     if (!layout.isProjectDirCandidate(localPath)) {
       return { ok: false, message: "该目录过浅（家目录或盘符根），不是项目根目录：请选择具体项目所在的文件夹" };
     }
     this.registry.upsert({
       slug: entry.slug,
-      // 卡片名保持原值（upsert 对空值有保护）；关联目录不该顺手改项目名
+
       name: entry.name,
       remotes,
       gitUrl: gitPreferred ? ((layout.detectGitRemote(target) || {}).url || "") : "",
       localPaths: [localPath],
-      // 标记为用户手动关联：这是可信断言，自愈不得以「缺归属证明」为由清除
+
       manualPaths: [localPath],
     });
-    // 关联后立刻归一次组：同一仓库的其它卡片与本卡统一显示名/补全远程（否则要等下次自愈）
+
     this.registry.regroup();
     const after = this.registry.get(entry.slug) || entry;
     return {
@@ -1073,7 +981,7 @@ class MemoryService {
       isRepo: !!root,
       addedRemotes: remotes,
       localPath,
-      // 是仓库但没有 origin：如实告知，避免用户以为「关联了却没识别到」
+
       noOrigin: !!root && remotes.length === 0,
     };
   }
@@ -1093,7 +1001,7 @@ class MemoryService {
       const st = bySlug.get(p.slug) || { count: 0, latest: 0, l2: 0, agents: "" };
       return {
         slug: p.slug, name: p.name, remotes: p.remotes || [], aliases: p.aliases || [],
-        // 完整 git 地址（host/owner/repo，悬停提示与维护菜单用；老卡可能没有）
+
         gitUrl: p.gitUrl || "",
         localPaths: p.localPaths || [], origin: p.origin, updated: p.updated,
         count: st.count, l2: st.l2, latest: st.latest,
@@ -1119,7 +1027,7 @@ class MemoryService {
       return { ok: false, message: "索引库来自更新版本的 AgentHub，当前处于只读模式：请升级应用后再操作" };
     }
     return this.withWrite(async () => {
-      // 新建卡片的名字取 slug 反解的仓库名（比整串机器名可读）；已有卡片由 get 命中、名字不动
+
       const targetSlug = slug ? layout.sanitizeSlug(slug) : "";
       const target = slug
         ? this.registry.get(slug) || this.registry.upsert({
@@ -1129,13 +1037,13 @@ class MemoryService {
           })
         : null;
       const { moved } = this._assignRows(ids, target);
-      // 归类收口：项目可能与同仓库的其它卡片需要统一显示名（幂等，无变化不写盘）
+
       if (target) this.registry.regroup();
       return { ok: true, moved };
     });
   }
 
-  /** 把一组记忆搬到 target 项目（target=null 表示移到通用区）；必须在 withWrite 内调用 */
+
   _assignRows(ids, target) {
     let moved = 0;
     for (const id of ids) {
@@ -1145,7 +1053,7 @@ class MemoryService {
         slug: target ? target.slug : null, layer: row.layer, agent: row.agent,
         type: row.type, dateStr: isoDate(row.created), id: row.id,
       }));
-      // 目标就是当前位置：跳过防自删（newRel 已按磁盘真名归一，大小写差异不再漏判）
+
       if (newRel === row.path) continue;
       const text = this.store.read(row.path);
       if (text == null) continue;
@@ -1155,8 +1063,8 @@ class MemoryService {
         const sec = parsed.find((s) => s.id === row.anchor);
         if (!sec) continue;
         const rest = parsed.filter((s) => s.id !== row.anchor);
-        rest.preamble = parsed.preamble; // filter 产生新数组，前言要显式带过去
-        // 先写目标再删来源：避免目标写入失败时源节已被删导致丢数据
+        rest.preamble = parsed.preamble;
+
         this.store.appendDaily(newRel, {
           agent: row.agent, project: target ? target.slug : "", projectName: target ? target.name : "", date: isoDate(row.created),
         }, sec, { backup: true });
@@ -1174,8 +1082,8 @@ class MemoryService {
   }
 
   async projectMerge(fromSlug, toSlug) {
-    // 大小写孪生（AgentHub / agenthub）在 NTFS 上是同一个项目目录：放过去会把目标项目的文件
-    // 当「残留」整目录进回收站（老代码只认精确相等，靠上游 slug 精确匹配才侥幸拦住）
+
+
     if (String(fromSlug).toLowerCase() === String(toSlug).toLowerCase()) return { ok: false, message: "不能把项目并入自身" };
     if (this.index.readOnly) {
       return { ok: false, message: "索引库来自更新版本的 AgentHub，当前处于只读模式：请升级应用后再操作" };
@@ -1193,7 +1101,7 @@ class MemoryService {
           if (fs.existsSync(srcDir) && !fs.existsSync(dstDir)) {
             fs.renameSync(srcDir, dstDir);
           } else if (fs.existsSync(srcDir)) {
-            // 残留文件（未索引的附件/备份）进回收站而不是 rmSync 永久删除
+
             const leftovers = [];
             const walk = (dir) => {
               for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -1206,7 +1114,7 @@ class MemoryService {
             for (const rel of leftovers) this.store.moveToTrash(rel);
             fs.rmSync(srcDir, { recursive: true, force: true });
           }
-        } catch { /* 目录清理失败不影响记忆归属 */ }
+        } catch {   }
       }
       this.registry.remove(fromSlug);
       return { ok: true, moved: r.moved };
@@ -1214,13 +1122,13 @@ class MemoryService {
   }
 
   async projectAssignSilent(ids, slug) {
-    // 与 projectAssign 同逻辑但已在写队列内（供 merge 复用，避免重入死等）
+
     const target = this.registry.get(slug);
     if (!target) return { moved: 0 };
     return this._assignRows(ids, target);
   }
 
-  /** 搬家收尾：原文件还有别的节就重索引原文件；空了就进回收站；新文件重索引 */
+
   _afterMove(oldRel, newRel) {
     const remain = this.store.read(oldRel);
     if (remain == null || !parseFrontmatter(remain).body.trim()) {
@@ -1236,10 +1144,10 @@ class MemoryService {
 
   projectRename(slug, name, aliases) {
     const entry = this.registry.upsert({
-      // nameManual：人工命名优先级最高，自动归类（regroup）与写入裁决都不得覆盖
+
       slug, name: name || slug, aliases: Array.isArray(aliases) ? aliases : [], nameManual: true,
     });
-    // 同一仓库的其它卡片跟着改名：用户改一次名，同类项目一起对齐（这是「归类」的语义）
+
     this.registry.regroup();
     return { ok: true, project: this.registry.get(slug) || entry };
   }
@@ -1251,8 +1159,8 @@ class MemoryService {
   confirmSuggestion(queueId, slug) {
     const item = this.index.db.prepare("SELECT * FROM review_queue WHERE id = ?").get(queueId);
     if (!item) return { ok: false, message: "待确认项不存在" };
-    // payload 可能因历史脏数据/手工改库而损坏：直接 JSON.parse 抛出会让整个 IPC 调用炸掉，
-    // 这里显式失败并返回可读原因（reviewList 走的是 safeParse，此处口径对齐）
+
+
     let payload;
     try {
       payload = JSON.parse(item.payload);
@@ -1261,25 +1169,21 @@ class MemoryService {
     }
     if (!payload || typeof payload !== "object") return { ok: false, message: "待确认项数据损坏，无法解析" };
     if (slug) {
-      // 新建卡片的名字取 slug 反解的仓库名（比整串机器名可读）；已有卡片的真名由裁决保住
+
       const name = layout.resolveWriteName(this.registry.get(slug), layout.repoNameFromSlug(String(slug)) || String(slug));
       this.registry.upsert({ slug, name, origin: "manual" });
-      // 归类收口：确认归入后立刻与同仓库的其它卡片统一显示名
+
       this.registry.regroup();
     }
     this.index.reviewResolve(queueId, slug ? `assign:${slug}` : "dismiss");
     return { ok: true, memoryId: payload.memoryId, slug: slug || null };
   }
 
-  // ---------- 索引维护 ----------
-
   reindexFile(rel, legacyRows, opts = {}) {
-    // 入口先归一为磁盘真实大小写：watcher 拿到的是目录真名（projects/AgentHub/…），
-    // 而 slug 小写路径（projects/agenthub/…）也会走到这里。两者若不归一，
-    // 同一文件会在索引里留下两条只差大小写的 path（同 id 双 path）。
+
     rel = this.store.canonicalRel(rel);
-    // 索引范围外的路径（reports 留档、_import 报告、备份）一律不入库：扫描看不见它们，
-    // 一旦成行就是永远清不掉的「孤儿行」。顺带清掉历史遗留的这类脏行。
+
+
     if (!isIndexableRel(rel)) {
       this.index.removeByPath(rel);
       return { skipped: "out-of-scope" };
@@ -1292,24 +1196,14 @@ class MemoryService {
     const cfg = this.flat();
     const { fm, body } = parseFrontmatter(text);
     const sections = parseDailySections(body);
-    // project 折小写后统一分发给两个分支（daily 与非 daily 同一口径）：历史文件的 frontmatter
-    // 里还是大写（v1.41.0 之前写的），只剩一边折会让同一项目一半行大写、一半行小写，
-    // 项目卡按 slug 精确关联时只统计到一半
+
     const fmProject = fm.project ? String(fm.project).toLowerCase() : null;
     if (!fm.id && !sections.length && !body.trim()) {
-      // 空壳文件（迁移/删除后的残留）：清索引，不造随机 id 的条目
+
       this.index.removeByPath(rel);
       return { skipped: "empty" };
     }
-    // 置顶/星标/设备/会话/去重序号/AI 处理标记都只存在索引里（文件没有对应字段位），
-    // 重建前先按 id 捞出旧行继承，否则一次外部编辑/重建就把用户状态全部抹掉
-    // （ai_processed 归零会让 tasks._pending 把它们当成没处理过，重复烧模型）。
-    // legacyRows：rebuildIndex 清表前下发的旧行快照——清表后这里查库恒空，继承会静默失效
-    //
-    // 重建模式（opts.legacyReady）下不再回库兜底：调用方已经把「该 path 的全部旧行」按 id 装进
-    // legacyRows 传下来了，快照里没有就是「确实没有旧行」。原先写成 `legacyRows || 查库`，
-    // 对每个「快照里没有的文件」（新文件、或清表后空库首建）都会回库 prepare + all 查一次——
-    // 实测 4751 个文件里绝大部分都走了这条空查询，是重建耗时里排名第二的浪费。
+
     const oldById = opts.legacyReady ? (legacyRows || new Map()) : (legacyRows || new Map(
       this.index.db.prepare("SELECT id, pinned, starred, device, session, dup_index, ai_processed, created, hash, dedup_status, access_count, last_hit_at FROM mem WHERE path = ?").all(rel)
         .map((r) => [r.id, r])
@@ -1320,8 +1214,8 @@ class MemoryService {
         if (!sec.id) continue;
         const old = oldById.get(sec.id);
         const hash = contentHash({ title: sec.title, body: sec.body, tags: parseTagString(sec.meta.tags), level: cfg["dedup.l1.normalizeLevel"] });
-        // created 的真实来源是「文件日期 + 节头时间」（appendDaily 从不写 fm.created，
-        // 直接 Date.now() 会把全部节的创建时间刷成重建时刻，热力图/时间衰减全失真）
+
+
         const dateTime = fm.date ? Date.parse(`${fm.date}T${sec.time || "00:00"}`) : NaN;
         rows.push({
           id: sec.id, path: rel, anchor: sec.id, type: "daily", layer: "l1",
@@ -1345,9 +1239,7 @@ class MemoryService {
           body: sec.body + "\n" + sec.title,
         });
       }
-      // 删旧 + 插新放同一事务：中途抛错不会留下残缺索引
-      // 重建模式下这两项都省掉：rebuildIndex 开头已清空全表（removeByPath 查的删的全是空），
-      // 且外层已开一个大事务（逐文件再开事务 = 每次提交刷一遍 WAL，实测占重建耗时 29%）
+
       if (opts.skipRemove && opts.skipTx) {
         for (const row of rows) this.index.upsertOne(row, cfg);
       } else {
@@ -1364,21 +1256,18 @@ class MemoryService {
       }
       return { sections: true, count: rows.length };
     }
-    // projects/<slug>/ 下的文件如果 frontmatter 缺 project 字段（glossary.md 等系统产出没有该字段位），
-    // 按路径归属：否则全部落成「通用」，L2 列表里多份同标题的术语表分不清归属。
-    // 折小写与 classify 产出的 slug 同口径：目录真名可能是历史大写（projects/AgentHub/），
-    // 不折会让同一项目在 project 列里出现 AgentHub / agenthub 两种取值、项目卡随之裂开
+
     const pathSlug = ((rel.match(/^projects\/([^/]+)\//) || [])[1] || "").toLowerCase() || null;
-    // 术语表标题带项目短名（slug 取最后一段）：否则 L2 列表里 N 份都叫「术语表」的记录无法分辨
+
     const glossarySlug = (rel.match(/^projects\/([^/]+)\/l2\/glossary\.md$/) || [])[1];
     const fmTitle = glossarySlug ? `术语表 · ${glossarySlug.split("--").pop()}` : fm.title;
-    // 无 frontmatter 的文件（用户手丢的 md）用路径派生的稳定 id：随机 id 每次重建都会变，
-    // 引用/待确认队列/前端列表 key 全部指向失效
+
+
     const rowId = fm.id || `file_${sha256(rel).slice(0, 12)}`;
     const old = oldById.get(rowId);
-    // 不信任文件里的 fm.hash（导出/导入可能带脏值）：内容指纹永远现场重算
+
     const hash = contentHash({ title: fmTitle || "", body, tags: fm.tags, level: cfg["dedup.l1.normalizeLevel"] });
-    // 与 daily 分支同口径：重建模式下跳过空转的 removeByPath 与逐文件事务（见该处注释）
+
     const ownTx = !opts.skipTx;
     if (ownTx) this.index.db.exec("BEGIN");
     try {
@@ -1396,13 +1285,13 @@ class MemoryService {
       size: Buffer.byteLength(body, "utf8"), validFrom: fm.validFrom ? Date.parse(fm.validFrom) : undefined,
       validTo: fm.validTo ? Date.parse(fm.validTo) : null, supersededBy: fm.supersededBy || null,
       refs: fm.refs,
-      // 文件里写了就以文件为准（用户手改过），否则继承旧行的索引态：置顶/星标/去重序号/AI 标记
+
       pinned: fm.pinned != null ? fm.pinned : (old ? old.pinned : false),
       starred: fm.starred != null ? fm.starred : (old ? old.starred : false),
       dupIndex: old ? old.dup_index : 0,
       dedupStatus: old ? (old.hash === hash ? old.dedup_status : "pending") : "pending",
-      // 重建时内容没变就保住 AI 处理标记（否则一次全量重建让全部条目重烧模型）；
-      // 内容真变了则作废——旧结论对应的是旧正文
+
+
       aiProcessed: old ? (old.hash === hash ? !!old.ai_processed : false) : false,
       accessCount: old && old.access_count != null ? old.access_count : undefined,
       lastHitAt: old && old.last_hit_at != null ? old.last_hit_at : undefined,
@@ -1416,24 +1305,12 @@ class MemoryService {
     return { ok: true };
   }
 
-  /**
-   * 全量重建索引（同步版）。
-   *
-   * 性能要点（实测 44s → 目标 12~15s，4751 文件）：
-   *  - 整个逐文件循环包在**一个大事务**里：原先每文件一对 BEGIN/COMMIT，每次提交都刷 WAL，
-   *    实测占重建耗时约 29%；
-   *  - 重建期间**摘掉 mem_ai 触发器**：末尾本来就要 rebuildFts() 全量重灌，逐行维护 FTS 是重复劳动
-   *    （实测再省约 17%）。摘除必须用 try/finally 保证恢复——恢复失败会让后续单文件写入不再进 FTS，
-   *    所以恢复后还要断言触发器确实存在，缺失就用 rebuildFts() 兜底；
-   *  - 逐文件跳过 removeByPath（清表已做过，那一步查的删的全是空）与逐文件事务（见 reindexFile 开关）；
-   *  - 传 legacyReady：快照里没有就是没有，不再回库做必然为空的查询。
-   */
   rebuildIndex(progress) {
     const t0 = Date.now();
     const files = this.store.walkMemoryFiles();
     const db = this.index.db;
-    // 旧行先按路径快照：下面的 DELETE 清表后，reindexFile 的「按 id 捞旧行继承用户状态」
-    // 查到的是空表，pinned/starred/session/device/去重序号/AI 标记会在全量重建时全部归零
+
+
     const legacyByPath = new Map();
     for (const r of db.prepare("SELECT id, path, pinned, starred, device, session, dup_index, ai_processed, created, hash, dedup_status, access_count, last_hit_at FROM mem").all()) {
       let bucket = legacyByPath.get(r.path);
@@ -1443,7 +1320,7 @@ class MemoryService {
     db.exec("BEGIN");
     try { db.exec("DELETE FROM mem"); db.exec("DELETE FROM mem_link"); db.exec("COMMIT"); } catch (e) { db.exec("ROLLBACK"); throw e; }
 
-    // 摘掉 INSERT 触发器（FTS 末尾统一重灌）；DDL 不能进事务，放在大事务之外
+
     const hadTrigger = this.index.dropInsertTrigger();
 
     const failed = [];
@@ -1452,13 +1329,11 @@ class MemoryService {
     try {
       db.exec("BEGIN");
       try {
-        // 批量只读遍历窗口：这些 rel 全部来自 walkMemoryFiles()（自己遍历出来的，天然在 root 内），
-        // 逐文件再往上找祖先做 realpath 逃逸检查是重复劳动——实测 4751 个文件白花 0.7s。
-        // 窗口只覆盖这里的读；写路径（writeMemory/删除）仍走完整检查。
+
         this.store.withTrustedWalk(() => {
           for (const rel of files) {
             try {
-              // 单个坏文件不能中止整批（此前一遇异常就停在残缺态，搜索静默漏结果）
+
               this.reindexFile(rel, legacyByPath.get(rel), { skipRemove: true, skipTx: true, legacyReady: true });
             } catch (e) {
               failed.push({ rel, message: String(e.message || e).slice(0, 160) });
@@ -1475,12 +1350,12 @@ class MemoryService {
     } catch (e) {
       bodyError = e;
     } finally {
-      // 无论如何都要把触发器装回去；装回后校验一次，缺失则全量重灌兜底
+
       if (hadTrigger) {
         try {
           if (!this.index.restoreInsertTrigger()) this.index.rebuildFts();
         } catch {
-          try { this.index.rebuildFts(); } catch { /* 兜底失败也不掩盖原始错误 */ }
+          try { this.index.rebuildFts(); } catch {   }
         }
       }
     }
@@ -1492,21 +1367,11 @@ class MemoryService {
     return { files: files.length, failed, tookMs };
   }
 
-  /**
-   * 把旁路库（worker 离线重建好的整库快照）换入当前索引：ATTACH + 单事务。
-   *
-   * 为什么不用「关连接 → 改名替换文件 → 重开」：Windows 上 rename 覆盖已存在文件会失败
-   * （需要两次 rename，中间有非原子窗口，崩在中间就是库缺失）；而 ATTACH 换入是单事务，
-   * 读要么看到旧索引要么看到新索引，且不动 mem_meta（调度记账、同步基线等全保留）。
-   *
-   * 只换 mem / mem_link 两张表并重灌 FTS：meta 由主库自己说了算——旁路库是重建开始时的快照，
-   * 期间调度器可能已往主库写过记账，用快照覆盖会把这段时间的记账抹回去。
-   */
   swapInRebuiltIndex(sidecarFile) {
     if (this.index.readOnly) throw new Error("索引库处于只读模式，无法换入");
     const db = this.index.db;
     const t0 = Date.now();
-    // 换入期间先摘掉插入触发器，避免 DELETE+INSERT 逐行刷 FTS 紧接着又全量重灌一遍
+
     const hadTrigger = this.index.dropInsertTrigger();
     db.exec(`ATTACH '${String(sidecarFile).replace(/'/g, "''")}' AS rebuilt`);
     try {
@@ -1516,7 +1381,7 @@ class MemoryService {
         db.exec("DELETE FROM main.mem_link");
         db.exec("INSERT INTO main.mem SELECT * FROM rebuilt.mem");
         db.exec("INSERT INTO main.mem_link SELECT * FROM rebuilt.mem_link");
-        // FTS5 的 delete-all 命令不接受限定表名（main.mem_fts(main.mem_fts) 会语法错）
+
         db.exec("INSERT INTO mem_fts(mem_fts) VALUES('delete-all')");
         db.exec("INSERT INTO mem_fts_w(mem_fts_w) VALUES('delete-all')");
         db.exec("INSERT INTO mem_fts(rowid, t_title, t_summary, t_body, t_tags) SELECT rowid, t_title, t_summary, t_body, t_tags FROM main.mem");
@@ -1527,9 +1392,9 @@ class MemoryService {
         throw e;
       }
     } finally {
-      try { db.exec("DETACH rebuilt"); } catch { /* 事务失败时 DETACH 可能已随回滚失效，忽略 */ }
+      try { db.exec("DETACH rebuilt"); } catch {   }
       if (hadTrigger) {
-        try { this.index.restoreInsertTrigger(); } catch { /* ignore */ }
+        try { this.index.restoreInsertTrigger(); } catch {   }
       }
     }
     this.index.setMeta("lastBuildAt", String(Date.now()));
@@ -1540,14 +1405,10 @@ class MemoryService {
     return this.search.diagnose(this.root, () => this.store.walkMemoryFiles());
   }
 
-  /** 清掉索引里磁盘已不存在的行（含范围外的历史脏行）：与 diagnose 同口径。
-   *  只补不删的话诊断里的孤儿行永远消不掉，用户点了修复也只看到同一句差异。 */
   pruneOrphans(onDisk) {
     if (this.index.readOnly) return 0;
     const files = onDisk instanceof Set ? onDisk : new Set(this.store.walkMemoryFiles());
-    // 比对折大小写：磁盘遍历给的是目录真名（projects/AgentHub/…），而历史脏行可能是
-    // projects/agenthub/…。按字符串精确比对时它既不在 files 里、也不是孤儿（文件确实存在），
-    // 两边都漏 —— index-scan 反复扫也清不掉它。
+
     const folded = new Set([...files].map((p) => String(p).toLowerCase()));
     const paths = this.index.db.prepare("SELECT DISTINCT path FROM mem").all().map((r) => r.path);
     let pruned = 0;
@@ -1559,18 +1420,6 @@ class MemoryService {
     return pruned;
   }
 
-  /**
-   * 索引大小写归一（存量数据自愈）：行 path 收敛为磁盘真名 + project 列折小写 + 台账合并重复条目。
-   *
-   * 写入口径分叉（v1.42.1 之前：writeMemory 拼小写 slug 路径、watcher 拿目录真名）在 NTFS 上
-   * 给同一个文件留下两条只差大小写的行（同 id、同内容），界面显示两遍、删一条留幽灵；
-   * 项目卡的条数也按 project 的大小写裂成两半。pruneOrphans 折大小写比对之后这些行不再被误删
-   * （文件确实存在），于是必须有人把它们收口——就在这里：以磁盘真名为准重索引，另一行的
-   * 用户状态（置顶/星标/AI 处理标记/去重序号）合并进重索引的行，不丢。
-   * 与 reindexFile 同样只处理索引范围内的行；磁盘已无的行是孤儿，交给 pruneOrphans。
-   * 幂等：磁盘口径已经一致时零改动（代价是两次全表读，6 小时一次的自愈扫描里可忽略）。
-   * @returns {number} 收敛掉的多余行数 + project 被折小写的行数
-   */
   normalizeCase(onDisk) {
     if (this.index.readOnly) return 0;
     const files = onDisk instanceof Set ? onDisk : new Set(this.store.walkMemoryFiles());
@@ -1580,10 +1429,10 @@ class MemoryService {
     const rows = this.index.db.prepare(
       "SELECT id, path, pinned, starred, device, session, dup_index, ai_processed, created, hash, dedup_status FROM mem",
     ).all();
-    const groups = new Map(); // 磁盘真名 → 该文件的全部索引行
+    const groups = new Map();
     for (const r of rows) {
       const truePath = byFold.get(String(r.path).toLowerCase());
-      if (!truePath) continue; // 孤儿行：pruneOrphans 的活
+      if (!truePath) continue;
       const g = groups.get(truePath);
       if (g) g.push(r);
       else groups.set(truePath, [r]);
@@ -1591,9 +1440,9 @@ class MemoryService {
 
     let fixed = 0;
     for (const [truePath, list] of groups) {
-      if (!list.some((r) => r.path !== truePath)) continue; // 全部已是磁盘口径
-      // 状态合并：布尔取或、去重序号取最大；hash 一致才继承去重状态（reindexFile 的口径），
-      // 去重结论优先取非默认值——两行里总有一行还是初始的 "pending"，直接 find 会把它当结论
+      if (!list.some((r) => r.path !== truePath)) continue;
+
+
       const hashes = new Set(list.map((r) => r.hash).filter(Boolean));
       const sameHash = hashes.size === 1 ? [...hashes][0] : null;
       const settled = list.map((r) => r.dedup_status).filter((s) => s && s !== "pending");
@@ -1608,22 +1457,19 @@ class MemoryService {
         hash: sameHash,
         dedup_status: sameHash ? settled[0] || "pending" : "pending",
       };
-      // 组内每个 id 都建桶：重索引的 id 可能来自 frontmatter，也可能是 file_<hash> 派生，两者都能继承
+
       const legacy = new Map(list.map((r) => [r.id, merged]));
-      // 先删非磁盘口径的行、再重索引：removeByPath 会按 id 连带清掉 mem_link，
-      // 而这些行与磁盘口径行是同一个 id，放在重索引之后会把刚重建的链接（相关记忆/图谱边）清空
+
+
       for (const r of list) if (r.path !== truePath) this.index.removeByPath(r.path);
       try {
         this.reindexFile(truePath, legacy);
       } catch {
-        continue; // 坏文件本轮跳过：磁盘口径的旧行还在（reindexFile 自己的事务没提交），下轮扫描再补
+        continue;
       }
       fixed += list.length - 1;
     }
 
-    // project 列折小写：slug 自 v1.41.0 起一律小写，历史行还留着目录真名的大小写，
-    // 不折的话项目卡（按 slug 精确关联）会漏掉这批行、条数显示不全。
-    // 用 JS 的 toLowerCase 而不是 SQL 的 lower()：后者只折 ASCII，与 sanitizeSlug 的口径对不上
     const restRows = this.index.db.prepare("SELECT id, path, project FROM mem WHERE project IS NOT NULL").all();
     const pending = [];
     for (const r of restRows) {
@@ -1642,9 +1488,9 @@ class MemoryService {
       }
       fixed += pending.length;
     }
-    // 台账同批收口：卡片与索引行必须同一时刻归一，否则中间态会出现「一张卡但条数只剩一半」
+
     this.registry.normalize();
-    // 归类收口：同一 Git 仓库的多张卡统一显示名/互相补全远程（与启动自愈同一逻辑，幂等）
+
     this.registry.regroup();
     return fixed;
   }
@@ -1659,13 +1505,13 @@ class MemoryService {
   indexStatus() {
     const db = this.index.db;
     const counts = this.index.counts();
-    // 必须读 FTS5 shadow 表 docsize（external content 表的 COUNT(*) 直接读 mem，永远相等）
+
     let fts = -1;
     let ftsW = -1;
     try {
       fts = db.prepare("SELECT COUNT(*) AS c FROM mem_fts_docsize").get().c;
       ftsW = db.prepare("SELECT COUNT(*) AS c FROM mem_fts_w_docsize").get().c;
-    } catch { /* shadow 表缺失按不一致 */ }
+    } catch {   }
     const size = (() => { try { return fs.statSync(this.index.file).size; } catch { return 0; } })();
     const wal = (() => { try { return fs.statSync(this.index.file + "-wal").size; } catch { return 0; } })();
     return {
@@ -1678,27 +1524,20 @@ class MemoryService {
     };
   }
 
-  /**
-   * 记忆体检（2026-10-16 本地化 drift/bias_audit）：纯 SQL 统计，不用 LLM。
-   * 五项：僵尸记忆 / 检索趋势 / 分布 / 演化链 / 回收站。任一段异常只让该段为空，不抛。
-   * 输出两份：完整报告（调度任务产出，落 mem_meta 供前端/IPC 取）；摘要进 memory_status。
-   */
   healthReport() {
     const db = this.index.db;
     const now = Date.now();
     const DAY = 86400000;
     const out = { generatedAt: now, zombies: { count: 0, samples: [] }, trend: [], byType: [], byProject: [], chains: [], trash: { count: 0, bytes: 0 } };
 
-    // ① 僵尸记忆：仍有效、90 天前创建、从未被检索命中过（access_count = 0）。
-    //    上线头 90 天内存量记忆全部计为「未命中过」是真实状态，之后自然分化。
     try {
       const zombieSql = "SELECT id, title, project, created FROM mem WHERE (valid_to IS NULL OR valid_to > ?) AND created < ? AND (access_count = 0 OR access_count IS NULL) ORDER BY created DESC";
       out.zombies.samples = db.prepare(zombieSql + " LIMIT 10").all(now, now - 90 * DAY)
         .map((r) => ({ id: r.id, title: r.title, project: r.project, created: r.created }));
       out.zombies.count = db.prepare("SELECT COUNT(*) AS c FROM mem WHERE (valid_to IS NULL OR valid_to > ?) AND created < ? AND (access_count = 0 OR access_count IS NULL)").get(now, now - 90 * DAY).c;
-    } catch { /* 段级防御 */ }
+    } catch {   }
 
-    // ② 检索趋势：recall_log 近 4 周按周聚合（含零命中检索占比——「搜了什么没搜到」的量化）
+
     try {
       out.trend = db.prepare(`
         SELECT CAST((? - ts) / ? AS INTEGER) AS weeksAgo,
@@ -1712,28 +1551,26 @@ class MemoryService {
         avgHits: Math.round((r.avgHits || 0) * 100) / 100,
         emptyQueries: r.emptyQueries,
       }));
-    } catch { /* 表未建/为空时留空 */ }
+    } catch {   }
 
-    // ③ 分布：类型（有效记忆）+ 项目 Top 5
+
     try {
       out.byType = db.prepare("SELECT type, COUNT(*) AS c FROM mem WHERE (valid_to IS NULL OR valid_to > ?) GROUP BY type ORDER BY c DESC").all(now)
         .map((r) => ({ type: r.type, count: r.c }));
       out.byProject = db.prepare("SELECT project, COUNT(*) AS c FROM mem WHERE (valid_to IS NULL OR valid_to > ?) AND project IS NOT NULL GROUP BY project ORDER BY c DESC LIMIT 5").all(now)
         .map((r) => ({ project: r.project, count: r.c }));
-    } catch { /* 段级防御 */ }
+    } catch {   }
 
-    // ④ 演化链：所有被取代的记忆一次性读进内存走链（O(N) 两次查询，无逐条 SQL）。
-    //    链长 = 同一主题被推翻重写的次数，越长说明这块知识反复翻车。
     try {
       const all = db.prepare("SELECT id, title, superseded_by FROM mem").all();
       const byId = new Map(all.map((r) => [r.id, r]));
-      const heads = new Map(); // superseded_by → 被它取代的前任（链首候选的反向边）
+      const heads = new Map();
       for (const r of all) if (r.superseded_by) heads.set(r.superseded_by, r);
       const chains = [];
       const seenHead = new Set();
       for (const row of all) {
         if (!row.superseded_by) continue;
-        // 回溯到链首：谁 superseded_by = 我，谁就在我前面
+
         let head = row;
         let guard = 0;
         while (guard++ < 50) {
@@ -1743,7 +1580,7 @@ class MemoryService {
         }
         if (seenHead.has(head.id)) continue;
         seenHead.add(head.id);
-        // 沿链到尾统计长度
+
         let len = 0, cur = head, guard2 = 0;
         const titles = [];
         while (cur && guard2++ < 50) { len++; titles.push(cur.title); cur = byId.get(cur.superseded_by); }
@@ -1751,13 +1588,13 @@ class MemoryService {
       }
       chains.sort((a, b) => b.length - a.length);
       out.chains = chains.slice(0, 5);
-    } catch { /* 段级防御 */ }
+    } catch {   }
 
-    // ⑤ 回收站堆积
+
     try {
       const trash = this.store.listTrash();
       out.trash = { count: trash.length, bytes: trash.reduce((s, t) => s + (t.size || 0), 0) };
-    } catch { /* 段级防御 */ }
+    } catch {   }
 
     return out;
   }
@@ -1779,9 +1616,6 @@ class MemoryService {
     };
   }
 
-  // ---------- Agent 面向接口（MCP 工具的真实实现） ----------
-
-  // 三级披露第一级：画像 + 当前项目汇总（≤ coreMaxTokens）
   coreMemory(opts = {}) {
     const cfg = this.flat();
     const maxTokens = cfg["agents.coreMaxTokens"] || 800;
@@ -1812,7 +1646,7 @@ class MemoryService {
     return { text: truncateByTokens(text, maxTokens), tokens: estimateTokens(text) };
   }
 
-  // 三级披露第二级：全局索引概览（≤ digestMaxLines 行）
+
   digestText(maxLinesOverride) {
     const cfg = this.flat();
     const maxLines = Number(maxLinesOverride) > 0 ? Number(maxLinesOverride) : (cfg["agents.digestMaxLines"] || 200);
@@ -1830,7 +1664,7 @@ class MemoryService {
     let shownProjects = 0;
     for (const [slug, items] of grouped) {
       if (lines.length >= maxLines - 2) {
-        // 报「还剩几个项目」而不是 grouped.size（总数），否则一个没展示时也会说「还有 N 个项目未展示」
+
         lines.push(`…还有 ${grouped.size - shownProjects} 个项目未展示`);
         break;
       }
@@ -1870,7 +1704,7 @@ class MemoryService {
           staleNotice = " ⚠️[关联代码已更新可能过时]";
           staleDetail = `    ⚠️ 时效预警：关联文件 ${fresh.staleFiles.join(", ")}，当前代码可能已演进，请以磁盘最新代码为准！`;
         }
-      } catch { /* 容错 */ }
+      } catch {   }
       lines.push(`[${r.score}] ${r.title}${r.superseded ? "（已失效）" : ""}${staleNotice}`);
       lines.push(`    ${(r.summary || "").slice(0, 120)}`);
       if (staleDetail) {
@@ -1889,7 +1723,7 @@ class MemoryService {
       const m = this.getById(id);
       if (!m) { out.push({ id, missing: true }); continue; }
       let fresh = { isStale: false, staleFiles: [] };
-      try { fresh = this._checkFreshness(m); } catch { /* 容错 */ }
+      try { fresh = this._checkFreshness(m); } catch {   }
       let rawBody = m.body;
       if (fresh.isStale) {
         rawBody = `> ⚠️【时效警示】本记忆关联的代码文件在此记录后已被外部修改（${fresh.staleFiles.join(", ")}）。当前代码可能已演进，本条仅作为历史参考，严禁根据此条旧记忆回退或覆盖现有代码！\n\n${rawBody}`;
@@ -1970,8 +1804,8 @@ class MemoryService {
 
   statusForAgent() {
     const s = this.indexStatus();
-    // 体检摘要：完整报告走调度任务（memory_health_run / 每日 11:30），status 只给关键数字，
-    // 避免 agent 每次自检都拉全量报告。任一段失败只让该段为 null，不拖垮 status。
+
+
     let health = null;
     try {
       const h = this.healthReport();
@@ -1981,7 +1815,7 @@ class MemoryService {
         maxChain: h.chains.length ? h.chains[0].length : 0,
         recentQueries: h.trend.reduce((sum, t) => sum + t.queries, 0),
       };
-    } catch { /* 体检失败不拖垮 status */ }
+    } catch {   }
     return {
       ok: true,
       root: s.rootDir,
@@ -2008,7 +1842,7 @@ function renderTimeline(chain) {
 
 function truncateByTokens(text, maxTokens) {
   if (estimateTokens(text) <= maxTokens) return text;
-  // CJK≈1 token/字、ASCII≈0.25：按字符预算折算后裁剪
+
   const budgetChars = Math.max(200, Math.floor(maxTokens / 0.7));
   return text.slice(0, budgetChars) + "\n…（超出 token 上限已截断）";
 }
@@ -2039,7 +1873,7 @@ function parseTagString(s) {
   return String(s).split(/[,，]\s*/).map((x) => x.trim()).filter(Boolean);
 }
 
-/** 时间戳钳制：早于 2000 年或晚于现在的值一律丢弃（导入脏数据兜底） */
+
 function clampTime(v) {
   const n = Number(v);
   if (!Number.isFinite(n) || n <= 0) return 0;
@@ -2048,7 +1882,7 @@ function clampTime(v) {
   return Math.round(n);
 }
 
-/** 按字节上限截断，但不切在多字节字符中间（UTF-8 半截会产生替换符并污染索引） */
+
 function truncateUtf8(text, maxBytes) {
   const buf = Buffer.from(String(text), "utf8");
   if (buf.length <= maxBytes) return String(text);
@@ -2073,9 +1907,6 @@ function hhmm(ms) {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-/** 解析「路径@毫秒时间戳」锚定串：只有末尾 @纯数字 才算时间戳锚定。
- *  @scope/pkg、assets/icon@2x.png 这类路径本身含 @ 的文件不能被误切——
- *  写入锚定与时效检查必须共用同一口径，否则会误报「已删除/重命名」或静默漏检。 */
 function parseFileAnchor(item) {
   const s = String(item || "");
   const m = /^(.+)@(\d+)$/.exec(s);

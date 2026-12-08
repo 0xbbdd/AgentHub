@@ -9,14 +9,14 @@
   ============================================================
 -->
 <script setup lang="ts">
-// 技能仓库 · 技能详情：已收纳（manifest）/ 待收纳（工具目录里还没进中央仓库）/ 不存在 / 加载中 四态
+
 import { ref, computed, onMounted, watch } from "vue";
 import { getSkill, toggleMount, removeSkill, type SkillDetail } from "../../api/ipc";
 import { useAppStore } from "../../stores/app";
 import { fmtDate } from "../../utils/format";
 
 const app = useAppStore();
-// undefined = 加载中，null = 技能不存在
+
 const detail = ref<SkillDetail | null | undefined>(undefined);
 const actionMsg = ref("");
 
@@ -63,7 +63,7 @@ const frontmatter = computed(() => {
   return m ? m[0] : md.slice(0, 600);
 });
 
-// 工具自带的系统技能：只读展示，不给收纳引导
+
 const isSystemSkill = computed(() => (detail.value?.sources || []).some((s) => s.origin === "system"));
 
 function mountedAll(): boolean {
@@ -101,7 +101,7 @@ onMounted(load);
 
     <div class="sk-note sk-mt-8 sk-mb-16" v-if="actionMsg"><i class="ph ph-info"></i><div>{{ actionMsg }}</div></div>
 
-    <!-- 已收纳：完整管理视图 -->
+
     <template v-if="detail && detail.manifest">
       <div class="sk-page-head">
         <div class="sk-row" style="gap:14px">
@@ -218,7 +218,7 @@ onMounted(load);
       </div>
     </template>
 
-    <!-- 待收纳：内容可看，引导去同步 -->
+
     <template v-else-if="detail">
       <div class="sk-page-head">
         <div class="sk-row" style="gap:14px">

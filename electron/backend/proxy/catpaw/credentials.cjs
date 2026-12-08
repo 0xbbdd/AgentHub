@@ -8,24 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// CatPaw 凭证来源（协议依据：官方客户端登录态读取逻辑，
-// 与账号存储模块）。
-//
-// 三处来源（优先级对齐 resolveCredentials）：
-//   1. 账号记录（手动粘贴 / 本机导入）→ record.token + record.uid|loginName；
-//   2. 桌面端实时登录态：~/.meituan-catpaw/auth.json → auth.accessToken + account.uid|loginName；
-//   3. 环境变量旁路：CATPAW_COOKIE（+ CATPAW_USER_UID）。
-//
-// 与其它渠道的本质差别：CatPaw 的头是 `Cookie: X-Passport-Token=<token>`（不是 Bearer、不是 JWT），
-// 且 uid 是**独立请求头**——它不在 token 里，所以凭证必须是 {token, uid} 两个字段。
-//
-// 没有刷新机制：没有 refreshToken 概念，token 过期只能在桌面端重新登录
-// （桌面端账号的凭证每次实时读 auth.json，所以「重新登录」立即恢复）。
-//
-// 与上游的一处差异：本机导入的账号**同时把 token 落库**（而非只读 auth.json）。
-// 原因在 AgentHub 的号池模型：号池按 hasToken 判定账号可用性，只记「读文件」的账号会被判不可用、
-// 永远选不中。落库后：桌面端文件读得到就用实时值（客户端换号/续期自动跟着走），
-// 读不到就回落库里那份（客户端未安装 / 文件临时不可读时仍可用）。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -33,25 +16,23 @@ const path = require("node:path");
 const CatPawError = require("./errors.cjs");
 const log = require("./log.cjs");
 
-/** 桌面端登录态文件大小上限（MAX_AUTH_FILE_SIZE） */
+
 const MAX_AUTH_FILE_SIZE = 64 * 1024;
-/** 凭证字段长度上限（MAX_TOKEN_LENGTH / MAX_USER_UID_LENGTH） */
+
 const MAX_TOKEN_LENGTH = 8192;
 const MAX_USER_UID_LENGTH = 256;
 
-/** CatPaw 配置目录（账号文件与登录态都在这里） */
+
 function catpawHome() {
   const home = process.env.USERPROFILE || process.env.HOME || os.homedir();
   return path.join(home, ".meituan-catpaw");
 }
 
-/** 桌面端登录态文件 */
+
 function desktopAuthFile() {
   return path.join(catpawHome(), "auth.json");
 }
 
-/** 从 Cookie 串里取 X-Passport-Token 的值；取不到时原样返回整串
- *  （CATPAW_COOKIE 可能是完整 Cookie 头，也可能是裸 token） */
 function passportTokenOf(cookie) {
   const KEY = "x-passport-token=";
   for (const segment of String(cookie || "").split(";")) {
@@ -64,7 +45,7 @@ function passportTokenOf(cookie) {
   return String(cookie || "").trim();
 }
 
-/** 字段校验：非空、不超长、不含 CR/LF/分号（这些值进 HTTP 头，换行是头注入、分号会让 Cookie 串被解析成另一段） */
+
 function safeField(value, field, maxLength) {
   const trimmed = String(value == null ? "" : value).trim();
   if (!trimmed) throw new Error(`CatPaw 本地登录态缺少 ${field}`);
@@ -74,8 +55,6 @@ function safeField(value, field, maxLength) {
   return trimmed;
 }
 
-/** 读一个「CatPaw 登录态」文件。防御项对齐 readAuthJson：
- *  普通文件（符号链接拒绝）、大小在 (0, 64KB]、可解析且根是 JSON 对象 */
 function readDesktopLogin() {
   const file = desktopAuthFile();
   let meta;
@@ -121,7 +100,7 @@ function readDesktopLogin() {
   };
 }
 
-/** 桌面端登录态的**摘要**（导入候选展示用）。**不含 token 本身** */
+
 function desktopSummary() {
   const login = readDesktopLogin();
   return {
@@ -132,7 +111,7 @@ function desktopSummary() {
   };
 }
 
-/** 环境变量旁路凭证（CATPAW_COOKIE + CATPAW_USER_UID）；没配返回 null */
+
 function envCredentials() {
   const cookie = String(process.env.CATPAW_COOKIE || "").trim();
   if (!cookie) return null;
@@ -140,8 +119,6 @@ function envCredentials() {
   return { token: passportTokenOf(cookie), uid };
 }
 
-/** 取一次会话转发要用的凭证。
- *  顺序：指定账号 → 桌面端实时登录态（meta.desktop）→ 账号记录里的 token → 环境变量 → 实时登录态 */
 function resolveCredentials(account, secrets) {
   const meta = (secrets && secrets.meta) || (account && account.meta) || {};
   if (meta.desktop) {
@@ -150,7 +127,7 @@ function resolveCredentials(account, secrets) {
       log.verbose(`凭证来源 桌面端实时登录态（账号 ${account.id}，uid ${login.uid || "-"}）`);
       return { token: login.token, uid: login.uid };
     } catch (e) {
-      // 读不到就回落库里那份：客户端没装/没登录/临时不可读时，本机导入的账号照旧可用
+
       log.verbose(`桌面端登录态不可读（${(e && e.message) || e}），回落账号记录里的凭证`);
     }
   }
@@ -170,7 +147,7 @@ function resolveCredentials(account, secrets) {
     log.verbose(`凭证来源 默认登录态（uid ${login.uid || "-"}）`);
     return { token: login.token, uid: login.uid };
   } catch {
-    /* 落到下面的报错 */
+
   }
   throw new CatPawError(503, "CatPaw 没有可用的登录凭证：请在账号页添加账号（粘贴登录态或从本机客户端导入）", {
     fatal: true,

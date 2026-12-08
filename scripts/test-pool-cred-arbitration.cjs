@@ -8,18 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 号池同步「凭据仲裁」自测：凭据新旧按 tokenAt 比、可用性按 tokenExp 判，
-// 不再拿活动时钟（updated_at）与额度到期（expires_at）顶替。
-// 运行：node scripts/test-pool-cred-arbitration.cjs
-// 只碰 AGENTHUB_DATA_DIR 指向的临时目录（config.cjs 的自测沙箱钩子），不联网、不碰真实数据
-//
-// 缺陷回顾（本文件逐条钉死，改动前必红）：
-//   ① 小浣熊这类渠道 access 仅 3h、额度接口又不回到期时间 ⇒ expires_at 恒 0，
-//      「凭据是否过期」判不出来，规则 1/2（有效性裁决）形同虚设，一切都落到 LWW；
-//   ② LWW 原来比 updated_at，而它被额度刷新/冷却/备注一路顶新 ⇒ 刚刷新失败（被判 relogin）
-//      的一侧凭坏凭据在 LWW 里胜出，反向污染另一台健康机器；
-//   ③ 跨机兜底（凭据被服务端拒 → 拉远端取新值）需要「强制采纳」语义：远端那份哪怕更旧，
-//      也是本机失败后唯一可能可用的一份。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -30,9 +19,6 @@ process.env.AGENTHUB_DATA_DIR = path.join(TMP, "data");
 fs.mkdirSync(process.env.AGENTHUB_DATA_DIR, { recursive: true });
 fs.mkdirSync(path.join(process.env.AGENTHUB_DATA_DIR, "proxy"), { recursive: true });
 
-// ===== ［0］老库在线迁移：先造一个「没有 token_at 列」的旧库，再让 store 打开它 =====
-// 迁移写坏的后果是程序**打不开**（启动即抛），比功能回归严重得多，所以放在最前面钉。
-// 必须赶在 require store 之前把旧库摆好，否则 open() 会以新 schema 建表，测不到迁移分支。
 {
   const { DatabaseSync } = require("node:sqlite");
   const legacy = new DatabaseSync(path.join(process.env.AGENTHUB_DATA_DIR, "proxy", "stats.db"));
@@ -60,7 +46,7 @@ function ok(cond, name) {
 }
 const now = Date.now();
 
-/** 造一枚假 JWT：只求 payload.exp 可解（util.jwtDecode 不验签，签名段随便给） */
+
 function jwt(expMs) {
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
   return `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ exp: Math.floor(expMs / 1000) })}.sig`;
@@ -73,7 +59,7 @@ const view = (id) => store.listAccounts().find((a) => a.id === id);
 const tok = (id) => store.accountSecrets(store.getAccount(id)).token;
 const ref = (id) => store.accountSecrets(store.getAccount(id)).refreshToken;
 
-/** 远端快照行（字段按需给；tokenAt/tokenExp 缺省即「老版本包」形态） */
+
 function remoteRow(o) {
   return {
     key: `raccoon:${o.uid}`, channel: "raccoon", uid: o.uid, name: o.name || "远端 " + o.uid,
@@ -115,7 +101,7 @@ console.log("\n[1] store：凭据时刻只在凭据真变化时推进");
 
 console.log("\n[2] 规则 3：两端都有效时按凭据时刻比，不再被活动时钟带偏");
 {
-  // 本机：凭据时刻旧、活动时钟极新（一直跑流量）；远端：凭据时刻略新、活动时钟很旧
+
   const id = addLocal({ uid: "s2", token: "tk-local" });
   const busy = now + 86400000;
   store.updateAccount(id, { token: "tk-local", refreshToken: "rt-local", tokenAt: 1000, updatedAt: busy });
@@ -134,7 +120,7 @@ console.log("\n[3] 规则 2：远端更新但凭据已过期 ⇒ 坚决不采纳
 
 console.log("\n[4] 规则 1：本机凭据过期、远端有效 ⇒ 采纳（靠 JWT exp 判，不依赖 expires_at）");
 {
-  const id = addLocal({ uid: "s4", token: jwt(now - 1000), expiresAt: 0 }); // expires_at 恒 0：raccoon 历来如此
+  const id = addLocal({ uid: "s4", token: jwt(now - 1000), expiresAt: 0 });
   const fresh = jwt(now + 3600000);
   merge([remoteRow({ uid: "s4", token: fresh, refreshToken: "rt-new", tokenAt: 5, tokenExp: now + 3600000, updatedAt: 5 })]);
   ok(tok(id) === fresh, "本机 access 已过期被认出来（改动前 expires_at=0 → 判不出过期）⇒ 采纳远端新鲜凭据");
@@ -142,23 +128,23 @@ console.log("\n[4] 规则 1：本机凭据过期、远端有效 ⇒ 采纳（靠
 
 console.log("\n[5] 规则 0：兜底强制采纳（刷新被服务端拒后拉远端取新凭据）");
 {
-  // 远端 access 现在就能用 ⇒ 采纳
+
   const id = addLocal({ uid: "s5", token: "tk-now-local" });
   store.updateAccount(id, { token: "tk-now-local", refreshToken: "rt-now-local", tokenAt: now, updatedAt: 1 });
   merge([remoteRow({ uid: "s5", token: "tk-remote-alive", refreshToken: "rt-remote", tokenAt: 10, updatedAt: 1, tokenExp: now + 3600000 })], { preferKeys: new Set(["raccoon:s5"]) });
   ok(tok(id) === "tk-remote-alive", "带 preferKeys + 远端 access 仍有效 ⇒ 换过来用");
-  // 远端 access 已过期但对端轮换得更晚（本机这份才是过期的）⇒ 仍要采纳：这是自愈主路径
+
   const id2 = addLocal({ uid: "s6", token: "tk-stale", tokenExp: 0 });
   store.updateAccount(id2, { token: "tk-stale", refreshToken: "rt-stale", tokenAt: now - 7200000, updatedAt: 1 });
   merge([remoteRow({ uid: "s6", token: "tk-peer-rotated", refreshToken: "rt-peer-new", tokenAt: now - 1000, updatedAt: 1, tokenExp: now - 60000 })], { preferKeys: new Set(["raccoon:s6"]) });
   ok(tok(id2) === "tk-peer-rotated" && ref(id2) === "rt-peer-new", "带 preferKeys + 对端更晚轮换（access 也过期）⇒ 采纳（规则 2 会挡住，这档就是为它开的）");
   ok(view(id2).tokenAt === now - 1000, "采纳后沿用远端那一刻，不冒充「刚写的」（否则死凭据会压住对端有效凭据）");
-  // 远端更旧、且它的 access 也过期 ⇒ 不许拿死凭据顶掉本机可能还活着的凭据
+
   const id3 = addLocal({ uid: "s7", token: "tk-maybe-ok" });
   store.updateAccount(id3, { token: "tk-maybe-ok", refreshToken: "rt-maybe-ok", tokenAt: now, updatedAt: 1 });
   merge([remoteRow({ uid: "s7", token: "tk-peer-old-dead", refreshToken: "rt-peer-old", tokenAt: 10, updatedAt: 1, tokenExp: now - 60000 })], { preferKeys: new Set(["raccoon:s7"]) });
   ok(tok(id3) === "tk-maybe-ok", "带 preferKeys 但对端更旧且已过期 ⇒ 不采纳（401 可能是瞬时的，别把还能用的换掉）");
-  // 反向：不带 preferKeys（普通同步）时不采纳更旧的远端凭据
+
   const id4 = addLocal({ uid: "s8", token: "tk-now-local" });
   store.updateAccount(id4, { token: "tk-now-local", refreshToken: "rt-now-local", tokenAt: now, updatedAt: 1 });
   merge([remoteRow({ uid: "s8", token: "tk-older-remote", refreshToken: "rt-older-remote", tokenAt: 10, updatedAt: 1, tokenExp: now + 3600000 })]);
@@ -168,7 +154,7 @@ console.log("\n[5] 规则 0：兜底强制采纳（刷新被服务端拒后拉�
 console.log("\n[6] 老版本对端（包内无 tokenAt）退回 updatedAt 旧口径，混着比会永远判负");
 {
   const id = addLocal({ uid: "s7", token: "tk-a" });
-  store.updateAccount(id, { updatedAt: 1000 }); // 活动时钟旧
+  store.updateAccount(id, { updatedAt: 1000 });
   merge([remoteRow({ uid: "s7", token: "tk-b", refreshToken: "rt-b", updatedAt: 5000 })]);
   ok(tok(id) === "tk-b", "远端无 tokenAt ⇒ 比 updatedAt，远端更新即采纳（存量行为不变）");
   const id2 = addLocal({ uid: "s8", token: "tk-a" });

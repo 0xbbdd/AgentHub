@@ -15,13 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 同步落地自测：验证 _mergeRemote 的「仅远端改」落地路径
-//   ① 批量 worker 落地后，文件内容与索引行都正确
-//   ② 退化路径（worker 不可用）仍能落地，且失败明细带 rel
-//   ③ daily 三方自动合并同样走批量落地（不再主线程逐文件写盘）
-//   ④ 落地前守卫：批次排队期间本地被改写 → 升级为冲突而不是被静默覆盖
-// 用法：node tools/memory-sync-apply-smoke.cjs
-// 不依赖 Electron API；node:sqlite 需 Node ≥ 22。
 "use strict";
 
 const fs = require("fs");
@@ -66,7 +59,7 @@ async function scenario(root, { breakWorker = false, injectBeforeFirstApply = fa
 
   fs.cpSync(root, remote, { recursive: true });
   for (let i = 0; i < N; i++) put(remote, relOf(i), fmOf(`s${i}`, `item-${i}`, "远端改过的正文"));
-  // 只在远端存在的新文件（远端新增）：本地清单与基线里都没有它
+
   if (remoteOnlyFile) put(remote, remoteOnlyFile, fmOf("remote-new", "远端新增", "远端新增的正文"));
   if (dailyBothChanged) {
     put(root, dailyRel, dailyOf("2026-10-01", [baseSec, { time: "09:00", title: "本地节", id: "sec_local_1", body: "本地内容" }]));
@@ -76,8 +69,6 @@ async function scenario(root, { breakWorker = false, injectBeforeFirstApply = fa
   fs.writeFileSync(path.join(dataDir, "memory-sync-state.json"), JSON.stringify({ deviceId: "smoke", baseline, conflicts: [] }), "utf8");
   fs.writeFileSync(path.join(dataDir, "memory-sync-conflicts.json"), "[]", "utf8");
 
-  // 注入目标：默认最后一个文件（属于最后一个批次，注入发生在其落地之前）；
-  // 守卫补全那条用「只存在于远端的文件」当目标
   const target = injectTarget || relOf(N - 1);
   let touched = false;
 
@@ -86,8 +77,8 @@ async function scenario(root, { breakWorker = false, injectBeforeFirstApply = fa
   if (breakWorker) {
     workerMod.openApplySession = () => { throw new Error("smoke 注入：worker 不可用"); };
   } else if (injectBeforeFirstApply) {
-    // 确定性注入：本地清单快照已算完（merge 已进入落地阶段），在第一批真正落盘之前改写目标文件。
-    // 这正好复现「决策用的快照说本地没变，但批次排队期间本地被 MCP 桥等独立进程改写」的窗口。
+
+
     workerMod.openApplySession = (opts) => {
       const session = realOpen(opts);
       let injected = false;

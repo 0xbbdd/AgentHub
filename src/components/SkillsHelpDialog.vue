@@ -9,8 +9,8 @@
   ============================================================
 -->
 <script setup lang="ts">
-// 技能仓库 · 全局帮助对话框：各页面的「这是什么？」链接都指向这里。
-// 只讲清楚六件事：同步什么 / 为什么扫出来多 / 孤儿是什么 / 来源标识 / 如何让工具用上中央库 / 安全底线
+
+
 import { ref, watch, nextTick, onBeforeUnmount } from "vue";
 import { useAppStore } from "../stores/app";
 

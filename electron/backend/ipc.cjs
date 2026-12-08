@@ -8,9 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// IPC 命令注册：主进程 ipcMain.handle 处理器，对应前端 src/api/ipc.ts
-// 框架命令（配置 / 版本 / 数据目录）+ 技能仓库命令（扫描 / 同步 / 冲突 / 回收站 / WebDAV / 更新）
-// preload 白名单和这里要一一对应
+
 "use strict";
 const path = require("node:path");
 const { app, shell, dialog, BrowserWindow } = require("electron");
@@ -32,7 +30,7 @@ const capabilities = require("./platform/capabilities.cjs");
 const secureStore = require("./platform/secure-store.cjs");
 const runtimePlatform = require("./platform/index.cjs");
 
-// 渲染层拿到的密码一律是掩码；保存/测试连接收到精确掩码时回填磁盘真值
+
 const PASSWORD_MASK = config.PASSWORD_MASK;
 
 function maskConfig(c) {
@@ -42,7 +40,7 @@ function maskConfig(c) {
   return out;
 }
 
-// 表单传回的密码是掩码时用磁盘真值替换，防止掩码被当密码存盘
+
 function unmaskPassword(next) {
   const disk = config.loadConfig();
   if (next && next.webdav && next.webdav.password === PASSWORD_MASK) {
@@ -68,7 +66,7 @@ function fail(message) {
   return { ok: false, message: String((message && message.message) || message) };
 }
 
-// 异常统一收口，渲染层拿到 { ok:false } 而不是 rejected promise
+
 function handle(fn) {
   return async (_event, args) => {
     try {
@@ -79,60 +77,52 @@ function handle(fn) {
   };
 }
 
-/** 配置保存后的回调钩子（由 main.cjs 注册）：全局快捷键重新注册等。
- *  方向：main → backend 注册，backend 只在保存时回调，避免 backend 反向依赖主进程。 */
 const configSavedHooks = [];
 function onConfigSaved(fn) {
   if (typeof fn === "function") configSavedHooks.push(fn);
 }
 
-/** 托盘等 main 侧直写配置后调用：作废内存快照，下一次 load_config 重读磁盘。
- *  不作废的话 C() 会一直返回旧快照（含托盘刚改过的 schedule 字段）。 */
 function refreshConfigCache() {
   cfg = null;
 }
 
-/** 应用主题同步到原生窗口框架（标题栏/边框）颜色；主题变化时调用 */
+
 function applyNativeTheme(nativeTheme, cfgObj) {
   const theme = cfgObj && cfgObj.theme;
   if (theme === "dark" || theme === "light") nativeTheme.themeSource = theme;
 }
 
-/** 注册所有 IPC handler。ctx = { ipcMain, app, shell, nativeTheme } */
+
 function register(ctx) {
   const { ipcMain, nativeTheme } = ctx;
 
-  // ===== 框架：配置 =====
+
   ipcMain.handle("load_config", handle(() => {
     const c = C();
     applyNativeTheme(nativeTheme, c);
     return maskConfig(c);
   }));
-  // 保存时不做深合并（渲染层持完整配置快照）：仅对已知键做归一化，
-  // 主题写回时同步原生标题栏，WebDAV 掩码密码回填真值，开机自启即时生效
+
+
   ipcMain.handle("save_config", handle(({ config: next }) => {
     if (!next || typeof next !== "object" || Array.isArray(next)) return fail("配置格式不正确");
     const merged = unmaskPassword(JSON.parse(JSON.stringify(next)));
-    // 设置页整份提交：out-of-band 字段（channelEnabled/checkinAutoRules）以磁盘为准，
-    // 否则渲染层的旧快照会把「上游启闭」「按渠道签到」的写入冲掉（issue #90）；
-    // restoreOnLaunch 不在此列——设置页开关自己就是经这里写盘的，磁盘优先会架空它
+
     const r = config.saveConfigFromUI(merged);
-    // 落盘成功才更新内存快照，写失败时别把脏数据留给 load_config
+
     cfg = merged;
     applyNativeTheme(nativeTheme, merged);
     config.applyAutoStart(merged);
-    // 通知主进程侧「配置已保存」：全局快捷键要按新值重新注册。
-    // 为什么不用 ipcMain 反向调用：globalShortcut 只有 main.cjs 持有，
-    // backend 不该反向依赖主进程；用一个注册回调把方向理顺（与 remotesync.setOnFinish 同款）。
+
     for (const fn of configSavedHooks) {
-      try { fn(merged); } catch { /* 单个钩子失败不影响保存结果 */ }
+      try { fn(merged); } catch {   }
     }
     return r;
   }));
 
-  // ===== 框架：其它 =====
+
   ipcMain.handle("get_app_version", () => app.getVersion());
-  // 缓存系统凭据命令探测结果，避免重复同步 execFileSync(where/which) 阻塞主进程
+
   let credentialWhichCache = { command: "", path: "", at: 0 };
   ipcMain.handle("get_platform_capabilities", () => {
     const credentialCommand = runtimePlatform.isMac() ? "security" : runtimePlatform.isLinux() ? "secret-tool" : "powershell.exe";
@@ -169,7 +159,7 @@ function register(ctx) {
     return { ok: true, canceled: r.canceled, path: r.canceled ? null : r.filePaths[0] };
   }));
 
-  // ===== 软件更新 =====
+
   ipcMain.handle("get_is_portable", () => updater.isPortable());
   ipcMain.handle("get_update_status", () => updater.getStatus());
   ipcMain.handle("check_update", () => updater.check(true));
@@ -183,7 +173,7 @@ function register(ctx) {
     const c = config.skillsSyncConfig(C());
     if (remotesync.isRunning()) return fail("同步已在进行中");
     if (!remotesync.configured(c)) return fail("WebDAV 未配置完整（服务器地址 / 账号 / 密码）");
-    remotesync.run(c).catch(() => {}); // 后台跑，进度走事件广播；异常已在 run 内收口
+    remotesync.run(c).catch(() => {});
     return ok({});
   }));
   ipcMain.handle("webdav_cancel", handle(() => remotesync.cancel()));
@@ -200,23 +190,20 @@ function register(ctx) {
       ...remotesync.progress(),
     };
   }));
-  // ===== 统一 WebDAV（设置 · 数据存储）：共享服务器 + 三模块根目录 =====
+
   ipcMain.handle("webdav_shared_get", handle(() => config.maskedSharedWebdav()));
   ipcMain.handle("webdav_shared_save", handle(({ config: form }) => {
     const before = config.loadSharedWebdav().endpoint;
     const r = config.saveSharedWebdav(form || {});
-    cfg = null; // 内存快照已过期：后续 remove_tool 等若拿旧快照整份写盘会把刚存的服务器配置冲回去（issue #95）
-    // WebDAV 密码同时是号池压缩包的加密口令：改动后令历史包标记 keyChange，下次同步重打包
-    try { require("./proxy/poolsync.cjs").onSharedPasswordMaybeChanged(); } catch { /* 模块未装载不影响保存 */ }
-    // 首次配置（之前没配服务器，这次配上）自动跑一次号池同步：API Keys 与模型映射随
-    // 共享配置包落到本机，「换台电脑」配好服务器即得，不用去发现「立即同步号池」（issue #92）。
-    // 已配置时改字段不触发；proxy 板块已停用时不触发（轻量模式：停用板块后台不运行）；
-    // 失败静默（号池面板看得到状态，定时同步下轮也会补）
+    cfg = null;
+
+    try { require("./proxy/poolsync.cjs").onSharedPasswordMaybeChanged(); } catch {   }
+
     const after = config.loadSharedWebdav().endpoint;
     const pm = (config.loadConfig().modules || {}).proxy || {};
     const proxyOn = !pm || pm.enabled !== false;
     if (!before && after && proxyOn) {
-      try { require("./proxy/poolsync.cjs").run({}).catch(() => {}); } catch { /* 同步互斥等静默，状态面板可见 */ }
+      try { require("./proxy/poolsync.cjs").run({}).catch(() => {}); } catch {   }
     }
     return r;
   }));
@@ -235,7 +222,7 @@ function register(ctx) {
       password: f.password === config.PASSWORD_MASK || f.password == null ? cur.password : String(f.password),
       root: String(f.root ?? cur.roots.skills),
     };
-    // S3 模式（issue #89）：注入 __s3 标记与桶参数，webdav.test 分派到 S3 传输
+
     if ((f.type ?? cur.type) === "s3") {
       cfg.__s3 = true;
       cfg.bucket = String(fs3.bucket ?? cur.s3.bucket);
@@ -257,7 +244,7 @@ function register(ctx) {
         try {
           const d = JSON.parse(await webdav.getText(webdav.joinUrl(wd.endpoint, wd.root, "devices", e.name), wd));
           devices.push({ id: e.name.replace(/\.json$/, ""), name: d.name || e.name, appVersion: d.appVersion || "", lastSyncAt: d.lastSyncAt || "", self: e.name === `${c.webdav.deviceId}.json` });
-        } catch { /* 单个设备信息坏了不影响其他 */ }
+        } catch {   }
       }
       return { devices };
     } catch (e) {
@@ -265,10 +252,10 @@ function register(ctx) {
     }
   }));
 
-  // ===== 技能仓库：工具适配器 =====
+
   ipcMain.handle("list_tools", handle(() => adapter.listTools(C())));
-  // 左栏模块卡片的轻量统计：只读 manifest / 冲突 JSON / 目录一层列表，
-  // 不做 treeHash（get_overview 的全量哈希太重，侧栏每次切模块都算会把 UI 拖卡）
+
+
   ipcMain.handle("skills_side_stats", handle(() => {
     const c = C();
     const m = hub.loadManifest();
@@ -280,17 +267,17 @@ function register(ctx) {
         mountTotal++;
         try {
           if (mt.path && mounter.isLink(mt.path) && require("node:fs").existsSync(mt.path)) mountOk++;
-        } catch { /* 单个挂载坏了不影响统计 */ }
+        } catch {   }
       }
     }
     const tools = targets.map((t) => {
       let skillCount = 0;
       try {
         for (const e of require("node:fs").readdirSync(t.dir, { withFileTypes: true })) {
-          if (!e.isDirectory()) continue; // junction 的 dirent.isDirectory() 为 false，天然不计入
+          if (!e.isDirectory()) continue;
           skillCount++;
         }
-      } catch { /* 目录不存在按 0 计 */ }
+      } catch {   }
       return { id: t.id, name: t.name, dir: t.dir, skillCount };
     });
     return {
@@ -302,18 +289,16 @@ function register(ctx) {
       tools,
     };
   }));
-  // 电脑扫描发现：只读探测第三方 agent，命中列表给设置页一键添加
+
   ipcMain.handle("probe_agents", handle(() => adapter.probeAgents(C())));
-  // 删除自定义工具适配器：不带 confirm 只干跑报影响，带 confirm 才摘挂载删配置。
-  // 传入的必须是磁盘新鲜读：removeCustomTool 会对传入对象整份 saveConfig，
-  // 若传内存快照 C()，快照里过期的 webdavShared 等字段会把磁盘新值冲掉（issue #95）
+
   ipcMain.handle("remove_tool", handle(({ id, confirm: doIt }) => {
     const r = syncer.removeCustomTool(config.loadConfig(), String(id || ""), !!doIt);
-    if (r.ok && doIt) cfg = null; // 配置已删条目，内存快照作废
+    if (r.ok && doIt) cfg = null;
     return r;
   }));
 
-  // ===== 技能仓库：总览 / 技能库 / 详情 =====
+
   ipcMain.handle("get_overview", handle(() => {
     const survey = syncer.survey(C());
     const conflicts = syncer.loadConflicts().items.filter((x) => !x.resolved);
@@ -337,7 +322,7 @@ function register(ctx) {
   ipcMain.handle("list_skills", handle(() => {
     const survey = syncer.survey(C());
     const rows = syncer.librarySkills(survey);
-    // 工具自带系统技能：默认隐藏（前端只在没有搜索词时过滤），永不收纳，搜索时可辨识
+
     const seen = new Set(rows.map((r) => r.name));
     for (const s of survey.scanned.skills) {
       if (s.origin !== "system" || seen.has(s.name)) continue;
@@ -356,8 +341,8 @@ function register(ctx) {
         origin: "system",
       });
     }
-    // 中央巡检：仓库里有目录但 manifest 没记账（工具/AI 绕过软件直接放入的），
-    // 技能库原样列出并给「纳管」入口，绝不静默当不存在
+
+
     for (const hx of survey.hubExtra) {
       if (seen.has(hx.name)) continue;
       seen.add(hx.name);
@@ -377,8 +362,8 @@ function register(ctx) {
     }
     return rows;
   }));
-  // 已收纳：返回 manifest + 中央真身内容；未收纳：去各工具目录找同名真身，
-  // 让详情页能展示内容和"去同步中心收纳"引导，而不是卡在加载态
+
+
   ipcMain.handle("get_skill", handle(({ name: raw }) => {
     const fs = require("node:fs");
     const name = path.basename(String(raw || ""));
@@ -416,7 +401,7 @@ function register(ctx) {
         };
       }
     }
-    // 用户装的没找到，再找工具自带的系统技能（如 Codex .system 里的）：内容可看，但不给收纳引导
+
     for (const t of adapter.resolveScanTargets(C())) {
       let subs;
       try {
@@ -445,14 +430,14 @@ function register(ctx) {
     return null;
   }));
 
-  // ===== 技能仓库：同步 =====
+
   ipcMain.handle("sync_plan", handle(() => syncer.planSync(C())));
   ipcMain.handle("sync_execute", handle(({ plan }) => {
     const busy = remotesync.runningHint();
-    if (busy) return fail(busy); // 两个同步都动中央仓库，禁止并发
+    if (busy) return fail(busy);
     return syncer.executeSync(C(), plan);
   }));
-  ipcMain.handle("list_reports", handle(() => report.listReports(30, ""))); // 全部报告（sync-*/webdav-*），前端按前缀过滤
+  ipcMain.handle("list_reports", handle(() => report.listReports(30, "")));
   ipcMain.handle("read_report", handle(({ file }) => ({ content: report.readReport(file) })));
   ipcMain.handle("open_report", handle(async ({ file }) => {
     const p = path.join(hub.reportsDir(), path.basename(file));
@@ -460,7 +445,7 @@ function register(ctx) {
     return ok({});
   }));
 
-  // ===== 技能仓库：冲突 =====
+
   ipcMain.handle("list_conflicts", handle(() => syncer.loadConflicts().items.filter((x) => !x.resolved)));
   ipcMain.handle("get_conflict_diff", handle(({ id }) => {
     const item = syncer.loadConflicts().items.find((x) => x.id === id);
@@ -470,7 +455,7 @@ function register(ctx) {
       const f = p && path.join(p, "SKILL.md");
       return f && fs.existsSync(f) ? fs.readFileSync(f, "utf8") : "";
     };
-    // remote 冲突：左边是本机中央版，右边是同步时暂存的远端版
+
     if (item.kind === "remote") {
       const localDir = path.join(hub.skillsDir(), item.skill);
       const remoteDir = remotesync.stagingDir(item.skill);
@@ -480,7 +465,7 @@ function register(ctx) {
         right: { label: "远端版", path: remoteDir, md: readMd(remoteDir) },
       };
     }
-    // diff-link：左侧是链接现在指向的那份（悬空时没有），右侧是中央真身（可能还没有）
+
     if (item.kind === "diff-link") {
       const st = syncer.linkConflictState(item);
       return {
@@ -525,7 +510,7 @@ function register(ctx) {
     return ok({});
   }));
 
-  // ===== 技能仓库：挂载 / 回收站 / 自动感知 =====
+
   ipcMain.handle("toggle_mount", handle(({ skill, toolId, enable }) => syncer.toggleMount(skill, toolId, enable, C())));
   ipcMain.handle("repair_mounts", handle(() => syncer.repairMounts(C())));
 
@@ -535,18 +520,16 @@ function register(ctx) {
 
   ipcMain.handle("remove_skill", handle(({ name }) => hub.removeSkill(name)));
 
-  // 自动感知状态 + 中央未登记目录纳管（只补账，不动文件）
+
   ipcMain.handle("watch_status", handle(() => watch.status()));
   ipcMain.handle("adopt_hub_skill", handle(({ name }) => syncer.adoptHubSkill(name, C())));
 
-  // ===== 用量同步模块（原「用量记录同步」backend/ipc.cjs，冲突命令已加 sync_ 前缀） =====
+
   require("./sync-ipc.cjs").registerSync(ctx);
 
-  // ===== 反代网关（命令实现见 backend/proxy/index.cjs） =====
+
   proxy.register(ipcMain);
 
-  // ===== 远程网关（桌面连远程 Docker 版：目标管理与命令转发，实现见 backend/proxy/remote.cjs） =====
-  // 转发在主进程做：管理令牌不进渲染进程；地址/协议校验（http 仅私网）内聚在 remote.cjs
   ipcMain.handle("remote_targets_list", handle(() => proxyRemote.listTargets()));
   ipcMain.handle("remote_targets_save", handle((p) => proxyRemote.saveTarget(p)));
   ipcMain.handle("remote_targets_delete", handle(({ id }) => proxyRemote.deleteTarget(id)));
@@ -554,7 +537,7 @@ function register(ctx) {
   ipcMain.handle("remote_test", handle((p) => proxyRemote.testTarget(p)));
   ipcMain.handle("remote_invoke", handle(({ cmd, args }) => proxyRemote.rpc(cmd, args)));
 
-  // ===== 记忆中枢（命令实现见 backend/memory/index.cjs） =====
+
   memory.register(ipcMain);
 }
 

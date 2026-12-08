@@ -8,16 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · 未知模型提示自测（issue #117）
-// 运行：node scripts/test-model-hint.cjs
-// 隔离：APPDATA 指到 mkdtemp 出来的临时目录；端口 19575（与其它闸错开）
-//
-// 背景：用户报「WorkBuddy 里明明有 deepseek4.1，网关却说找不到」。查下来模型确实在目录里
-// （workbuddy_ai 区的 deepseek-v4.1-flash），真正的坑是**名字**——漏后缀、写简写、
-// 分隔符不一致（gpt5 vs gpt-5）。此时原先只回一长串可用模型，人眼在那串里对不上，
-// 用户的第一反应是「网关不支持这个模型」。
-//
-// 现在先给最接近的几个（nearModelIds），再给全量列表。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -60,7 +51,7 @@ function post(body, headers) {
 }
 
 (async () => {
-  // ===== ① 形近匹配（纯函数）=====
+
   console.log("① 形近匹配（纯函数）:");
   const all = [{ id: "deepseek-v4.1-flash" }, { id: "claude-sonnet-4.5" }, { id: "gpt-5" }, { id: "kimi-k2.8-preview" }];
   ok(server.nearModelIds("deepseek-v4.1", all).join() === "deepseek-v4.1-flash", "漏后缀：deepseek-v4.1 → deepseek-v4.1-flash");
@@ -70,15 +61,15 @@ function post(body, headers) {
   ok(server.nearModelIds("nope-xyz", all).length === 0, "完全不像 → 空（不乱猜）");
   ok(server.nearModelIds("", all).length === 0, "空串 → 空");
   ok(server.nearModelIds("model", []).length === 0, "目录为空 → 空");
-  // 短名的误报：归一后 <4 时不做「包含」判定——一个 "a" 会命中目录里所有含 a 的模型，
-  // 三个名额被毫无关系的名字占满，提示反而变成噪音（比不提示更误导）
+
+
   ok(server.nearModelIds("a", [{ id: "a-b" }, { id: "a-c" }, { id: "a-d" }, { id: "a-e" }]).length === 0, "归一后过短（<4）不做包含判定：一个 \"a\" 不该把无关模型全列出来");
   ok(server.nearModelIds("gpt-5", [{ id: "gpt5" }, { id: "zzz" }]).join() === "gpt5", "归一后完全相同仍命中（只差分隔符的误用照旧提示）");
   ok(server.nearModelIds("gpt5", [{ id: "gpt5-a" }, { id: "gpt5-b" }, { id: "gpt5-c" }, { id: "gpt5-d" }]).length === 3, "最多只给 3 个（不刷屏）");
-  // 目录顺序随机，不排序时更接近的名字可能被挤在三个名额之外
+
   ok(server.nearModelIds("claude-sonnet", [{ id: "claude-sonnet-4.5-20260101" }, { id: "claude-sonnet-4.5" }])[0] === "claude-sonnet-4.5", "更接近的排前面（长度差小者优先）");
 
-  // ===== ② 端到端：真 HTTP 打进真调度核心 =====
+
   console.log("\n② 端到端·未知模型提示:");
   store.open();
   const gwKey = store.createKey({ name: "modelhint-e2e", route: "auto", dailyQuota: 0, rateLimit: 0 });
@@ -101,7 +92,7 @@ function post(body, headers) {
     ok(/deepseek-v4\.1-flash/.test(res.text), "形近模型正是 deepseek-v4.1-flash（漏后缀的典型误用）", res.text.slice(0, 260));
   }
   {
-    // 完全不像的模型：不该乱猜，但仍要给全量可用列表
+
     const res = await post(MSG("zzz-not-a-real-model"), { "x-api-key": gwKey.secret });
     ok(res.status === 400, "无相似项时仍 400", res.status);
     ok(!/相近的模型有：/.test(res.text), "没有形近项就不出现「相近的模型有：」（避免噪声）", res.text.slice(0, 200));

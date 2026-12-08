@@ -15,9 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 本地 HTTP API：MCP 桥与前端之外的工具调用入口（127.0.0.1 + 一次性 token）。
-// 存在的意义是「单写者」：多个 Agent 各拉一个 MCP 进程，但写操作全部回流到本进程串行执行。
-// 只绑回环、必须带 token；runtime.json 记端口与 token（修正清单 B2：不入仓库目录）。
 "use strict";
 
 const http = require("http");
@@ -38,8 +35,8 @@ class MemoryHttpApi {
   }
 
   start() {
-    // 防重入：已启动直接返回现成端口。曾无此保护，重复 start 会创建第二个 server
-    // 并覆盖 runtime.json（token 同时变两份），旧 server 句柄丢失永不关闭 = 泄漏
+
+
     if (this.server) return Promise.resolve({ port: this.port });
     return new Promise((resolve, reject) => {
       const server = http.createServer((req, res) => this._handle(req, res));
@@ -68,9 +65,9 @@ class MemoryHttpApi {
 
   stop() {
     if (!this.server) return;
-    try { this.server.close(); } catch { /* 已关闭 */ }
+    try { this.server.close(); } catch {   }
     this.server = null;
-    try { fs.rmSync(this.runtimeFile, { force: true }); } catch { /* 运行时文件可能已被清理 */ }
+    try { fs.rmSync(this.runtimeFile, { force: true }); } catch {   }
   }
 
   restart() {
@@ -100,13 +97,13 @@ class MemoryHttpApi {
     let tooLarge = false;
     req.on("data", (chunk) => {
       if (tooLarge) return;
-      // 收集 Buffer 块最后 concat：逐块 toString 会在 >64KB 的 CJK 正文 chunk 边界劈出 U+FFFD
+
       chunks.push(chunk);
       size += chunk.length;
       if (size > 4 * 1024 * 1024) {
         tooLarge = true;
-        // 先回 413，等响应真正 flush 完再断流：res.end 是异步的，紧跟着 req.destroy()
-        // 会把 socket 连同还没发出的 413 一起撕掉，客户端可能只看到连接重置
+
+
         req.pause();
         send(413, { ok: false, message: "请求体过大" });
         res.once("finish", () => req.destroy());
@@ -124,7 +121,7 @@ class MemoryHttpApi {
     });
   }
 
-  // 桥与前端共用的工具分发（MCP tools/call 与 HTTP /call 同一入口）
+
   async dispatch(tool, args, agent) {
     const safeAgent = String(agent || "unknown").slice(0, 64).replace(/[^A-Za-z0-9_.-]/g, "_") || "unknown";
     const def = TOOLS.byName(tool);
@@ -134,8 +131,8 @@ class MemoryHttpApi {
       this.service.index.beat(safeAgent, tool, true);
       return result;
     } catch (e) {
-      // 失败也要打心跳：agent_beat.errors 是"这个 Agent 调用出错几次"的唯一数据源
-      try { this.service.index.beat(safeAgent, tool, false); } catch { /* 记账失败不掩盖原错误 */ }
+
+      try { this.service.index.beat(safeAgent, tool, false); } catch {   }
       throw e;
     }
   }

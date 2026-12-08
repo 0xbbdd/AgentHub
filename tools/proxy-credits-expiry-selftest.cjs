@@ -8,29 +8,15 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · 额度到期口径回归自测（issue #152 的验收用例）
-//
-// 背景：accounts.expires_at 被「登录 token 有效期」与「积分到期时间」两种语义共用。
-// AutoClaw 的余额接口明确返回 expiresAt: 0（积分无统一到期），但旧实现用 `||` 把 0
-// 当成「adapter 没提供」，刷新时把登录写入的 token 有效期永久回填；随后 pickAccount()
-// 每个请求都按「余额已到期」把账号标成 exhausted，且该分支写 coolUntil: 0，使
-// effectiveStatus() 的次日 04:00 复活判据（要求 cool_until 非 0）永远不成立 ——
-// 账号就此在「刷新余额短暂复活 → 下一个请求立刻秒死」之间循环。
-//
-// 本自测锁住三件事，防止口径回潮：
-//   ① adapter 明确返回 expiresAt: 0 → 落库必须为 0（不得回填旧 token 到期）；
-//   ② adapter 缺省 expiresAt（undefined/null）→ 沿用库内旧值（不得把「没给」误清成 0）；
-//   ③「余额已到期」分支必须写次日 04:00 的复活锚点，且 expires_at=0 的号可正常被选中。
-//
-// 用法：ELECTRON_RUN_AS_NODE=1 electron tools/proxy-credits-expiry-selftest.cjs <临时数据目录>
+
 "use strict";
 const os = require("node:os");
 const path = require("node:path");
 const fs = require("node:fs");
 
 const tmp = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), "agenthub-credit-expiry-"));
-process.env.APPDATA = tmp; // config.cjs 纯 Node 模式退回 %APPDATA%\AgentHub；CI 另用 AGENTHUB_DATA_DIR 沙箱
-// 非 Windows 本机直跑时 APPDATA 不生效，补一个数据目录沙箱，避免自测读写真实用户库（CI 已显式传入，不覆盖）
+process.env.APPDATA = tmp;
+
 if (!process.env.AGENTHUB_DATA_DIR) process.env.AGENTHUB_DATA_DIR = tmp;
 
 async function main() {
@@ -45,7 +31,7 @@ async function main() {
 
   const origGet = adapters.get;
   try {
-    // ① AutoClaw：明确 0 = 无到期，必须清掉登录写入的 token 有效期
+
     const tokenExp = Date.now() + 24 * 3600 * 1000;
     const autoId = store.addAccount({
       channel: "autoclaw",
@@ -63,7 +49,7 @@ async function main() {
     assert(r1.expiresAt === 0, `刷新返回的 expiresAt 必须为 0（实际 ${r1.expiresAt}）`);
     assert(a1.status === "online", `余额正常时账号应保持 online（实际 ${a1.status}）`);
 
-    // ② 字段缺省 = adapter 没提供：沿用库内旧到期，不得误清
+
     const keepExp = Date.now() + 10 * 24 * 3600 * 1000;
     const traeId = store.addAccount({
       channel: "trae",
@@ -79,7 +65,7 @@ async function main() {
     const a2 = store.getAccount(traeId);
     assert(a2.expires_at === keepExp, `缺省 expiresAt 必须沿用旧值 ${keepExp}（实际 ${a2.expires_at}）`);
 
-    // ③ 余额已到期：标 exhausted 的同时必须给出「次日 04:00」复活锚点，不能写 0
+
     const expiredId = store.addAccount({
       channel: "trae",
       uid: "expiry-expired",
@@ -100,7 +86,7 @@ async function main() {
       `cool_until 必须落在次日 04:00（实际 ${revive.toString()}）`
     );
 
-    // ④ expires_at = 0（无到期）的号必须正常可调度
+
     const noExpId = store.addAccount({
       channel: "raccoon",
       uid: "expiry-none",

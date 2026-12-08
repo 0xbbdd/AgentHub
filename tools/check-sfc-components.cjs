@@ -1,6 +1,4 @@
-// SFC 组件解析检查：捕获 `dirs: []` 关闭自动注册后，模板里引用本地组件却漏 import 的回归。
-// 只检查 PascalCase 标签；Element Plus 的自动导入组件从 src/components.d.ts 读取。
-// 用法：node tools/check-sfc-components.cjs [--root <dir>]
+
 "use strict";
 
 const fs = require("node:fs");
@@ -16,7 +14,7 @@ const ROOT = path.resolve(argOf("--root", path.join(__dirname, "..")));
 const SRC = path.join(ROOT, "src");
 const DTS = path.join(SRC, "components.d.ts");
 
-// Vue 运行时内置组件不会出现在本地 import 里，也不应由业务代码重复注册。
+
 const BUILTINS = new Set([
   "Teleport",
   "Transition",
@@ -98,12 +96,12 @@ function localBindings(script) {
   const out = importBindings(script);
   const clean = stripJsComments(script);
 
-  // <script setup> 的顶层变量/函数/类都会暴露给模板；App.vue 的 asyncView 组件就走这里。
+
   for (const match of clean.matchAll(/^\s*(?:const|let|var|function|class)\s+([A-Z][A-Za-z0-9]*)\b/gm)) {
     out.add(match[1]);
   }
 
-  // 兼容 Options API 的 components: { Foo } 写法。
+
   const options = clean.match(/components\s*:\s*\{([\s\S]*?)\}/);
   if (options) {
     for (const match of options[1].matchAll(/(?:^|,)\s*([A-Z][A-Za-z0-9]*)\s*(?::|,|$)/gm)) out.add(match[1]);

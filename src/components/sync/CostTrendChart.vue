@@ -29,7 +29,7 @@ const ranges = [
 
 const symbol = computed(() => (props.currency === "USD" ? "$" : "¥"));
 
-/** 补齐连续日期序列：从 (today - range + 1) 到 today，缺数日期补 0，保证最右侧严格为今天 */
+
 const completeData = computed(() => {
   const map = new Map<string, number>();
   props.data.forEach((d) => map.set(d.date, d.cost));
@@ -51,7 +51,7 @@ const completeData = computed(() => {
   return list;
 });
 
-/** y 轴金额缩写：数值跨度大时避免标签过长 */
+
 function axisCost(v: number): string {
   const s = symbol.value;
   if (v >= 100) return s + Math.round(v).toLocaleString("en-US");
@@ -59,7 +59,7 @@ function axisCost(v: number): string {
   return s + v.toFixed(2);
 }
 
-/** 悬停提示金额：固定两位小数（费用小数值常见） */
+
 function tipCost(v: number): string {
   return symbol.value + Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }

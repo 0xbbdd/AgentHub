@@ -8,9 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 命令表自测：收集器集合 == 源码注册集合 == preload 白名单集合，且 read/deny 分类无未知命令。
-// 三处任一漂移的后果：新命令在 Web/远程端静默不可达（收集漏）、桌面调用被白名单拦（preload 漏）、
-// 分类写错名字导致门控失效——都在这里拦下。用法：node tools/proxy-command-table-selftest.cjs
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -38,7 +36,7 @@ const allowBlock = preloadSrc.slice(preloadSrc.indexOf("const ALLOWED_COMMANDS")
 const allowed = new Set([...allowBlock.matchAll(/"(proxy_[a-z_]+)"/g)].map((m) => m[1]));
 
 function diff(a, b) {
-  const bs = b instanceof Set ? b : new Set(b); // 兼容 Map.keys() 等迭代器入参
+  const bs = b instanceof Set ? b : new Set(b);
   return [...a].filter((x) => !bs.has(x));
 }
 

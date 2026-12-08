@@ -14,7 +14,7 @@
   https://github.com/0xbbdd/AgentHub
   本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
 -->
-<!-- 记忆中枢 · 配置页（隐藏页，经顶部「配置」按钮进入）：元数据驱动自动渲染，新增配置项零前端改动 -->
+
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { ElMessageBox } from "element-plus";
@@ -23,7 +23,7 @@ import { useAppStore } from "../../stores/app";
 import { useMemoryStore } from "../../stores/memory";
 import * as api from "../../api/ipc";
 import type { MemoryConfigFieldMeta } from "../../types";
-// 模型与网关整体作为配置页的子板块（原独立 tab 已并入此处，调用统计移到仪表盘）
+
 import ModelGatewayPanel from "../memory/ModelGatewayPanel.vue";
 import MemHelp from "../memory/MemHelp.vue";
 import MemSelect from "../memory/MemSelect.vue";
@@ -34,7 +34,7 @@ const active = computed(() => app.activeModule === "memory" && app.activePage ==
 
 const draft = ref<Record<string, unknown>>({});
 const groups = ref<{ name: string; keys: string[] }[]>([]);
-/** 模型与网关不再是子页签（用户要求去掉那个 tab 按钮），改为配置页顶部的常驻可折叠区块 */
+
 const modelsOpen = ref(true);
 const modelsSection = ref<HTMLElement | null>(null);
 const tab = ref("");
@@ -42,25 +42,22 @@ const dirty = ref<Set<string>>(new Set());
 const saving = ref(false);
 const jsonOpen = ref(false);
 const jsonText = ref("");
-/** 高级项（算法权重/内部参数）默认收起：留总开关与强度，细节按需展开 */
+
 const advancedOpen = ref(false);
 const busy = ref("");
 
-/** 结构化配置项不在自动表单里编辑，走各自页面（模型与网关等） */
+
 const COMPLEX_TYPES = new Set(["providerlist", "modeltable", "orderlist", "map", "list"]);
 
-/** 同步时间类配置项：统一收敛到「设置 · 同步时间」，配置页只读引导 */
+
 const TIMING_KEYS = new Set(["sync.auto", "sync.intervalMin"]);
 
-/** 打开框架设置弹窗并落到「同步时间」页 */
+
 function gotoTiming() {
   app.settingsTab = "timing";
   app.settingsOpen = true;
 }
 
-
-
-/** 二级 tab 图标：按分组名映射（未命中回退到通用图标） */
 const GROUP_ICON: Record<string, string> = {
   "存储": "ph-database",
   "索引": "ph-list-magnifying-glass",
@@ -112,12 +109,12 @@ function buildGroups() {
     }
     map.get(g)!.push(key);
   }
-  // 「模型与网关」这组的结构化键（providers/models/routing/…）由上面的面板接管，
-  // 不再作为独立子页签出现（否则与面板重复、且裸 JSON 编辑体验差）
+
+
   const PANEL_GROUPS = new Set(["模型与网关"]);
   groups.value = order.filter((g) => !PANEL_GROUPS.has(g)).map((g) => ({ name: g, keys: map.get(g)! }));
-  // 落点必须取「实际会渲染的分组」：此前取的是未过滤 order[0]，当「模型与网关」排在
-  // 分组首位时 tab 会指向一个不存在的子页签 —— 页签不高亮、下方表单全空
+
+
   if ((!tab.value || !groups.value.some((g) => g.name === tab.value)) && groups.value.length) {
     tab.value = groups.value[0].name;
   }
@@ -144,14 +141,14 @@ function isDefault(key: string, meta: MemoryConfigFieldMeta) {
   return JSON.stringify(cur) === JSON.stringify(meta.def);
 }
 
-/** 多选项点一下即切换（不用裸勾选框，样式与模块内其它 chip 一致） */
+
 function toggleMulti(key: string, option: string) {
   const list = [...(((readPath(draft.value, key) as string[]) || []))];
   const next = list.includes(option) ? list.filter((x) => x !== option) : [...list, option];
   setValue(key, next);
 }
 
-/** multiselect chip 的展示文案：页签 id 翻中文（兜底原文），原始 id 放 tooltip */
+
 const MULTI_OPTION_LABELS: Record<string, Record<string, string>> = {
   "ui.tabs": {
     dashboard: "仪表盘", browse: "记忆浏览", projects: "项目归档", profile: "深层画像",
@@ -226,7 +223,7 @@ async function importJson() {
 }
 
 async function changeRoot() {
-  // 选择目录走 IPC，失败（用户取消以外的异常）不应冒泡成未捕获的 Promise 拒绝
+
   let r: Awaited<ReturnType<typeof api.browseDir>>;
   try {
     r = await api.browseDir();
@@ -249,8 +246,8 @@ async function changeRoot() {
 
 async function toggleModule(enabled: boolean) {
   try {
-    // 后端 memoryToggle 已经把框架配置落盘；这里只同步内存态，
-    // 别再整份 saveConfig（那会把渲染层启动时的旧值写回，重启后开关自己弹回来）
+
+
     const r = await api.memoryToggle(enabled);
     if (app.config.memory) app.config.memory.enabled = r.enabled;
     ElMessage.success(enabled ? "记忆中枢已启用" : "记忆中枢已停用");
@@ -269,7 +266,7 @@ watch(active, (v) => {
   if (v) void refresh();
 });
 
-// 从仪表盘/自动化页点「模型与网关」进来时：展开该区块并滚到可视区（消费后清掉提示）
+
 watch(
   () => [active.value, mem.configTabHint] as const,
   ([on, hint]) => {
@@ -282,17 +279,17 @@ watch(
 );
 
 const tabMeta = computed(() => groups.value.find((g) => g.name === tab.value));
-/** 当前分组里可编辑的键（模型与网关那组已被面板接管，见 buildGroups 的过滤） */
+
 const visibleKeys = computed(() => (tabMeta.value ? tabMeta.value.keys.filter((k) => mem.schema[k]) : []));
-/** 拆成「常用」与「高级」两批：完全由后端 Schema 的 tier 属性驱动，无前端硬编码 */
+
 const basicKeys = computed(() => visibleKeys.value.filter((k) => mem.schema[k]?.tier === "basic"));
 const advancedKeys = computed(() => visibleKeys.value.filter((k) => mem.schema[k]?.tier !== "basic"));
-/** 实际渲染的键：默认只出常用项，点「高级设置」把进阶与内部参数一并带出（不改变原顺序） */
+
 const shownKeys = computed(() => (advancedOpen.value ? visibleKeys.value : basicKeys.value));
 </script>
 
 <template>
-  <!-- 版式对齐「设置 · 用量统计」的配置页：cfg-sec 标题行 + cfg-subtabs 二级切换 + 玻璃卡片 -->
+
   <div class="cfg-sec memory-scope">
     <div class="cfg-sec-head">
       <div>
@@ -344,7 +341,7 @@ const shownKeys = computed(() => (advancedOpen.value ? visibleKeys.value : basic
       </div>
     </div>
 
-    <!-- 模型与网关：常驻区块（不再是子页签按钮），默认展开、可收起 -->
+
     <section ref="modelsSection" class="mem-card">
       <div class="mem-card-title">
         模型与网关
@@ -393,7 +390,7 @@ const shownKeys = computed(() => (advancedOpen.value ? visibleKeys.value : basic
         </div>
 
         <div class="f-ctl">
-          <!-- 同步时间统一在「设置 · 同步时间」管理，此处只引导 -->
+
           <template v-if="TIMING_KEYS.has(key)">
             <span class="mem-hint">{{ readPath(draft, key) === true ? "开启中" : readPath(draft, key) === false ? "关闭中" : `当前 ${readPath(draft, key)} 分钟` }} · 统一在「设置 · 同步时间」管理</span>
             <button class="btn btn-ghost" @click="gotoTiming">去修改 →</button>

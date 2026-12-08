@@ -15,18 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 本轮整改的 DOM 校验（无头，不截图）：把 dist 装进隐藏窗口，真实点击 + 真实样式断言：
-//   ① 顶部页签：「待确认」已移除、「WebDAV同步」已改名、待处理页签带红点；
-//   ② 记忆浏览：四个视图（列表/热力图/待确认/回收站）、等级 tab、筛选行常显无展开按钮；
-//   ③ 新增记忆是弹窗（.el-dialog.mem-dialog），不再是就地展开的卡片；
-//   ④ 仪表盘实时记忆流高度≈5 条（超出滚动）；
-//   ⑤ 弹窗与「设置」弹窗同款：玻璃底 + 幽灵关闭钮（自绘弹窗与 el-dialog 命中同一份规则）；
-//   ⑥ 自动化总控卡两列布局 + 小问号紧贴文字；
-//   ⑦ 记忆中枢里已无原生 select（下拉全部换成用量统计同款 el-select）；
-//   ⑧ 全程无 JS 报错。
-//
-// 用法（必须用 Electron 本体跑，不能加 ELECTRON_RUN_AS_NODE）：
-//   ./node_modules/electron/dist/electron.exe tools/memory-ui-round3.cjs
 "use strict";
 
 const path = require("path");
@@ -73,8 +61,6 @@ function check(name, cond, extra) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** 用户真实路径设置页签显隐：配置页 → 「界面」子板块 → 「显示的页签」逐项勾到目标态 → 保存配置 → 「完成」返回。
- *  wanted：要处于选中态的页签中文名数组；其余 chip 会被点成未选。探针在 mock 环境跑，保存走 mock 的配置树（v1.26 起可写回读）。 */
 async function setUiTabs(page, sleep2, wanted) {
   await page(() => {
     const btn = [...document.querySelectorAll(".tabs button.tab-config")].find((b) => !b.textContent.includes("完成"));
@@ -86,7 +72,7 @@ async function setUiTabs(page, sleep2, wanted) {
     if (sub) sub.click();
   });
   await sleep2(800);
-  // v1.29.0 起配置项按后端 schema 的 tier 渲染：「显示的页签」(ui.tabs) 归 advanced 档，默认收在「高级项」里，先展开再找
+
   await page(() => {
     const btn = [...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith("高级项") && !b.textContent.includes("收起"));
     if (btn) btn.click();
@@ -142,15 +128,13 @@ async function main() {
   const page = (fn, ...args) =>
     win.webContents.executeJavaScript(`(${fn.toString()})(${args.map((a) => JSON.stringify(a)).join(",")})`, true);
 
-  /** 记忆中枢是保活多页：DOM 里同时躺着好几个 .memory-scope，
-   *  必须只取当前可见的那一个（所在 .page 没被 v-show 隐藏），否则断言会打在别的页上 */
   const VISIBLE_SCOPE = `
     [...document.querySelectorAll(".memory-scope")].find((s) => {
       const p = s.closest(".page");
       return !p || (p.offsetParent !== null && getComputedStyle(p).display !== "none");
     })`;
 
-  /** 点顶部页签（按文字前缀定位） */
+
   const clickTab = (label) =>
     page((text) => {
       const btn = [...document.querySelectorAll(".tabs button.tab")].find((b) => b.textContent.trim().startsWith(text));
@@ -159,7 +143,7 @@ async function main() {
       return true;
     }, label);
 
-  // ===== 1) 顶部页签结构 =====
+
   console.log("[1] 顶部页签：待确认已并入记忆浏览 / WebDAV 改名 / 待处理红点");
   const switched = await page(() => {
     const mem = [...document.querySelectorAll(".module-card")].find((c) => c.textContent.includes("记忆中枢"));
@@ -188,14 +172,14 @@ async function main() {
     JSON.stringify(tabs.filter((t) => t.dot).map((t) => t.text)),
   );
 
-  // 后续用例要点到默认隐藏的「检索与索引」：先把 ui.tabs 勾全，结尾恢复默认 8 个
+
   await setUiTabs(page, sleep, ALL_TAB_NAMES);
   check(
     "配置勾全后页签恢复 9 个（ui.tabs 白名单生效）",
     (await page(() => [...document.querySelectorAll(".tabs button.tab")].filter((b) => !b.textContent.trim().startsWith("配置") && !b.textContent.trim().startsWith("完成")).length)) === 9,
   );
 
-  // ===== 2) 记忆浏览：四视图 + 等级 tab + 筛选常显 =====
+
   console.log("[2] 记忆浏览：四视图 / 等级 tab / 筛选行常显");
   check("能切到记忆浏览页", (await clickTab("记忆浏览")) === true);
   await sleep(1200);
@@ -207,7 +191,7 @@ async function main() {
     });
     if (!scope) return null;
     const sw = scope.querySelector(".mem-switch");
-    // 视图名 + 该视图的待处理计数（.sw-n）拼在一起，断言只比视图名；空白一律去掉再比
+
     const label = (b) => (b.childNodes[0].textContent || "").replace(/\s+/g, "");
     const views = sw ? [...sw.querySelectorAll(".sw-item")].map(label) : [];
     const levelSw = scope.querySelectorAll(".mem-switch")[1];
@@ -242,7 +226,7 @@ async function main() {
   check("记忆浏览里没有原生 select", browse?.nativeSelects === 0, String(browse?.nativeSelects));
   check("有「＋ 新增一条记忆」按钮", browse?.createBtn === true);
 
-  // 「更多筛选」折叠区：点开后出现第 4 个下拉（标签）与三个开关（已失效/收藏/置顶）
+
   const moreFilters = await page(() => {
     const scope = [...document.querySelectorAll(".memory-scope")].find((s) => {
       const p = s.closest(".page");
@@ -268,7 +252,7 @@ async function main() {
     !!moreFilters && moreFilters.bars >= 2 && moreFilters.selects >= 1 && moreFilters.switches >= 3,
     JSON.stringify(moreFilters),
   );
-  // 收起，别影响后续用例的行位置判断
+
   await page(() => {
     const scope = [...document.querySelectorAll(".memory-scope")].find((s) => {
       const p = s.closest(".page");
@@ -279,7 +263,7 @@ async function main() {
   });
   await sleep(500);
 
-  // 等级 tab 真的能切（点「深层」后落在深层上）
+
   const levelSwitch = await page(() => {
     const scope = [...document.querySelectorAll(".memory-scope")].find((s) => {
       const p = s.closest(".page");
@@ -306,7 +290,7 @@ async function main() {
     })) === true,
   );
 
-  // ===== 3) 新增记忆是弹窗 =====
+
   console.log("[3] 新增一条记忆：点开是弹窗（不再是就地展开的卡片）");
   const beforeCreate = await page(() => document.body.querySelectorAll(".el-dialog.mem-dialog").length);
   await page(() => {
@@ -343,7 +327,7 @@ async function main() {
   })) === true);
   await sleep(600);
 
-  // ===== 4) 仪表盘实时记忆流 =====
+
   console.log("[4] 仪表盘：实时记忆流固定 5 条高度");
   check("能切到仪表盘", (await clickTab("仪表盘")) === true);
   await sleep(1200);
@@ -375,10 +359,10 @@ async function main() {
     stream ? `maxH=${stream.maxH} itemH=${stream.itemH}` : "",
   );
 
-  // ===== 5) 弹窗与设置弹窗同款 =====
+
   console.log("[5] 弹窗统一：自绘 .mem-modal 与 .el-dialog 命中同一份玻璃规则");
   const modalStyle = await page(() => {
-    // 造两个探针：一个走 .el-dialog，一个走 .mem-modal，比较关键计算样式
+
     const mk = (cls, inner) => {
       const d = document.createElement("div");
       d.className = cls;
@@ -410,7 +394,7 @@ async function main() {
   check("两者边框一致", modalStyle?.a?.border === modalStyle?.b?.border, `${modalStyle?.a?.border} vs ${modalStyle?.b?.border}`);
   check("两者头部内距一致", modalStyle?.headA === modalStyle?.headB, `${modalStyle?.headA} vs ${modalStyle?.headB}`);
 
-  // ===== 6) 自动化总控卡 =====
+
   console.log("[6] 自动化：总控卡两列 + 小问号紧贴文字");
   check("能切到自动化", (await clickTab("自动化")) === true);
   await sleep(1400);
@@ -426,10 +410,10 @@ async function main() {
     const cols = [...two.children].filter((c) => c.classList.contains("mem-kv"));
     const labels = cols.map((c) => [...c.querySelectorAll(".k")].map((k) => k.textContent.replace(/\s+/g, "").trim()));
     const cs = getComputedStyle(two);
-    // 「总开关 + 暂停/恢复」主行（在两列网格的上一行）
+
     const mainRow = [...card.querySelectorAll(":scope > .mem-row")].find((r) => r.textContent.includes("总开关"));
     const switchRowText = mainRow ? mainRow.textContent.replace(/\s+/g, "") : "";
-    // 卡片标题里小问号与标题文字的水平距离
+
     const title = card.querySelector(".mem-card-title");
     const qa = title ? title.querySelector(".mem-qa") : null;
     let gap = null;
@@ -454,13 +438,13 @@ async function main() {
     const two = card ? card.querySelector(".mem-two-col") : null;
     if (!two) return false;
     const groups = [...two.children].filter((c) => c.classList.contains("mem-kv"));
-    // 每组自己仍是 grid，且行轨道来自 subgrid（computed 值里能看出 subgrid）
+
     return groups.length === 2 && groups.every((g) => {
       const cs = getComputedStyle(g);
       return cs.display === "grid" && /subgrid/.test(cs.gridTemplateRows);
     });
   }) === true);
-  // 左右两列同一行的标签应当在同一水平线上（行对齐的直接证据）
+
   check("左右两列的行严格对齐（首行标签顶边一致）", await page(() => {
     const scope = [...document.querySelectorAll(".memory-scope")].find((s) => {
       const p = s.closest(".page");
@@ -484,7 +468,7 @@ async function main() {
   check("总开关行已无「已启用/已关闭」字样", auto ? !/已启用|已关闭/.test(auto.switchRowText) : false, auto?.switchRowText?.slice(0, 80));
   check("标题里的小问号紧贴文字（间距 ≤ 12px）", typeof auto?.gap === "number" && auto.gap <= 12, String(auto?.gap));
 
-  // ===== 7) 四类操作都弹出进度弹窗 =====
+
   console.log("[7] 长任务操作的进度弹窗");
   const progressSteps = [
     ["深层画像", "重新生成画像", "重新生成画像"],
@@ -519,7 +503,7 @@ async function main() {
       };
     });
     check(`弹出进度弹窗（含进度条与进行态图标）· 标题≈${expectTitle}`, !!shown && shown.hasBar && shown.hasSpinOrIco, JSON.stringify(shown));
-    // 关闭弹窗，避免叠加影响后续断言
+
     await page(() => {
       const dlg = [...document.querySelectorAll(".el-dialog.mem-dialog")].find((d) => d.offsetParent !== null);
       const btn = dlg ? dlg.querySelector(".el-dialog__headerbtn") : null;
@@ -528,8 +512,6 @@ async function main() {
     await sleep(700);
   }
 
-  // 蒸馏 L2 藏在项目列表行的 ⋯ 菜单里，单独走一遍菜单 -> 弹窗
-  // v1.28.0 起项目归档从卡片网格改为表格，⋯ 按钮位于行内「操作」列（.mem-table-list 的 .actions 单元格）
   await clickTab("项目归档");
   await sleep(1500);
   const distillClicked = await page(() => {
@@ -554,7 +536,7 @@ async function main() {
   });
   check("菜单里有「蒸馏 L2」", distillItem === true);
   await sleep(900);
-  // v1.26 起蒸馏先出成本确认（要耗 token，先说清楚再跑），点「确认开始」才进进度弹窗
+
   const distillConfirm = await page(() => {
     const dlg = [...document.querySelectorAll(".el-dialog.mem-dialog")].find((d) => d.offsetParent !== null);
     if (!dlg) return null;
@@ -587,7 +569,7 @@ async function main() {
   });
   await sleep(700);
 
-  // 进度弹窗跑完后要落到结果态（✓/✗ + 文案），而不是一直转圈
+
   await clickTab("自动化");
   await sleep(1400);
   await page(() => {
@@ -598,7 +580,7 @@ async function main() {
     const btn = scope ? [...scope.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith("立即执行") && !b.disabled) : null;
     if (btn) btn.click();
   });
-  // mock 环境下任务立即返回；真实环境里这一步会等模型，故宽限 6 秒
+
   await sleep(6000);
   const settled = await page(() => {
     const dlg = [...document.querySelectorAll(".el-dialog.mem-dialog")].find((d) => d.offsetParent !== null);
@@ -619,7 +601,7 @@ async function main() {
   });
   await sleep(700);
 
-  // ===== 8) 导入：干跑 → 确认 → 进度弹窗（真实 done/total 百分比）=====
+
   console.log("[8] 导入流程：进度弹窗走真实百分比");
   await clickTab("导入与去重");
   await sleep(1500);
@@ -635,7 +617,7 @@ async function main() {
   });
   check("「导入全部来源」可点", importClicked === true);
   await sleep(1200);
-  // 干跑过程走进度弹窗（mock 瞬时完成可能已关），完成后弹窗自动关闭、预览卡底部出内联确认条（v1.26 替代 MessageBox）——轮询等它出现
+
   let confirmBar = null;
   for (let i = 0; i < 20 && !confirmBar; i++) {
     confirmBar = await page(() => {
@@ -674,8 +656,8 @@ async function main() {
     };
   });
   check("导入弹窗有进度条", !!importProgress && importProgress.hasBar, JSON.stringify(importProgress));
-  // 导入是后端在跑：跑动中显示 done/total 数字行，跑完切成结果态。
-  // mock 环境瞬时返回（直接落到结果态），真实环境会先经过数字行 —— 两种都算自洽。
+
+
   check(
     "导入弹窗状态自洽（跑动显示数字行 / 完成显示结果态）",
     !!importProgress && (importProgress.settled ? /导入|失败|跳过|新建/.test(importProgress.phase) : /\/|%/.test(importProgress.numsText)),
@@ -688,7 +670,7 @@ async function main() {
   });
   await sleep(700);
 
-  // ===== 9) 记忆中枢全模块无原生 select =====
+
   console.log("[9] 全模块下拉统一（无原生 select）");
   const leftovers = [];
   for (const label of ["记忆浏览", "项目归档", "深层画像", "Agent 接入", "检索与索引", "自动化", "导入与去重", "WebDAV同步"]) {
@@ -705,7 +687,7 @@ async function main() {
   }
   check("八个记忆页里均无原生 select", leftovers.length === 0, leftovers.join(", "));
 
-  // 配置页（含模型与网关子板块）
+
   await clickTab("配置");
   await sleep(2000);
   const cfg = await page(() => {
@@ -721,7 +703,7 @@ async function main() {
   check("配置页无原生 select", cfg.cfgNative === 0, JSON.stringify(cfg));
   check("配置页下拉为 el-select", cfg.cfgEl > 0, JSON.stringify(cfg));
 
-  // 换成 el-select 后，路由表里「绑定来源」与「兜底降级绑定」必须真的还能交互（不只是换了皮）
+
   const routing = await page(() => {
     const scope = [...document.querySelectorAll(".memory-scope.cfg-sec")].find((s) => {
       const p = s.closest(".page");
@@ -729,8 +711,8 @@ async function main() {
     });
     if (!scope) return null;
     const texts = [...scope.querySelectorAll(".f-el-select")].map((t) => t.textContent.replace(/\s+/g, " ").trim());
-    // 兜底降级那一行：三个下拉（供应商 / 模型 / 思考强度）。mock 配置里它已有绑定值，
-    // 故断言"三个 el-select 都在这一行里"，而不是断言 placeholder 文案。
+
+
     const row = [...scope.querySelectorAll(".mem-row")].find((r) => r.textContent.includes("兜底降级"));
     return {
       total: texts.length,
@@ -738,7 +720,7 @@ async function main() {
       degradeSels: row ? row.querySelectorAll(".f-el-select").length : 0,
       degradeNative: row ? row.querySelectorAll("select").length : 0,
       degradeText: row ? row.textContent.replace(/\s+/g, " ").trim() : "",
-      // 「没选」的下拉不能只剩光秃秃的「全部」，必须带上下文
+
       bareAll: texts.filter((t) => t === "全部").length,
     };
   });
@@ -746,7 +728,7 @@ async function main() {
   check("兜底降级行有三个 el-select（供应商 / 模型 / 思考强度）", routing?.degradeSels === 3, JSON.stringify(routing));
   check("兜底降级行无原生 select", routing?.degradeNative === 0, JSON.stringify(routing));
   check("未绑定的下拉不显示光秃秃的「全部」（带上下文文案）", routing?.bareAll === 0, JSON.stringify(routing));
-  // 真开一次下拉，确认能弹出并列出选项
+
   const opened = await page(() => {
     const scope = [...document.querySelectorAll(".memory-scope.cfg-sec")].find((s) => {
       const p = s.closest(".page");
@@ -773,11 +755,11 @@ async function main() {
   await page(() => document.body.dispatchEvent(new MouseEvent("click", { bubbles: true })));
   await sleep(400);
 
-  // ===== 10) 无 JS 报错 =====
+
   console.log("[10] 运行期无 JS 报错");
   check("控制台无 error", errors.length === 0, errors.slice(0, 3).join(" | "));
 
-  // 收尾：把 ui.tabs 恢复成默认 8 个核心页（探针环境以外的配置不被污染）
+
   await setUiTabs(page, sleep, DEFAULT_TAB_NAMES);
 
   console.log(`\n结果：通过 ${pass} 项，失败 ${failCount} 项`);

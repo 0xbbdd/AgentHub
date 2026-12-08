@@ -1,14 +1,7 @@
 
-/* ============================================================
-   技能仓库模块组件样式（sk- 前缀命名空间，与框架全局类隔离）
-   布局/密度复刻原 Agent_skills 页面，颜色全部走 Hub token（绿色 accent）。
-   ============================================================ */
-
 .sk-page {
   padding: 26px 34px 48px;
 }
-
-/* ---------- 页头与区块 ---------- */
 
 .sk-page-head {
   display: flex;
@@ -29,7 +22,7 @@
   margin-top: 6px;
   max-width: 64ch;
 }
-/* 仪表盘：中央仓库路径小提示（去说明化后仅剩的一句话） */
+
 .sk-page-head .sk-hub-hint {
   display: inline-flex;
   align-items: center;
@@ -39,7 +32,7 @@
 }
 .sk-page-head .sk-hub-hint i { font-size: 13px; color: var(--text-3); }
 .sk-page-head .sk-hub-hint .sk-mono { color: var(--text-2); }
-/* 去重页：本轮扫描摘要与操作按钮同行，过长省略号截断 */
+
 .sk-page-head .sk-scan-summary {
   flex: 1;
   min-width: 0;
@@ -61,7 +54,7 @@
   gap: 10px;
   flex: none;
   align-items: center;
-  margin-left: auto; /* 页头去掉标题后仅剩按钮时仍保持右对齐 */
+  margin-left: auto;
 }
 
 .sk-section {
@@ -79,11 +72,6 @@
   margin-bottom: 14px;
 }
 
-/* 按钮已全部统一为全局 .btn 体系（global.css），本文件不再单独定义 */
-
-/* ---------- 面板 / 栅格 / 统计卡 ---------- */
-
-/* 面板卡片：统一液态玻璃（与 mem-card / 全局 .card 同一配方） */
 .sk-panel {
   background: var(--glass-a);
   backdrop-filter: blur(18px) saturate(160%);
@@ -115,8 +103,6 @@
 .sk-stat .num.accent { color: var(--accent); }
 .sk-stat .num.warn { color: var(--warn); }
 
-/* ---------- 徽章 ---------- */
-
 .sk-badge {
   display: inline-flex;
   align-items: center;
@@ -145,8 +131,6 @@
   padding: 1px 7px;
 }
 
-/* ---------- 工具行 / 列表 ---------- */
-
 .sk-tool-row {
   display: flex;
   align-items: center;
@@ -155,7 +139,7 @@
   border-bottom: 1px solid var(--border-soft);
 }
 .sk-tool-row:last-child { border-bottom: none; }
-/* 当前正在看的那一条：左缘色条比背景微亮更容易看出选中（列表下方才是它的裁决面板） */
+
 .sk-tool-row.is-active {
   background: var(--panel-2);
   box-shadow: inset 2px 0 0 var(--accent);
@@ -190,8 +174,6 @@
   color: var(--text-2);
   flex: none;
 }
-
-/* ---------- 技能卡片 ---------- */
 
 .sk-skill-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .sk-skill-card {
@@ -240,8 +222,6 @@
   margin-top: auto;
 }
 
-/* ---------- 表格 ---------- */
-
 .sk-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .sk-table th {
   text-align: center;
@@ -261,8 +241,6 @@
 .sk-table tr:last-child td { border-bottom: none; }
 .sk-table td.strong { color: var(--text); font-weight: 500; }
 
-/* ---------- 代码块 ---------- */
-
 .sk-code {
   background: var(--code-bg);
   border: 1px solid var(--border-soft);
@@ -280,14 +258,12 @@
 .sk-code .s { color: var(--code-s); }
 .sk-code .w { color: var(--code-w); }
 
-/* ---------- 表单 ---------- */
-
 .sk-field { margin-bottom: 18px; }
 .sk-field label { display: block; font-size: 12.5px; font-weight: 500; margin-bottom: 7px; color: var(--text); }
 .sk-field .help { font-size: 11.5px; color: var(--text-3); margin-top: 6px; }
 .sk-help { font-size: 11.5px; color: var(--text-3); margin-top: 6px; }
 
-/* 输入框刻度对齐框架 .input：30 高 / 10 横内边距 / 聚焦主题色光圈 */
+
 .sk-input {
   width: 100%;
   height: var(--ctl-h);
@@ -307,7 +283,7 @@
 .sk-input::placeholder { color: var(--text-3); }
 .sk-input.sk-mono { font-family: var(--font-code); font-size: 11px; }
 
-/* 搜索框：放大镜内嵌在输入框里 */
+
 .sk-search-box { position: relative; }
 .sk-search-box > i {
   position: absolute;
@@ -320,7 +296,7 @@
 }
 .sk-search-box .sk-input { padding-left: 38px; }
 
-/* 折叠面板：默认收起，点标题展开 */
+
 .sk-fold { margin-top: 12px; }
 .sk-fold > summary {
   cursor: pointer;
@@ -336,9 +312,6 @@
 .sk-fold[open] > summary::before { content: "▾ "; }
 .sk-fold > summary:hover { color: var(--text); }
 
-/* ---------- chips 筛选 ---------- */
-
-/* 筛选 chip：刻度对齐框架 .chip（24 高胶囊 / 悬停轻微放大 + 微光） */
 .sk-chips { display: flex; gap: 8px; flex-wrap: wrap; }
 .sk-chip {
   display: inline-flex;
@@ -365,8 +338,6 @@
 .sk-chip.on { background: var(--accent-dim); border-color: var(--accent-line); color: var(--accent-strong); font-weight: 600; }
 .sk-chip.on .n { color: var(--accent); }
 
-/* ---------- diff 对比 ---------- */
-
 .sk-diff-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .sk-diff-col { background: var(--code-bg); border: 1px solid var(--border-soft); border-radius: 10px; overflow: hidden; }
 .sk-diff-col .d-head {
@@ -381,8 +352,6 @@
 .sk-diff-col .add { background: var(--accent-dim); color: var(--accent); display: block; border-radius: 3px; }
 
 .sk-divider { border: none; border-top: 1px solid var(--border-soft); margin: 20px 0; }
-
-/* ---------- 提示条（warn / ok / err / 默认 info 调） ---------- */
 
 .sk-note {
   display: flex;
@@ -403,8 +372,6 @@
 .sk-note.err > i { color: var(--danger); }
 .sk-note a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
-/* ---------- 空态面板 ---------- */
-
 .sk-empty-state {
   display: flex;
   flex-direction: column;
@@ -418,17 +385,11 @@
 .sk-empty-state .es-title { font-size: 14px; font-weight: 600; color: var(--text-2); }
 .sk-empty-state .es-desc { font-size: 12px; max-width: 46ch; line-height: 1.7; }
 
-/* ---------- 行内链接 ---------- */
-
 .sk-link { color: var(--accent); cursor: pointer; font-weight: 500; }
 .sk-link:hover { text-decoration: underline; }
 
-/* ---------- 孤儿目录说明区 ---------- */
-
 .sk-orphan-head { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; }
 .sk-orphan-head > i { font-size: 20px; color: var(--info); margin-top: 2px; }
-
-/* ---------- 时间线（仪表盘最近同步 / 详情变更历史） ---------- */
 
 .sk-timeline { padding: 6px 18px; }
 .sk-timeline .tl-row {
@@ -452,8 +413,6 @@
 .sk-timeline .tl-title { font-size: 13px; font-weight: 500; display: flex; align-items: center; gap: 8px; }
 .sk-timeline .tl-desc { font-size: 11.5px; color: var(--text-3); margin-top: 2px; font-family: var(--font-mono); overflow-wrap: anywhere; }
 .sk-timeline .btn { margin-left: auto; flex: none; }
-
-/* ---------- 工具类（原 app.css 工具类补全） ---------- */
 
 .sk-row { display: flex; align-items: center; gap: 10px; }
 .sk-row-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

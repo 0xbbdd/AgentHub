@@ -8,14 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 商汤小浣熊数据源适配器
-// 权威数据源：~/.box-agent/sessions/<sessionId>/session.jsonl（逐事件 JSONL 流）
-// 设备标识：%APPDATA%\office-raccoon\desktop-device-identity.json 的 clientDeviceId
-// 配对键：每个模型请求 = 一对事件，(turn, step) 唯一配对
-//   - request/header    → data.{turn, step, header.config.model}
-//   - assistant/message → data.{turn, step, message.usage}
-// 实测：43 个 step 全部成功配对 model↔usage，无重复、无孤儿
-// 口径：reasoning/cache 拆分本地不可得，恒 0（不参与"全部"命中率平均，db.cjs:684-689 自动排除）
+
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
@@ -26,17 +19,17 @@ const { homeDir } = require("./adapter-utils.cjs");
 const ID = "raccoon";
 const NAME = "商汤小浣熊";
 
-/** 数据目录（默认 ~/.box-agent） */
+
 function defaultDir() {
   return path.join(homeDir(), ".box-agent");
 }
 
-/** 会话日志目录 */
+
 function sessionsDir(dir) {
   return path.join(dir, "sessions");
 }
 
-/** 设备标识文件（office-raccoon 桌面客户端目录） */
+
 function deviceIdentityFile() {
   return path.join(roamingAppData(), "office-raccoon", "desktop-device-identity.json");
 }
@@ -60,10 +53,10 @@ function getDeviceId() {
   }
 }
 
-/** 解析单个 session.jsonl，产出配对后的 UsageRecord 数组 */
+
 function parseSessionFile(file, deviceId, deviceName, since) {
   const sessionId = path.basename(path.dirname(file));
-  const byStep = {}; // key = `${turn}:${step}`
+  const byStep = {};
   const out = [];
 
   for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
@@ -72,7 +65,7 @@ function parseSessionFile(file, deviceId, deviceName, since) {
     try {
       item = JSON.parse(line);
     } catch {
-      continue; // 坏行跳过，下轮重扫补齐
+      continue;
     }
 
     const t = item.type;
@@ -83,8 +76,8 @@ function parseSessionFile(file, deviceId, deviceName, since) {
     const key = `${turn}:${step}`;
 
     if (t === "request/header") {
-      // 条目必须先初始化：header 缺 model 时（罕见）原实现未创建条目即赋值，
-      // TypeError 会冒泡到 collectLocal 的单源 catch，导致整个 raccoon 源被跳过漏采
+
+
       byStep[key] = byStep[key] || {};
       const model = d.header?.config?.model;
       if (model) byStep[key].model = model;
@@ -100,7 +93,7 @@ function parseSessionFile(file, deviceId, deviceName, since) {
 
   for (const key of Object.keys(byStep)) {
     const b = byStep[key];
-    if (!b.usage) continue; // 无 usage 的 step 跳过（理论不出现，实测 43/43 有）
+    if (!b.usage) continue;
     const startedMs = b.reqTime ?? b.msgTime ?? 0;
     if (startedMs <= since) continue;
 
@@ -132,7 +125,7 @@ function parseSessionFile(file, deviceId, deviceName, since) {
   return out;
 }
 
-/** 增量抽取：遍历 sessions 下各 session.jsonl，mtime 预筛 + 事件时间过滤 */
+
 function extract(dir, deviceId, deviceName, since) {
   const root = sessionsDir(dir);
   if (!fs.existsSync(root)) {
@@ -147,12 +140,12 @@ function extract(dir, deviceId, deviceName, since) {
     const file = path.join(root, entry.name, "session.jsonl");
     if (!fs.existsSync(file)) continue;
 
-    // 文件级快速过滤：mtime 早于重扫窗口起点则跳过，避免每次全量解析
+
     if (since > 0) {
       try {
         if (fs.statSync(file).mtimeMs <= since - RESCAN_WINDOW_MS) continue;
       } catch {
-        /* stat 失败按原逻辑解析 */
+
       }
     }
 

@@ -1,9 +1,4 @@
-/**
- * 平台能力 Store：启动时拉取主进程能力矩阵，供页面按平台门控入口。
- *
- * 未加载或加载失败时保持 fail-open，避免网络/IPC 抖动把原有功能整体锁死；
- * 只有后端明确返回 blocked / not-applicable 时才禁用。
- */
+
 import { defineStore } from "pinia";
 import {
   getPlatformCapabilities,
@@ -38,7 +33,7 @@ export const usePlatformStore = defineStore("platform", {
   actions: {
     async load(force = false) {
       if (this.loading || (this.snapshot && !force)) return this.snapshot;
-      // Web 网关形态的能力面由 /api/capabilities 管理，桌面本地命令不应每轮启动都触发一次 deny。
+
       if (!isElectron() && isWebTransport()) return null;
       this.loading = true;
       this.error = "";
@@ -61,7 +56,7 @@ export const usePlatformStore = defineStore("platform", {
       return { status: value.status, reason: value.reason || "" };
     },
 
-    /** 只有明确 blocked / not-applicable 才禁用；unknown、compatible、fallback 保持可用。 */
+
     blocked(channelId: string, action: ChannelCapabilityAction): boolean {
       const cap = this.capability(channelId, action);
       return !!cap && (cap.status === "blocked" || cap.status === "not-applicable");
@@ -71,7 +66,7 @@ export const usePlatformStore = defineStore("platform", {
       return this.capability(channelId, action)?.reason || "";
     },
 
-    /** 兼容模式需要 UI 提示，但不能阻止用户使用。 */
+
     warning(channelId: string, action: ChannelCapabilityAction): string {
       const cap = this.capability(channelId, action);
       if (!cap) return "";

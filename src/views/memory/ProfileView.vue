@@ -14,7 +14,7 @@
   https://github.com/0xbbdd/AgentHub
   本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
 -->
-<!-- 记忆中枢 · 深层画像：4大核心维度卡片 + 证据链追溯 + 本地持久缓存与WebDAV双重保护 + 原位编辑 -->
+
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { toast as ElMessage } from "../../utils/toast";
@@ -30,7 +30,7 @@ const app = useAppStore();
 const mem = useMemoryStore();
 const active = computed(() => app.activeModule === "memory" && app.activePage === "profile");
 
-/* 4大分区配置：图标、标题、副标题、语义字段 */
+
 const SECTION_META: Record<string, { title: string; subtitle: string; icon: string; field: string }> = {
   persona: {
     title: "人格特质",
@@ -110,11 +110,11 @@ async function refresh() {
     const q = await api.memoryReviewList("supersede");
     supersedeCount.value = q.items.length;
   } catch {
-    /* 忽略 */
+
   }
 }
 
-/** 重新生成的进度弹窗：这一步要读素材 + 调模型，耗时以分钟计，进度只能给到阶段与时长 */
+
 const genOpen = ref(false);
 const genStartedAt = ref(0);
 const genResult = ref<{ ok: boolean; message: string; extra?: string[] } | null>(null);
@@ -169,7 +169,7 @@ async function copySection(name: string) {
   }
 }
 
-/** 打开画像历史留档目录：路径不存在等失败要提示，不能点了没反应 */
+
 async function openHistory() {
   try {
     await api.memoryOpenDir("profile/.history");
@@ -178,7 +178,7 @@ async function openHistory() {
   }
 }
 
-/** 证据链点击 = 打开记忆详情抽屉 */
+
 const drawerOpen = ref(false);
 const drawerId = ref("");
 function showEvidence(id: string) {
@@ -195,7 +195,7 @@ watch(active, (v) => {
 
 <template>
   <div class="memory-scope">
-    <!-- 顶部状态栏与操作栏 -->
+
     <div class="mem-head">
       <div class="mem-col" style="gap: 4px">
         <p class="mem-sub" style="margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
@@ -229,10 +229,10 @@ watch(active, (v) => {
       </div>
     </div>
 
-    <!-- 4 大核心维度画像网格卡片 -->
+
     <div class="profile-grid">
       <div v-for="s in sections" :key="s.name" class="profile-card">
-        <!-- 卡片头部 -->
+
         <div class="profile-card-header">
           <div class="profile-card-title-group">
             <div class="profile-card-icon">
@@ -279,7 +279,7 @@ watch(active, (v) => {
           </div>
         </div>
 
-        <!-- 编辑模式 -->
+
         <div v-if="editing === s.name" class="profile-edit-box">
           <div class="profile-edit-toolbar">
             <button class="btn btn-ghost btn-xs" @click="insertPinnedTag">
@@ -301,7 +301,7 @@ watch(active, (v) => {
           </div>
         </div>
 
-        <!-- 查看模式 -->
+
         <div v-else class="profile-content-box">
           <div v-if="(parsed[s.name] || []).length" class="profile-item-list">
             <div
@@ -320,7 +320,7 @@ watch(active, (v) => {
                   <span>{{ item.text }}</span>
                 </div>
 
-                <!-- 证据链气泡 -->
+
                 <div v-if="item.evidence.length" class="profile-evidence-row">
                   <span class="evidence-label">
                     <i class="ph ph-link-simple"></i> 证据链:
@@ -343,7 +343,7 @@ watch(active, (v) => {
             </div>
           </div>
 
-          <!-- 空状态 -->
+
           <div v-else class="profile-empty-box">
             <i class="ph ph-sparkle profile-empty-icon"></i>
             <div class="profile-empty-title">暂未归纳该维度特征</div>
@@ -358,7 +358,7 @@ watch(active, (v) => {
       </div>
     </div>
 
-    <!-- 证据链查看：统一记忆详情抽屉 -->
+
     <MemoryDetailDrawer
       :show="drawerOpen"
       :id="drawerId"
@@ -367,7 +367,7 @@ watch(active, (v) => {
       @changed="refresh"
     />
 
-    <!-- 重新生成画像的进度弹窗 -->
+
     <MemProgressDialog
       v-model:open="genOpen"
       title="重新生成画像"

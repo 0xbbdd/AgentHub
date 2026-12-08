@@ -8,9 +8,7 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 用量统计 · 配置页（右上「配置」按钮切换的模块页）：数据源 / 工具栏切换项 / 调度（含统计口径）/ 数据
-     内容承接原「用量统计 · 配置」弹窗；页面内的二级子板块 tab 在这里切换；
-     开机自启与关闭最小化到托盘在左下角「设置 · 通用」；WebDAV 服务器与备份在「设置 · WebDAV 同步」「设置 · 数据与备份」 -->
+
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useSyncStore } from "../../stores/sync";
@@ -27,7 +25,7 @@ const usage = useUsageStore();
 const platform = usePlatformStore();
 const cfg = app.config;
 
-// 页面内的二级子板块：数据源 / 工具栏切换项 / 调度 / 数据
+
 const tab = ref<"sources" | "visibility" | "schedule" | "data">("sources");
 
 const saveResult = ref<{ ok: boolean; message: string } | null>(null);
@@ -38,7 +36,7 @@ const resetResult = ref<{ ok: boolean; message: string } | null>(null);
 let exportResultTimer = 0;
 let resetResultTimer = 0;
 
-// 每次激活都重新拉健康探测（数据源可读性 / 目录可能被别的入口改过）
+
 const active = computed(() => framework.activeModule === "sync" && framework.activePage === "config");
 watch(active, async (v) => {
   if (!v) return;
@@ -56,7 +54,7 @@ async function save() {
     saving.value = false;
   }
 }
-/** 开关/主题类改动即时生效并自动落盘（凭据等文本输入仍走「保存设置」） */
+
 async function autoSave() {
   const r = await app.save();
   if (!r.ok) {
@@ -74,8 +72,8 @@ function sourceReason(source: string): string {
 async function detect(source: string) {
   if (sourceBlocked(source)) return;
   const r = await api.detectSource(source);
-  // 探测永远指向该源的默认目录，因此不写入 dataDir 钉死路径；
-  // 并清掉旧版本可能留下的固定值，恢复「自动探测」语义（有变化才落盘）
+
+
   const s = cfg.sources.find((x) => x.source === source);
   if (s && s.dataDir) {
     s.dataDir = null;
@@ -100,13 +98,13 @@ async function toggleSource(source: string) {
     await autoSave();
   }
 }
-/** 打开框架设置弹窗并落到「同步时间」页（本页调度项统一在那里改） */
+
 function gotoTiming() {
   framework.settingsTab = "timing";
   framework.settingsOpen = true;
 }
 
-/** 当前调度状态摘要（引导行里给用户看现状） */
+
 const usageTimingSummary = computed(() =>
   [
     cfg.schedule.hourly ? `每 ${cfg.schedule.hourlyInterval} 小时同步` : "每小时同步关",
@@ -114,11 +112,9 @@ const usageTimingSummary = computed(() =>
   ].join(" · "),
 );
 
-// ===== 工具栏切换项（两级：组 + 子项，显隐 + 两级排序） =====
-/** 顶层条目（含隐藏项与全部组成员，供设置页两级列表渲染） */
 const topItems = computed(() => app.topItems(true));
 
-/** 顶层条目的配置 token：独立源 = 源 id；组 = `g:组key` */
+
 function itemToken(item: TopBarItem): string {
   return item.kind === "group" ? GROUP_PREFIX + item.key : item.source.id;
 }
@@ -131,7 +127,7 @@ async function toggleVisible(source: string) {
   await app.setSourceVisible(source, !isVisible(source));
 }
 
-/** 组内可见子源数（用于组卡片摘要） */
+
 function visibleCount(item: TopBarItem): number {
   return item.kind === "group" ? item.children.filter((c) => isVisible(c.id)).length : 0;
 }
@@ -149,7 +145,7 @@ async function moveChildDown(groupKey: string, id: string) {
   await app.moveChildDown(groupKey, id);
 }
 
-/** 组卡片折叠（会话内状态，不持久化） */
+
 const collapsedGroups = ref<string[]>([]);
 function groupCollapsed(key: string): boolean {
   return collapsedGroups.value.includes(key);
@@ -160,19 +156,19 @@ function toggleGroup(key: string) {
     : [...collapsedGroups.value, key];
 }
 
-// —— 拖拽排序（HTML5 Drag and Drop；顶层与组内两套载荷互不干扰）——
+
 type DragPayload = { kind: "top"; token: string } | { kind: "child"; group: string; id: string };
 const drag = ref<DragPayload | null>(null);
-const dragOver = ref<string | null>(null); // 顶层 token 或 `child:组key:源id` 的叠加目标
+const dragOver = ref<string | null>(null);
 
 function setDragData(e: DragEvent, text: string) {
   if (e.dataTransfer) {
     e.dataTransfer.effectAllowed = "move";
-    // Firefox 需要 setData 才能启动拖拽
-    try { e.dataTransfer.setData("text/plain", text); } catch { /* 忽略 */ }
+
+    try { e.dataTransfer.setData("text/plain", text); } catch {   }
   }
 }
-/** 组卡片整体可拖（重排组位置）；但拖拽起点在组内子项上时不拦截（子项有自己的拖拽） */
+
 function onTopDragStart(token: string, e: DragEvent) {
   if ((e.target as HTMLElement | null)?.closest(".vis-group-body")) return;
   drag.value = { kind: "top", token };
@@ -218,7 +214,7 @@ function onDragEnd() {
   dragOver.value = null;
 }
 async function exportData(fmt: "csv" | "json") {
-  // 设置页无筛选上下文，导出全部明细；按筛选导出请到「用量明细」页
+
   const r = await api.exportData(fmt);
   exportResult.value = r?.ok
     ? { ok: true, message: `导出成功：${r.path}` }
@@ -255,7 +251,7 @@ async function resetCache() {
       </div>
     </div>
 
-    <!-- 二级子板块 tab：页面内切换，不占横条菜单的位置 -->
+
     <div class="cfg-subtabs">
       <button class="cfg-subtab" :class="{ active: tab === 'sources' }" @click="tab = 'sources'"><i class="ph ph-database"></i>数据源</button>
       <button class="cfg-subtab" :class="{ active: tab === 'visibility' }" @click="tab = 'visibility'"><i class="ph ph-list-checks"></i>工具栏切换项</button>
@@ -317,7 +313,7 @@ async function resetCache() {
         </div>
         <div class="visibility-list">
           <template v-for="(item, i) in topItems" :key="item.kind === 'group' ? 'g' + item.key : item.source.id">
-            <!-- 独立源：单行条目（复用原扁平行交互） -->
+
             <div
               v-if="item.kind === 'source'"
               class="visibility-item"
@@ -363,7 +359,7 @@ async function resetCache() {
                 </el-tooltip>
               </div>
             </div>
-            <!-- 组：卡片（折叠 + 组级排序 + 组内子项排序/显隐） -->
+
             <div
               v-else
               class="vis-group"
@@ -456,7 +452,7 @@ async function resetCache() {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
           调度
         </div>
-        <!-- 同步时间统一在「设置 · 同步时间」管理，这里只读状态并引导 -->
+
         <div class="switch-row">
           <div class="s-left">
             <div class="s-title">自动同步时间</div>
@@ -489,7 +485,7 @@ async function resetCache() {
 </template>
 
 <style scoped>
-/* 保存结果提示（原面板的 save-feedback 样式绑定在弹窗 tabs 条下，这里用行内样式替代） */
+
 .save-line {
   font-size: 11px;
   max-width: 300px;

@@ -8,9 +8,7 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 反代网关 · 生态接入（CC Switch）：把 AgentHub 网关注册为 CC Switch 的 provider 条目，
-     上游格式 = OpenAI Chat Completions（http://127.0.0.1:{port}/v1），Claude Code / Codex / Claude Desktop 的原生协议
-     由 CC Switch 翻译后再打到网关；注册前自动备份 CC Switch 数据库，且只 upsert 固定 id 条目 -->
+
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import * as api from "../../api/ipc";
@@ -26,7 +24,7 @@ const model = ref("");
 const busy = ref<CcSwitchAppType | "">("");
 const result = ref<CcSwitchRegisterResult | null>(null);
 const err = ref("");
-const saved = ref(false); // 默认模型已写回配置
+const saved = ref(false);
 
 const APP_LABELS: Record<CcSwitchAppType, string> = {
   claude: "Claude Code",
@@ -36,20 +34,20 @@ const APP_LABELS: Record<CcSwitchAppType, string> = {
 
 const installed = computed(() => !!st.value?.installed);
 const incompatible = computed(() => !!st.value?.incompatible);
-/** CC Switch 的「本地路由」未开启时不会做协议转换，直连网关必 404（Claude /v1/messages、Codex /v1/responses、Desktop 映射模式失联） */
+
 const needsTakeover = computed(() =>
   (["claude", "codex", "claude-desktop"] as const).filter((t) => entry(t)?.registered && !takeoverOf(t)),
 );
 const port = computed(() => app.config?.proxy?.port ?? 9527);
 const keyOpts = computed(() => keys.value.filter((k) => k.enabled));
-/** 模型占位：未选时用全局回退模型 */
+
 const fallback = computed(() => app.config?.proxy?.fallbackModel || "");
 
-/** 内部条目：模型目录里不对外的子代理 / 占位模板（归组置底，仍可选） */
+
 const INTERNAL_MODEL_RE = /sub_?agent|^summary$|^file_search|^computer_use|^browser_use|^custom_model_/i;
 const normalModels = computed(() => models.value.filter((m) => !INTERNAL_MODEL_RE.test(m.id)));
 const internalModels = computed(() => models.value.filter((m) => INTERNAL_MODEL_RE.test(m.id)));
-/** 当前值已失效（目录里没有）时补一个占位项，避免下拉显示空白让人误以为没配置 */
+
 const staleModel = computed(() => {
   const v = model.value.trim();
   if (!v || models.value.some((m) => m.id === v)) return "";
@@ -60,16 +58,13 @@ function entry(appType: CcSwitchAppType) {
   return (st.value?.entries || []).find((x) => x.appType === appType);
 }
 
-/** 各应用的本地路由接管状态：claude-desktop 无独立行，读 claude 行的 proxy_enabled（当前是否接管中） */
+
 function takeoverOf(appType: CcSwitchAppType) {
   const tk = st.value?.takeover;
   if (!tk) return false;
   return appType === "claude-desktop" ? !!tk.claudeDesktop : !!tk[appType];
 }
 
-/** 链路格：live 配置当前实际指向的文案 / 配色 / 悬停说明。
- *  「路由」格读的是库里的接管开关，那只是意图——CC Switch 退出时会自动把 live 恢复为直连网关；
- *  这里读的是客户端配置文件里的真实服务地址，两者不一致时以本格为准 */
 function liveLabel(r?: CcSwitchLiveRoute) {
   if (!r) return "—";
   if (r.target === "gateway") return "直连网关";
@@ -91,8 +86,6 @@ function liveTitle(r?: CcSwitchLiveRoute) {
   return "live 配置未设置服务地址（走客户端默认）";
 }
 
-/** 提示语里的条目名：用后端回传的真实名（与 CC Switch 列表一致），
- *  拿不到时退回注册后刷新到的状态，避免前端另拼一套名字造成对不上 */
 function registeredName(r: CcSwitchRegisterResult) {
   return r.name || entry(r.appType as CcSwitchAppType)?.name || "AgentHub 网关";
 }
@@ -107,7 +100,7 @@ async function refresh(): Promise<boolean> {
     return true;
   } catch (e) {
     err.value = String((e as Error).message || e);
-    // 失败也要结束「检测中」态：否则 st 恒为 null，卡片会永远停在检测中
+
     st.value = { installed: false };
     return false;
   } finally {
@@ -115,7 +108,7 @@ async function refresh(): Promise<boolean> {
   }
 }
 
-/** 手动刷新的行内反馈：结果在按钮上短暂提示（进页/注册后的自动刷新不提示） */
+
 let refreshTipTimer: ReturnType<typeof setTimeout> | undefined;
 async function manualRefresh() {
   const ok = await refresh();
@@ -129,7 +122,7 @@ async function loadKeys() {
     keys.value = (await api.proxyKeysList()) || [];
     if (!keyId.value && keyOpts.value.length) keyId.value = keyOpts.value[0].id;
   } catch {
-    /* Key 列表失败不阻断页面（空态提示去 API Keys 页） */
+
   }
 }
 
@@ -137,7 +130,7 @@ async function loadModels() {
   try {
     models.value = (await api.proxyModels()) || [];
   } catch {
-    /* 模型目录失败不阻断页面（下拉退化为仅当前值） */
+
   }
 }
 
@@ -171,8 +164,6 @@ async function register(appType: CcSwitchAppType) {
   }
 }
 
-/** 默认模型写回配置（缺省用 fallbackModel），下次注册生效。
- *  提示语在保存完成后保留 2 秒：落盘是本地 IPC，几乎瞬间返回，若在保存前置位会一闪而过 */
 let savedTimer: ReturnType<typeof setTimeout> | undefined;
 async function onModelChange() {
   if (!app.config?.proxy) return;
@@ -231,7 +222,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <!-- 接入状态与说明 -->
+
       <div class="card">
         <div class="card-title">
           CC Switch 接入状态
@@ -291,7 +282,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <!-- 注册参数：Key / 默认模型 -->
+
       <div class="card" style="margin-top: 12px">
         <div class="card-title">注册参数</div>
         <div class="set-desc" style="margin-bottom: 10px">
@@ -318,9 +309,9 @@ onMounted(() => {
             placeholder="默认模型"
             @change="onModelChange"
           >
-            <!-- 空值 = 跟随全局回退模型（等价旧 placeholder 提示） -->
+
             <el-option value="" :label="`跟随全局回退模型：${fallback || '—'}`" />
-            <!-- 当前值已不在目录：补项显示，避免下拉空白让人误以为没配置 -->
+
             <el-option v-if="staleModel" :key="staleModel" :value="staleModel" :label="`${staleModel}（已不在模型目录）`" />
             <el-option-group v-if="normalModels.length" label="对话模型">
               <el-option v-for="m in normalModels" :key="m.id" :value="m.id" :label="m.enabled ? m.id : `${m.id}（已禁用）`" />
@@ -348,7 +339,7 @@ onMounted(() => {
 .err-text {
   color: var(--err, #e05555);
 }
-/* 链路格「经 CC Switch」：可用但依赖 CC Switch 保持运行，用警示色与直连/未指向区分 */
+
 .kpi b.warn {
   color: var(--warn);
   text-shadow: 0 0 18px var(--warn-dim);

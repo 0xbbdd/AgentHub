@@ -14,7 +14,7 @@
   https://github.com/0xbbdd/AgentHub
   本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
 -->
-<!-- 记忆中枢 · 更多扩展功能面板：收纳低频/高级维护页面，保持首屏清爽 -->
+
 <script setup lang="ts">
 import { useAppStore } from "../../stores/app";
 import { useMemoryStore } from "../../stores/memory";

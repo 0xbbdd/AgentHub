@@ -8,10 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// Web 托管形态的事件订阅：所有订阅者复用同一条 fetch SSE 长连接，避免多保活视图把浏览器
-// HTTP/1.1 同源 6 连接上限占满导致 /api/rpc 饿死。
-// 信封与桌面 IPC 的 app:event 完全同形（{event:"proxy", ...}），订阅方消费逻辑两种形态共用。
-// 断线自动重连（1s 起指数退避到 30s，连上后复位；401 鉴权失效立即停止重试）。
+
 import { getToken } from "./web-transport";
 
 type Listener = (payload: unknown) => void;
@@ -31,7 +28,7 @@ function stopStream() {
   try {
     ctl?.abort();
   } catch {
-    /* 已中断 */
+
   }
   ctl = null;
 }
@@ -64,7 +61,7 @@ async function runStream() {
         const frame = buf.slice(0, cut);
         buf = buf.slice(cut + 2);
         for (const line of frame.split("\n")) {
-          if (!line.startsWith("data:")) continue; // ": ka" 心跳等注释行跳过
+          if (!line.startsWith("data:")) continue;
           let payload: unknown;
           try {
             payload = JSON.parse(line.slice(5).trim());
@@ -75,14 +72,14 @@ async function runStream() {
             try {
               fn(payload);
             } catch {
-              /* 单个订阅方异常不影响其他订阅方 */
+
             }
           }
         }
       }
     }
   } catch {
-    /* 网络中断 / 服务重启：走下面的重试（401 除外） */
+
   } finally {
     ctl = null;
   }

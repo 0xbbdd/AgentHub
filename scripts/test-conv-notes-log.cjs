@@ -8,18 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · 协议转换损失落库自测（issue #126）
-// 运行：node scripts/test-conv-notes-log.cjs
-// 隔离：APPDATA 指到 mkdtemp 出来的临时目录；端口 19573（避开 dev-sink-golden 的 19551
-//       与 dev-anthropic-in-test 的 19571，可并发跑）
-//
-// 背景：/v1/messages 与 /v1/responses 的入站归一是有损的——thinking.signature 无法伪造、
-// document 块没有 OpenAI 对应物、hosted_tool 退化成 auto。这些损失原先只进 console.warn，
-// 用户看到「同一段对话在官方能跑、走网关差一点」却无处查证。
-//
-// 现在一并落进该请求的**操作日志行 detail**（issue #126 作者给的三个选项里选 op_logs）：
-// 不动 usage_requests 表结构（加列要走 DB 迁移），日志页本来就有 detail 的展示位。
-// 两个新端点共用 handleChat 的 record 路径，这里以 /v1/messages 为代表验证。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -66,7 +55,7 @@ function post(body, headers) {
 
 const MSG = (extra) => Object.assign({ model: MODEL, max_tokens: 512, stream: true, messages: [{ role: "user", content: "hi" }] }, extra || {});
 
-/** assistant 消息里带 thinking 块 —— 入站归一必然产出一条转换损失 note */
+
 const WITH_THINKING = [
   { role: "user", content: "hi" },
   {
@@ -83,7 +72,7 @@ const WITH_THINKING = [
   const gwKey = store.createKey({ name: "convnotes-e2e", route: "auto", dailyQuota: 0, rateLimit: 0 });
   const secret = gwKey.secret;
 
-  // ===== 打桩：上游与号池（照 dev-anthropic-in-test 的口径，只留单渠道单账号）=====
+
   const accounts = { acc1: { id: "acc1", channel: "trae", name: "一号", status: "online" } };
   let pickIdx = 0;
   let callIdx = 0;
@@ -100,7 +89,7 @@ const WITH_THINKING = [
     return Object.assign(Object.create(Object.getPrototypeOf(real)), real, {
       chat: async (ctx) => {
         callIdx += 1;
-        // 一句话的正常回答：让请求走完整成功路径（200 + usage），而不是靠失败路径凑一条日志
+
         ctx.emit({ type: "delta", delta: { role: "assistant", content: "" } });
         ctx.emit({ type: "delta", delta: { content: "收到" } });
         ctx.emit({ type: "finish", reason: "stop" });

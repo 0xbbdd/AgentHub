@@ -8,15 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// Qoder 账号设备标识（machineId）保留规则自测（issue #118）
-// 运行：node scripts/test-qoder-machineid-keep.cjs
-// 隔离：APPDATA 指到 mkdtemp 出来的临时目录，不碰真实号池
-//
-// 背景：machineId 是**该账号登录时**客户端生成并落盘的，而读取端
-// （~/.qoder{,-cn}/.auth/machine_id）永远只能读到「当前登录的那个账号」的。
-// 重新导入别的账号时若直接覆盖，两个账号会共用同一个设备标识——上游按设备去重时，
-// 第二个账号永远领不到，表现为「永远显示已签到、积分不涨」（issue #118）。
-// raccoon 的 deviceId 早就是「旧值优先」，qoder 这边漏了。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");

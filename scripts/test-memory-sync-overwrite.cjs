@@ -8,13 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 记忆同步「拉包失败不得覆盖远端」沙箱自测：异常中止 + 404 首次上传两条路都要钉住
-// 运行：node scripts/test-memory-sync-overwrite.cjs
-// 只碰临时目录，WebDAV 全打桩，不需要真实服务器 / Electron
-//
-// 背景：sync.run() 拉远端包时，webdav.get 网络异常（超时/5xx/断网）曾与「404 远端没有包」
-// 共用同一个 null 出口——异常被当「首次上传」，跳过合并直接整包上传，把其他设备已同步的
-// 记忆覆盖掉且不可逆。修复口径：异常一律中止本轮；只有 get 返回 null（404）才走首次上传。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -31,7 +25,7 @@ function ok(cond, name) {
   else { failed++; console.log(`  \u2717 ${name}`); }
 }
 
-/** 造一个只落在临时目录、依赖全打桩的 syncer（与 test-memory-conflict-batch 同款桩） */
+
 function makeSyncer(rootDir, dataDir) {
   return new MemorySync({
     rootDir,
@@ -55,18 +49,18 @@ function makeSyncer(rootDir, dataDir) {
   });
 }
 
-/** 打桩 webdav：get 按 scenario 行事，写类方法全部记账。返回 { puts, getMode } 控制柄 */
+
 function stubWebdav() {
   const puts = [];
   const real = { get: webdav.get, put: webdav.put, ensureDir: webdav.ensureDir, test: webdav.test };
   const handle = {
     puts,
-    getMode: "throw", // "throw" | "null"
+    getMode: "throw",
   };
   webdav.test = async () => ({ ok: true });
   webdav.get = async () => {
     if (handle.getMode === "throw") throw new Error("ETIMEDOUT（打桩网络异常）");
-    return null; // 404：远端没有包
+    return null;
   };
   webdav.put = async (url, _c, buf) => { puts.push({ url: String(url), bytes: buf.length }); };
   webdav.ensureDir = async () => {};

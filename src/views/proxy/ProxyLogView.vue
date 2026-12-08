@@ -9,8 +9,8 @@
   ============================================================
 -->
 <script setup lang="ts">
-// 反代网关 · 操作日志（「日志」页签）：反代网关各项操作一条一条落库（op_logs 表，stats.db），
-// 这里分页展示 + 时间段/等级/操作筛选 + 导出 Excel。写入点见 backend/proxy/oplog.cjs 模块头。
+
+
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useAppStore } from "../../stores/app";
 import * as api from "../../api/ipc";
@@ -19,10 +19,10 @@ import type { ProxyOpLogRow } from "../../types";
 const app = useAppStore();
 
 const filter = reactive({
-  from: "", // "YYYY-MM-DD"，空为不限
+  from: "",
   to: "",
-  level: "", // info / warn / error，空为全部
-  op: "", // 操作分类，空为全部
+  level: "",
+  op: "",
 });
 
 const rows = ref<ProxyOpLogRow[]>([]);
@@ -40,7 +40,7 @@ const LEVELS: Record<string, { label: string; cls: string }> = {
   error: { label: "错误", cls: "err" },
 };
 
-/** 日期串 → 当日毫秒区间（本地时区），空为 null（与用量明细页同一套语义） */
+
 function rangeToMs() {
   return {
     from: filter.from ? new Date(`${filter.from}T00:00:00`).getTime() : null,
@@ -67,11 +67,11 @@ async function load() {
 }
 
 async function loadOps() {
-  // 操作类型下拉从真实数据动态生成，避免硬编码漏项；失败保留旧选项
+
   try {
     opOptions.value = await api.proxyOpLogOps();
   } catch {
-    /* 下拉选项加载失败不阻断列表使用 */
+
   }
 }
 
@@ -82,7 +82,7 @@ onMounted(() => {
 
 const active = computed(() => app.activeModule === "proxy" && app.activePage === "proxylog");
 
-// v-show 常驻页：切回该页时刷新（同时校验模块与页签，避免其它模块切页误触发）
+
 watch(active, (on) => {
   if (on) {
     load();
@@ -203,8 +203,8 @@ const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize))
 </template>
 
 <style scoped>
-/* 筛选栏固定在页面顶部：滚动只发生在下方表格区（对齐用量明细页的筛选栏配方）；
-   .filters/.f-group 被用量模块的 sync-scope 作用域占用，这里自备同款配方 */
+
+
 .log-filters {
   position: sticky;
   top: 0;
@@ -230,8 +230,6 @@ const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize))
   color: var(--text-3);
 }
 
-/* 筛选区的 el 控件：宽度对齐 f-el-select（el 组件模板根是多节点结构，scoped data-v
-   透传不到 .el-select/.el-date-editor 根上，必须借后代 :deep 穿透） */
 .log-filters :deep(.f-date),
 .log-filters :deep(.f-el-select) {
   width: 150px;
@@ -242,7 +240,7 @@ const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize))
   font-size: 13px;
 }
 
-/* 等级胶囊（.pill 被用量模块的 sync-scope 作用域占用，这里自备同款配方） */
+
 .log-pill {
   display: inline-block;
   padding: 2px 10px;
@@ -265,7 +263,7 @@ const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize))
   background: color-mix(in srgb, var(--err) 14%, transparent);
 }
 
-/* 内容列吃剩余宽度，长文本省略号（悬停 tooltip 看全） */
+
 .log-msg {
   max-width: 0;
   min-width: 220px;

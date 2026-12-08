@@ -15,9 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 四层递进去重：L1 精确哈希 / L2 文本近似 / L3 BM25 候选 / L4 语义判定（LLM）。
-// 铁律：永不自动删除。L4 的 DELETE 与低置信 UPDATE 一律进人工确认队列；
-// 「两条都留」写回学习表，下次同一对直接跳过，省 token（§25）。
 "use strict";
 
 const { tokenizeList } = require("./tokenizer.cjs");
@@ -47,7 +44,7 @@ function editRatio(a, b) {
   return 1 - prev[n] / Math.max(m, n);
 }
 
-/** 信息量打分（合并同类条时「保留信息量更大的」判据）；service 与 dedup 共用这一份，避免两处口径漂移 */
+
 function informationScore({ len, tagCount, hasCode, hasEvidence, created, now }) {
   const lengthPart = Math.min(1, len / 600) * 0.4;
   const tagPart = Math.min(1, tagCount / 5) * 0.2;
@@ -88,7 +85,7 @@ class DedupEngine {
 
   learnedList() {
     const list = this._learnedPairs();
-    // hash→标题 查一次备好：map 内闭包每次 find 都 prepare（≤500 对 × 2 次重新编译）
+
     const find = this.service.index.db.prepare("SELECT id, title FROM mem WHERE hash = ? LIMIT 1");
     return list.map((key) => {
       const [a, b] = key.split("|");
@@ -106,18 +103,18 @@ class DedupEngine {
     return { ok: true, cleared: pair };
   }
 
-  /** 写入路径的同步去重检查（L1 + L2），< 50ms */
+
   checkSync({ title, body, tags, project, hash, type }) {
     const cfg = this.flat();
     if (cfg["dedup.enabled"] === false) return { action: "add" };
 
     if (cfg["dedup.l1.enabled"] !== false && hash) {
-      // 复用 indexer 的常驻语句（findByHashActive）：这条检查在 writeMemory 的写入路径上，
-      // 每条写入都会跑一次，原地 prepare 等于每次重新编译 SQL（indexer._prepare 的同款问题）
+
+
       const hit = this.service.index.findByHashActive(hash);
       if (hit) {
-        // 「允许同身份多条目」判的是本条记忆的类别（duplicateIdentityTypes 是类别白名单），
-        // 不是白名单里是否含 "daily" 字面量——原写法恒为 true，L1 命中永远不跳过。
+
+
         const typeRepeatable = this._identityTypes().includes(type);
         return typeRepeatable ? { action: "add", dupIndex: (hit.dup_index || 0) + 1, mergedFrom: hit.id } : { action: "skip", targetId: hit.id };
       }
@@ -151,7 +148,7 @@ class DedupEngine {
     if (!tokens.length) return [];
     const match = tokens.map((t) => `"${t}"`).join(" OR ");
     const ftsTable = this.flat()["index.dualIndex"] !== false ? "mem_fts_w" : "mem_fts";
-    // 参数顺序必须与 _bm25Stmt 里 WHERE 占位符一致：MATCH → valid_to → [project] → LIMIT
+
     const params = [match, Date.now()];
     if (project) params.push(project);
     params.push(Math.max(1, Math.min(Number(k || 8), 30)));
@@ -162,9 +159,6 @@ class DedupEngine {
     }
   }
 
-  /** 候选查询的常驻语句（indexer._prepare 同款原则）：valid_to 的时间戳此前内联在 SQL 里，
-      语句每毫秒都独一无二、永远无法缓存；改成绑定参数后 SQL 只剩 fts 表×是否按项目过滤
-      4 个变体。checkSync L2 在写入热路径上（每条带标题的记忆都跑），备好后不再每次编译。 */
   _bm25Stmt(ftsTable, byProject) {
     if (!this._bm25Stmts) this._bm25Stmts = new Map();
     const key = `${ftsTable}|${byProject}`;
@@ -182,7 +176,7 @@ class DedupEngine {
     return stmt;
   }
 
-  /** L4：LLM 四操作判定；返回 judgements */
+
   async judgeL4(newItem, candidates) {
     const cfg = this.flat();
     const prompt = [
@@ -197,8 +191,8 @@ class DedupEngine {
       "【新记忆】",
       `标题：${newItem.title}`,
       `内容：${String(newItem.body || "").slice(0, 800)}`,
-      // tags 列在 mem 表里是逗号分隔字符串（不是数组）：直接 .join 会抛 TypeError，
-      // 被 scanAll 的 catch 吞掉后 continue 不标 done，该行永远卡在 pending 无限重试
+
+
       `项目：${newItem.project || "-"}  标签：${Array.isArray(newItem.tags) ? newItem.tags.join(",") : String(newItem.tags || "")}`,
       "",
       "【已有记忆】",
@@ -226,10 +220,6 @@ class DedupEngine {
     }
   }
 
-  /**
-   * 全库巡检（定时任务 consolidate 的入口）。
-   * useModel=true 时对 L3 候选跑 L4；DELETE 与低置信 UPDATE 进人工队列。
-   */
   async scanAll(opts = {}) {
     const cfg = this.flat();
     if (cfg["dedup.enabled"] === false) return { scanned: 0, merged: 0, queued: 0, acted: 0, tokens: 0 };
@@ -243,20 +233,20 @@ class DedupEngine {
     let scanned = 0;
     let merged = 0;
     let queued = 0;
-    /** 巡检进度回调（调度器注入）：按条推进，用于「正在执行」卡片的百分比 */
+
     const onProgress = typeof opts.onProgress === "function" ? opts.onProgress : null;
-    // 隐私白名单：localOnlyProjects 的项目自身不进 LLM，其内容也不能作为候选进别人的 prompt
+
     const only = cfg["privacy.localOnlyProjects"];
     const isLocalOnly = (r) => !!(Array.isArray(only) && only.length && r && r.project && only.includes(r.project));
-    // 学习表本轮不会变化（scanAll 内不调用 _learn），在循环外读一次即可：
-    // 放进循环会让每行都 JSON.parse 一次最长 500 条的数组，几万条巡检退化成 O(N×M)
+
+
     const learned = this._learnedPairs();
-    // 每行至少执行一次的标记语句 + 同对判重语句：巡检热路径上原地 prepare 等于每行重新编译 SQL，循环外备好
+
     const markDone = db.prepare("UPDATE mem SET dedup_status = 'done' WHERE id = ?");
     const dupPendingStmt = db.prepare(
       "SELECT id FROM review_queue WHERE kind = 'dedup' AND status = 'pending' AND json_extract(payload, '$.kind') = ? AND json_extract(payload, '$.newId') = ? AND json_extract(payload, '$.targetId') = ?",
     );
-    // token 记账口径：emit/返回的是本轮增量，历史累计值会让调度器的「每轮 token」统计虚高
+
     const tokensBefore = this.tokensUsed;
     for (const row of pending) {
       scanned++;
@@ -271,8 +261,8 @@ class DedupEngine {
         markDone.run(row.id);
         continue;
       }
-      // FTS5 rank 越负越相似（与 search.cjs 的 -rank 口径一致）：强匹配要进 L4，弱匹配跳过。
-      // 原公式 1-|rank|/10 方向写反——越相似的候选得分越低，永远进不了 L4
+
+
       const topScore = Math.min(1, -(usable[0].rank || 0) / 10);
       const minScore = Number(cfg["dedup.l4.minCandidateScore"] ?? 0.62);
       if (isLocalOnly(row) || !opts.useModel || cfg["dedup.l4.enabled"] === false || topScore < minScore) {
@@ -287,8 +277,8 @@ class DedupEngine {
         continue;
       }
       const autoUpdate = Number(cfg["dedup.l4.autoUpdateThreshold"] ?? 0.8);
-      // 铁律：删除记忆永不自动执行（原本就没有自动删除的代码路径；曾经的 dedup.l4.autoDelete
-      // 配置项是假开关，已从 schema 移除——DELETE 判定一律进人工确认队列）
+
+
       for (const j of judgements) {
         const target = usable.find((c) => c.id === j.target_id);
         if (!target) continue;
@@ -299,8 +289,8 @@ class DedupEngine {
           if (r.ok) merged++;
           else this.emit({ type: "dedup", detail: `自动合并失败（保留原状）：${String(r.message || "").slice(0, 80)}` });
         } else {
-          // 同一对 (kind,newId,targetId) 已在待确认队列就不再重复进队：
-          // 巡检每轮都会重扫 pending 条目，不判重会把队列刷出 N 份相同的确认项
+
+
           if (dupPendingStmt.get(j.event, row.id, target.id)) continue;
           const dedupPayload = {
             kind: j.event,
@@ -324,12 +314,12 @@ class DedupEngine {
     return { scanned, merged, queued, acted: merged + queued, tokens: roundTokens };
   }
 
-  /** 写入路径的异步补判（L3→L4），memory_write 返回后调用 */
+
   async resolveQueued(id) {
     const row = this.service.index.db.prepare("SELECT * FROM mem WHERE id = ?").get(id);
     if (!row) return { ok: false };
-    // 隐私白名单（与 scanAll 同口径）：自身是 localOnly 项目的不进 LLM；
-    // 候选是 localOnly 项目的也不进 prompt——否则写入路径会把隐私项目内容送进模型
+
+
     const only = this.flat()["privacy.localOnlyProjects"];
     const isLocalOnly = (r) => !!(Array.isArray(only) && only.length && r && r.project && only.includes(r.project));
     if (isLocalOnly(row)) {
@@ -344,7 +334,7 @@ class DedupEngine {
     } catch {
       return { ok: false, message: "判定失败（保留为独立记忆）" };
     }
-    // NONE 表示「完全等价、无需操作」，不是待裁决动作：把它塞进确认队列会产出无意义的待办
+
     const target = judgements.find((j) => j.event !== "ADD" && j.event !== "NONE" && cand.some((c) => c.id === j.target_id));
     if (!target) {
       this.service.index.db.prepare("UPDATE mem SET dedup_status = 'done' WHERE id = ?").run(id);
@@ -358,7 +348,7 @@ class DedupEngine {
         this.service.index.db.prepare("UPDATE mem SET dedup_status = 'merged' WHERE id = ?").run(id);
         return { ok: true, action: "merged", targetId: target.target_id };
       }
-      // 合并失败（只读/记忆不存在）：回落人工队列，不静默丢弃
+
     }
     const dedupPayload = {
       kind: target.event,
@@ -398,11 +388,11 @@ class DedupEngine {
     };
   }
 
-  /** 人工队列裁决：采纳新 / 留旧 / 都留 / 编辑合并 */
+
   async resolveQueue(id, action, payload) {
     const row = this.service.index.db.prepare("SELECT * FROM review_queue WHERE id = ?").get(id);
     if (!row) return { ok: false, message: "队列项不存在" };
-    // 与 service.confirmSuggestion 同口径：payload 损坏时显式失败，不冒英文异常
+
     let data;
     try {
       data = JSON.parse(row.payload || "{}");
@@ -411,16 +401,16 @@ class DedupEngine {
     }
     if (!data || typeof data !== "object") return { ok: false, message: "队列项数据损坏，无法解析" };
     const svc = this.service;
-    // 引用记忆已消失（被删除/清理）：除「忽略」外的动作都没有可执行对象，
-    // 作废收口，不让用户在"处理失败"上反复点击（与 index.resolveReview 同口径）
+
+
     if (action !== "dismiss" && (!data.targetId || !data.newId || !svc.getById(data.targetId) || !svc.getById(data.newId))) {
-      // 只读库写不进作废标记：如实失败，不能报"已作废"却没落库
+
       if (!svc.index.reviewResolve(id, "stale")) return { ok: false, message: "索引库来自更新版本的 AgentHub，当前处于只读模式：请升级应用后再操作" };
       return { ok: true, stale: true, message: "建议引用的记忆已不存在（可能已被删除或并入其它记忆），该建议已自动作废" };
     }
     if (action === "adoptNew") {
-      // DELETE 也需人工确认才会走到这，两臂同处理：采纳新记忆 = 把旧记忆标失效。
-      // 失败不 resolve——队列项保留，用户可重试（曾经的写法直接 resolve，标记失败被静默吞掉）
+
+
       const r = await svc.markSuperseded(data.targetId, data.newId, data.reason || "人工采纳新记忆");
       if (!r.ok) return { ok: false, message: r.message || "标记旧记忆失效失败，队列项保留" };
       svc.index.reviewResolve(id, "adoptNew");
@@ -430,8 +420,8 @@ class DedupEngine {
       const target = svc.getById(data.targetId);
       const fresh = svc.getById(data.newId);
       if (target && fresh) {
-        // 把新记忆的来源并入旧记忆，然后删掉新记忆。
-        // 两步都必须校验：updateMemory 失败就删新记忆 = 数据丢失（曾经的写法正是如此）
+
+
         const targetBody = (target.body || "").trim();
         const freshBody = (fresh.body || "").trim();
         const merged = freshBody
@@ -454,7 +444,7 @@ class DedupEngine {
       return { ok: true };
     }
     if (action === "merge" && payload && typeof payload.text === "string") {
-      // 先写新记忆再标旧失效：任一步失败都不 resolve，两步都成功才收口
+
       const ur = await svc.updateMemory(data.newId, { body: payload.text });
       if (!ur.ok) return { ok: false, message: `${ur.message || "编辑合并写入失败"}，队列项保留` };
       const r = await svc.markSuperseded(data.targetId, data.newId, "人工编辑合并");

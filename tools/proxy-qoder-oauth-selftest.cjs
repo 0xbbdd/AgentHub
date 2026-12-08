@@ -8,21 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · Qoder OAuth（PKCE 设备码轮询）自测
-// 用法：ELECTRON_RUN_AS_NODE=1 electron tools/proxy-qoder-oauth-selftest.cjs
-//
-// 为什么需要：OAuth 登录会真实打开浏览器并等用户操作，无法在 CI 里跑完整流程。
-// 本测试用 stub 覆盖「URL 构造正确性」与「轮询状态机」，这两处错了会导致登录静默失败：
-//   · ① 登录 URL 少参数 → 官方页报错或登录后回调不生效
-//   · ② 轮询把 404 当终局错误 → 用户还没点完就中止（客户端把 404 当"继续等"）
-//
-// 覆盖：
-//   1) beginQoderOAuth 产出的登录 URL 含全部必需参数（PKCE/回调/nonce/client_id）
-//   2) 轮询 404 → 继续等（不中止）
-//   3) 轮询拿到 { token, refresh_token } → 落库成功
-//   4) 明确的 4xx 终局错误 → 中止
-//   5) 超时 → 报超时
-//   6) 落库字段：meta.machineId 必需、refreshToken 落库、source=oauth
+
 "use strict";
 const os = require("node:os");
 const path = require("node:path");
@@ -42,7 +28,7 @@ function main() {
   store.open();
   rules.init();
 
-  // discovery 依赖 adapters.httpJson 做网络请求；stub 掉它以便离线测试
+
   const adapters = require("../electron/backend/proxy/adapters.cjs");
   const realHttpJson = adapters.httpJson;
   const calls = [];
@@ -51,13 +37,13 @@ function main() {
     calls.push({ url: String(url), opts });
     if (String(url).includes("/deviceToken/poll")) return pollResponder();
     if (String(url).includes("/userinfo")) {
-      // 实测字段：{id, name, username, avatar, source}——没有独立 email，邮箱塞在 name 里
+
       return { ok: true, status: 200, data: { id: "uid-oauth-test", name: "t@example.com", username: "u-1", avatar: "https://x/a.png", source: "sso.aliyun" } };
     }
     return { ok: false, status: 404, data: null };
   };
 
-  // refreshDeviceToken 走原生 fetch，测试里 stub 掉以便验证「用 refresh 换到期时间」这一步
+
   const qoderAuth = require("../electron/backend/proxy/qoderAuth.cjs");
   const realRefresh = qoderAuth.refreshDeviceToken;
   qoderAuth.refreshDeviceToken = async () => ({
@@ -65,19 +51,19 @@ function main() {
     expiresAt: Date.parse("2026-12-01T00:00:00Z"), refreshTokenExpiresAt: Date.parse("2027-12-01T00:00:00Z"),
   });
 
-  // discovery 在 require 时已抓取 adapters 引用，但调用是 adapters.httpJson(...) 动态取，故 stub 生效
+
   const discovery = require("../electron/backend/proxy/discovery.cjs");
 
   const done = [];
   const onDone = (r) => done.push(r);
 
   console.log("\n[1] 登录 URL 构造");
-  // 用真实时限但立即取消，避免测试等待
+
   const p = discovery.beginOAuth("qoder", onDone);
   const session = p && typeof p.then === "function" ? null : p;
   assert(!!p, "beginOAuth 返回结果");
 
-  // beginOAuth 是 async：同步拿不到，改用微任务推进
+
   return (async () => {
     const r = await p;
     assert(r.ok === true && r.mode === "poll", "返回 poll 模式");
@@ -96,14 +82,14 @@ function main() {
     assert(cbu.searchParams.get("client_id") === "732aef47-9cf2-46a2-95fe-4cebb5d0d1fa", "回调带正确 client_id");
 
     console.log("\n[2] 轮询 404 → 继续等（不中止）");
-    // 让轮询跑两轮：第一轮 404，第二轮给凭据
+
     let n = 0;
     pollResponder = () => {
       n += 1;
       if (n < 2) return { ok: false, status: 404, data: null };
       return { ok: true, status: 200, data: { token: "dt-oauth-test", refresh_token: "drt-oauth-test" } };
     };
-    // 等待轮询完成（intervalMs=1000，两轮约 2s；给足 8s）
+
     const deadline = Date.now() + 8000;
     while (!done.length && Date.now() < deadline) {
       await new Promise((res) => setTimeout(res, 200));
@@ -122,10 +108,10 @@ function main() {
     assert(acc.source === "oauth", "source=oauth");
     assert(!!acc.meta && typeof acc.meta.machineId === "string" && acc.meta.machineId.length > 0, "meta.machineId 已落库（签名必需）");
     assert(acc.meta.product === "qoder", "meta.product 正确");
-    // 实测 userinfo 无独立 email 字段，邮箱在 name 里 → 应被识别为邮箱
+
     assert(acc.meta.email === "t@example.com", "name 含 @ 时识别为邮箱（userinfo 无独立 email 字段）");
     assert(acc.meta.avatar === "https://x/a.png", "meta.avatar 落库");
-    // 到期时间来自随后的 refresh 调用（轮询响应不含到期字段）
+
     assert(acc.expiresAt === Date.parse("2026-12-01T00:00:00Z"), "expiresAt 由 refresh 换取并落库");
     const raw = store.getAccount(acc.id);
     assert(Number(raw.expires_at) === Date.parse("2026-12-01T00:00:00Z"), "expires_at 落到原始列");

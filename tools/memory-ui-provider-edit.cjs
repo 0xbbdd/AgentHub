@@ -15,15 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 自定义供应商「编辑」弹窗（v1.54.0 改造）的 DOM/交互校验：
-//   ① 供应商列表的启用/停用状态显示（停用行 chip + is-off 弱化 + 行尾 40×22 开关）；
-//   ② 「编辑」弹窗形态：头部名称输入 + 启用开关、Base URL / API 格式下拉 / API Key（眼睛）/ 备注；
-//   ③ 模型列表：每行 模型 ID + 能力 chips + 连接测试/编辑/删除图标按钮 + 启用开关；
-//   ④ 模型「编辑」二级小弹窗（显示名/思考强度/标签/优先级/温度/最大Tokens/开关）；
-//   ⑤ 关掉二级弹窗主弹窗仍在、行内开关可点；⑥ 全程无 JS 报错。
-//
-// 用法（必须用 Electron 本体跑，不能加 ELECTRON_RUN_AS_NODE）：
-//   ./node_modules/electron/dist/electron.exe tools/memory-ui-provider-edit.cjs
 "use strict";
 
 const path = require("path");
@@ -57,7 +48,7 @@ async function main() {
   const page = (fn, ...args) =>
     win.webContents.executeJavaScript(`(${fn.toString()})(${args.map((a) => JSON.stringify(a)).join(",")})`, true);
 
-  // 进入记忆中枢 → 配置页
+
   await page(() => {
     const mem = [...document.querySelectorAll(".module-card")].find((c) => c.textContent.includes("记忆中枢"));
     if (mem) mem.click();
@@ -123,8 +114,8 @@ async function main() {
       fetchBtn: [...d.querySelectorAll("button")].some((b) => b.textContent.includes("自动拉取模型")),
       footSave: [...d.querySelectorAll(".md-foot button")].some((b) => b.textContent.includes("保存")),
       rowOff: rows.map((r) => r.classList.contains("is-off")),
-      // append-to-body 的弹窗脱离 .memory-scope：mem-* 变量必须在 .el-dialog.mem-dialog 上补齐，
-      // 否则 chip 丢边框底色、行分隔线直接 0px（静默失效，只有量 computed style 才抓得到）
+
+
       chipBorder: (() => { const c = d.querySelector(".pm-caps .mem-chip"); return c ? getComputedStyle(c).borderTopWidth + "/" + getComputedStyle(c).borderTopStyle : "(no chip)"; })(),
       chipBg: (() => { const c = d.querySelector(".pm-caps .mem-chip"); return c ? getComputedStyle(c).backgroundColor : "(no chip)"; })(),
       rowDivider: rows[1] ? getComputedStyle(rows[1]).borderTopWidth : "(one row)",
@@ -192,7 +183,7 @@ async function main() {
   });
   await sleep(700);
   const stillOpen = await page(() => {
-    // Element Plus 关闭弹窗时把 .el-overlay 设为 display:none，dialog 自身仍是 block —— 用 rects 判真实可见
+
     const visible = (x) => x.getClientRects().length > 0 && !!(x.closest(".el-overlay") || {}).getClientRects().length;
     const d = [...document.querySelectorAll(".el-dialog.mem-dialog")].find((x) => visible(x) && x.querySelector(".prov-edit-head"));
     const modelDlgOpen = [...document.querySelectorAll(".el-dialog.mem-dialog")].some(
@@ -275,7 +266,7 @@ async function main() {
       resolve({ name, targetOff: target.classList.contains("is-off"), onCount: rows.filter((tr) => !tr.classList.contains("is-off")).length });
     }, 1200));
   });
-  // mock 里 prov_idle 是本就停用的样例：恢复被操作的那行后应只剩 1 行启用
+
   check("再点一次恢复启用（被操作行回到启用态）", backOn.targetOff === false && backOn.onCount === 1, JSON.stringify(backOn));
 
   console.log("[6] 运行期无 JS 报错");

@@ -8,15 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 候选队列耗尽文案回归自测（issue #106）
-// 运行：node scripts/test-concurrency-message.cjs
-// 只 require 纯函数，不启服务、不碰网络/磁盘
-//
-// 背景：队列耗尽时的 msg 取 lastErr，而 lastErr 是「首错保留」写法的产物——
-// 谁先撞上并发墙谁就成了最终文案。用户看到「渠道 A 在途并发已满（8/8）」，
-// 但请求其实把 B、C 也试了、也满了，观感上像「B 明明刚开始用却也报这个」，
-// 第一反应是怀疑错误串号。concurrencyBlockedMessage() 就是为这条观感兜底的：
-// 全部候选都在途满时，改说「所有候选渠道均在途并发已满（逐渠道用量）」。
+
 "use strict";
 const { concurrencyBlockedMessage } = require("../electron/backend/proxy/server.cjs");
 
@@ -55,7 +47,7 @@ function main() {
   {
     ok(concurrencyBlockedMessage([t("qoder", CONC(8, 8)), t("zcode", "渠道降级中")], 0) === "", "并发满 + 降级中 → 空串");
     ok(concurrencyBlockedMessage([t("qoder", CONC(8, 8)), t("zcode", "未配置反向映射")], 0) === "", "并发满 + 未配映射 → 空串");
-    // 降级中与并发满都不带账号名，但原因完全不同——混在一起报会误导（代码注释已警告过这个歧义）
+
     ok(concurrencyBlockedMessage([t("qoder", "渠道降级中"), t("zcode", "渠道降级中")], 0) === "", "全降级中也不套并发口径");
   }
 
@@ -82,7 +74,7 @@ function main() {
   {
     const dup = concurrencyBlockedMessage([t("qoder", CONC(8, 8)), t("qoder", CONC(8, 8))], 0);
     ok(dup.split("qoder").length - 1 === 1, "同渠道同用量只出现一次");
-    // 用量不同则保留两条：它反映的是队列里两轮撞到不同并发水位，不该合并
+
     const two = concurrencyBlockedMessage([t("qoder", CONC(8, 8)), t("qoder", CONC(7, 8))], 0);
     ok(two.split("qoder").length - 1 === 2, "同渠道不同用量保留两条");
   }

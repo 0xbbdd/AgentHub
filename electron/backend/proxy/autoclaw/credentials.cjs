@@ -8,9 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · AutoClaw 桌面端登录态读取
-// 新版按地区分别存于平台应用数据目录中的 AutoClaw-official / AutoClaw-oversea-official；
-// v10 登录态通过 DPAPI / Keychain / Secret Service 解密钥；旧版 auth.json 与 openclaw.json 继续兼容。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -60,8 +58,8 @@ function readJsonFile(file, label) {
   catch (e) { throw new Error(`${label} 无法解析（不是有效 JSON）：${String((e && e.message) || e).slice(0, 80)}`); }
 }
 
-// 缓存系统安全存储解密出的密钥材料，避免高频 poolView / currentLocalLogins 每次同步拉起 powershell / security / secret-tool
-const osCryptKeyCache = new Map(); // `${localStatePath}\0${b64}` -> { key, at }
+
+const osCryptKeyCache = new Map();
 const OS_CRYPT_FAIL_TTL_MS = 60000;
 
 function loadOsCryptKey(localStatePath) {
@@ -166,15 +164,13 @@ function readOfficialLogin(product, opts = {}) {
   const profile = profileRoot.profile || profileRoot.user || profileRoot.userInfo || profileRoot;
   const deviceRoot = readJsonFile(paths.deviceFile, "AutoClaw device-id") || {};
   const device = deviceRoot.device || deviceRoot;
-  // uid 口径必须与短信/OAuth 登录路径（saveAutoclawAccount → uidFromToken）一致，
-  // 否则同一账号经两条路径导入会各建一条记录。实测 profile.accountId 是 32 位 hex，
-  // 而 token 里的 uid（= profile.numericUserId）才是登录接口返回的 user_id —— 优先取后者。
+
   const uid = String(uidFromToken(token) || first(profile, ["numericUserId", "id", "userId", "user_id", "uid", "accountId", "account_id"]) || first(cred, ["userId", "user_id", "uid", "accountId", "account_id"]) || accountKey);
   return {
     ok: true, product, token, refreshToken,
     deviceId: String(first(device, ["deviceId", "device_id", "id"]) || first(cred, ["deviceId", "device_id"])),
     uid,
-    // 新版 profile 常只有脱敏手机号可展示
+
     name: String(first(profile, ["name", "nickname", "userName", "user_name", "displayName", "display_name", "phone", "mobile", "phoneNumber"])),
     email: String(first(profile, ["email", "mail"])),
     source: `${PRODUCTS[product]}/accounts/${accountKey}/account-credentials.enc`,
@@ -190,7 +186,7 @@ function readLegacyLogin() {
       const token = decryptEncValue(first(parsed, ["token", "accessToken", "access_token"]), key);
       if (!token) throw new Error("AutoClaw auth.json 中没有 token");
       let refreshToken = "";
-      try { refreshToken = decryptEncValue(first(parsed, ["refreshToken", "refresh_token"]), key); } catch { /* optional */ }
+      try { refreshToken = decryptEncValue(first(parsed, ["refreshToken", "refresh_token"]), key); } catch {   }
       const info = parsed.userInfo || parsed.user || {};
       return { ok: true, token, refreshToken, deviceId: String(first(parsed, ["deviceId", "device_id"])), uid: String(first(info, ["id", "userId", "user_id", "uid"]) || uidFromToken(token)), name: String(first(info, ["name", "nickname", "userName", "user_name"])), email: String(first(info, ["email"])), source: "AutoClaw/auth.json" };
     }
@@ -210,9 +206,6 @@ function readDesktopLogin(product, opts) {
   return legacy || { ok: false, message: "本机未找到 AutoClaw 登录态" };
 }
 
-/** 逐地区读登录态。**单个地区读失败不得掩盖其它地区**：新版两区各有独立登录态，
- *  一个坏掉（换过 Windows 用户/文件损坏）只应让该地区如实出行，不能把好的一起标成不可读。
- *  返回 { autoclaw?, autoclaw_intl?, legacy?, errors: { <地区|legacy>: 原因 } }。 */
 function readDesktopLogins(opts) {
   const out = { errors: {} };
   for (const product of Object.keys(PRODUCTS)) {
@@ -227,7 +220,7 @@ function readDesktopLogins(opts) {
     const legacy = readLegacyLogin();
     if (legacy) out.legacy = legacy;
   } catch (e) {
-    // 旧布局是两区共用的单一来源，读失败对每个渠道都算数（与历史行为一致）
+
     out.errors.legacy = String((e && e.message) || e).slice(0, 90);
   }
   return out;

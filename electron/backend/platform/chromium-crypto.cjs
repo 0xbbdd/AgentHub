@@ -1,13 +1,4 @@
-/**
- * Chromium/Electron 凭据解密服务。
- *
- * 两种 v10 形态并存：
- *   Windows：AES-256-GCM，12B nonce + 16B tag，32B key 通常由 DPAPI 解出；
- *   macOS/Linux：AES-128-CBC + "saltysalt"/1003 次 PBKDF2-SHA1，密钥来自 Keychain/Secret Service。
- *
- * macOS Keychain 与 Linux Secret Service 的读取依赖客户端写入时使用的 service/attributes。
- * 因此这里提供候选列表与可注入执行器；真实客户端版本仍需逐项验收，未验证前能力矩阵不得标 supported。
- */
+
 "use strict";
 
 const crypto = require("node:crypto");
@@ -198,12 +189,6 @@ function readLinuxSecretPassword(opts = {}) {
   return null;
 }
 
-/**
- * 解析客户端可用密钥材料。
- * opts:
- *   platform, encryptedKeyB64, serviceNames, accountNames, appNames,
- *   attributeCandidates, allowBasicText, execFileSync
- */
 function resolveMaterial(opts = {}) {
   const name = platformName(opts.platform || process.platform);
   if (name === "unknown") throw new Error(`未知平台：${opts.platform}`);

@@ -8,9 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 跨设备同步引擎：中央仓库 <-> WebDAV 远端（三方合并）
-// 规矩：不自动选边（双边修改进冲突队列人工裁决）；删除走墓碑；远端孤儿自愈收录；
-// 覆盖/删除先备份进 .trash；每次同步产出 MD 报告
+
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
@@ -23,9 +21,6 @@ const webdav = require("./webdav.cjs");
 const tarpack = require("./tarpack.cjs");
 const report = require("./report.cjs");
 
-// 远端技能两种布局并存：skills/<name>.tar.gz（本版起，单文件原子传输）与
-// skills/<name>/ 散目录（旧版客户端写的，读端仍兼容）。上传统一打包，散目录懒迁移：
-// 没改动的旧技能保持原样，有更新重传时自然换成包
 const PACK_EXT = ".tar.gz";
 
 const STAGE_LABEL = {
@@ -40,13 +35,13 @@ const STAGE_LABEL = {
   error: "同步失败",
 };
 
-// 进度百分比各阶段基准（循环内按完成数插值）；阶段没任务时自动落到基准
+
 const STAGE_BASE = { connect: 2, pull: 8, download: 26, upload: 58, push: 90, done: 100 };
 
 let state = { running: false, stage: "idle", pct: 0, detail: "", lastError: "", lastSyncAt: "" };
-let logs = []; // 最近日志（环形），页面打开时补历史
+let logs = [];
 let cancelSignal = null;
-let onFinish = null; // 同步结束回调（main.cjs 注入：托盘菜单刷新 + 系统通知）
+let onFinish = null;
 
 function setOnFinish(cb) {
   onFinish = typeof cb === "function" ? cb : null;
@@ -63,7 +58,7 @@ function broadcast(payload) {
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) win.webContents.send("app:event", { event: "webdav", ...payload });
     }
-  } catch { /* 自测环境无 electron */ }
+  } catch {   }
 }
 
 function setStage(stage, detail, pct) {
@@ -75,8 +70,6 @@ function setStage(stage, detail, pct) {
   throttledBroadcast({ stage, detail: state.detail, pct: state.pct, running: state.running });
 }
 
-// 事件广播节流：同步中每个技能都会推进度，逐条广播会让渲染层每步都全量拉日志，
-// 进度事件洪水本身也是卡顿来源。阶段切换必发，同阶段细节更新按 150ms 节流（完成/异常必发）
 let lastBroadcastAt = 0;
 let lastBroadcastStage = "";
 const FINAL_STAGES = new Set(["done", "error", "cancelled"]);
@@ -90,16 +83,11 @@ function throttledBroadcast(payload) {
   broadcast(payload);
 }
 
-// ===== 内容哈希缓存：treeHash 要递归读全部文件算 SHA256，且是同步调用——
-// 在主进程里对每个技能全量重算会直接冻结整个 UI（事件循环被占满）。
-// 这里用「文件数:总字节:最新 mtime」轻量签名（只 readdir+stat 不读内容）做缓存键，
-// 签名没变直接复用上次的哈希，变了才真重算；每算完几个就让出事件循环 =====
-
 function hashCacheFile() {
   return path.join(config.hubDir(), ".hash-cache.json");
 }
 
-let hashCache = null; // { [skillName]: { sig, hash } }
+let hashCache = null;
 let hashCacheDirty = false;
 
 function loadHashCache() {
@@ -115,18 +103,18 @@ function loadHashCache() {
 
 function saveHashCache() {
   if (!hashCacheDirty || !hashCache) return;
-  // 顺带清掉已删除技能的缓存条目
+
   for (const name of Object.keys(hashCache)) {
     if (!fs.existsSync(path.join(hub.skillsDir(), name))) delete hashCache[name];
   }
   try {
     config.ensureHub();
     fs.writeFileSync(hashCacheFile(), JSON.stringify(hashCache), "utf-8");
-  } catch { /* 缓存写不进去不影响同步结果 */ }
+  } catch {   }
   hashCacheDirty = false;
 }
 
-/** 轻量目录签名：递归 stat（不读文件内容）。任一文件增删/改尺寸/改时间都会变 */
+
 function dirSig(dir) {
   let count = 0, size = 0, maxM = 0;
   const walk = (d) => {
@@ -143,14 +131,14 @@ function dirSig(dir) {
       try {
         const st = fs.statSync(abs);
         count++; size += st.size; if (st.mtimeMs > maxM) maxM = st.mtimeMs;
-      } catch { /* 读不到的文件跳过 */ }
+      } catch {   }
     }
   };
   walk(dir);
   return count ? `${count}:${size}:${Math.round(maxM)}` : "";
 }
 
-/** 签名命中缓存则免全量读盘，否则真算 treeHash 并记缓存 */
+
 function cachedTreeHash(dir) {
   const sig = dirSig(dir);
   if (!sig) return null;
@@ -166,8 +154,6 @@ function cachedTreeHash(dir) {
 
 const yieldLoop = () => new Promise((r) => setImmediate(r));
 
-// 台账读写互斥：下载/上传并发执行时，loadManifest→改→saveManifest 的读改写
-// 必须串行，否则两个 worker 各拿旧引用互踩，后写的把先写的冲掉
 let manifestChain = Promise.resolve();
 function withManifestLock(fn) {
   const p = manifestChain.then(fn);
@@ -175,10 +161,10 @@ function withManifestLock(fn) {
   return p;
 }
 
-// 传输并发上限：WebDAV 服务器（坚果云等）对并发敏感，4 路兼顾速度与稳定
+
 const IO_CONCURRENCY = 4;
 
-/** 有界并发 map：按完成数回调进度；取消信号在每个任务开始前检查 */
+
 async function mapPool(items, worker, onDone) {
   let idx = 0, done = 0;
   const lanes = Array.from({ length: Math.min(IO_CONCURRENCY, items.length) }, async () => {
@@ -211,8 +197,6 @@ function cancel() {
   return { ok: true };
 }
 
-// ===== remote-state.json：上次同步快照（三方合并的 base）+ 调度器记账 =====
-
 function stateFile() {
   return path.join(config.hubDir(), "remote-state.json");
 }
@@ -231,8 +215,6 @@ function saveRemoteState(s) {
   fs.writeFileSync(stateFile(), JSON.stringify(s, null, 2), "utf-8");
 }
 
-// ===== 远端布局：<root>/manifest.json + devices/<id>.json + skills/<name>/ =====
-
 function remoteUrl(cfg, ...segs) {
   return webdav.joinUrl(cfg.webdav.endpoint, cfg.webdav.root, segs.join("/"));
 }
@@ -242,7 +224,7 @@ function configured(cfg) {
   return !!(w.endpoint && w.username && w.password);
 }
 
-// 远端台账不存 mounts（挂载是纯本机概念，存了会把 A 机器路径带给 B）
+
 function stripForRemote(entry) {
   return {
     name: entry.name,
@@ -256,11 +238,9 @@ function stripForRemote(entry) {
   };
 }
 
-// ===== 目录传输 =====
-
 async function uploadSkillDir(cfg, localDir, remoteRel) {
   const name = remoteRel.split("/").pop();
-  // 打包成临时文件再一次性 PUT：包小，整读内存无压力
+
   const tmpPkg = path.join(config.hubDir(), ".remote-tmp", `${name}${PACK_EXT}`);
   fs.mkdirSync(path.dirname(tmpPkg), { recursive: true });
   const n = tarpack.packDir(localDir, tmpPkg);
@@ -269,8 +249,8 @@ async function uploadSkillDir(cfg, localDir, remoteRel) {
   } finally {
     fs.rmSync(tmpPkg, { force: true });
   }
-  // 旧散目录若在就清掉（404 幂等）。删不动只记日志不判失败：包已传成，
-  // 读端靠哈希校验能分辨散目录是旧残渣还是旧客户端新写的
+
+
   try {
     await webdav.remove(remoteUrl(cfg, remoteRel), cfg.webdav);
   } catch (e) {
@@ -279,7 +259,7 @@ async function uploadSkillDir(cfg, localDir, remoteRel) {
   return n;
 }
 
-// 散目录递归下载（旧版布局与回退路径共用）
+
 async function downloadLooseDir(cfg, remoteRel, destDir) {
   fs.mkdirSync(destDir, { recursive: true });
   const entries = await webdav.list(remoteUrl(cfg, remoteRel), cfg.webdav);
@@ -297,13 +277,6 @@ async function downloadLooseDir(cfg, remoteRel, destDir) {
   return n;
 }
 
-/**
- * 下载远端技能：压缩包优先，散目录兜底。新版客户端上传统一是 skills/<name>.tar.gz
- * 单文件——一次 GET 完事；旧逻辑「散目录优先」要递归 PROPFIND + 逐文件串行 GET，
- * 文件多、延迟高的服务器上慢到像卡死。包哈希与台账不符时（旧客户端可能绕过包新写
- * 了散目录）拉散目录比对：散目录对得上台账用散目录，否则仍采用包内容（与旧版口径
- * 一致，台账以实际落盘哈希自愈对齐）。两种都拿不到内容才抛错，让上层按跳过处理。
- */
 async function downloadSkillDir(cfg, remoteRel, destDir, expectHash) {
   const name = remoteRel.split("/").pop();
   fs.mkdirSync(destDir, { recursive: true });
@@ -315,7 +288,7 @@ async function downloadSkillDir(cfg, remoteRel, destDir, expectHash) {
     try {
       const n = tarpack.unpack(tmpPkg, destDir);
       if (!expectHash || scanner.treeHash(destDir) === expectHash) return n;
-      // 包对不上台账：看一眼散目录是不是旧客户端新写的；对得上就用它，对不上仍用包
+
       const looseProbe = path.join(config.hubDir(), ".remote-tmp", `${name}-probe`);
       fs.rmSync(looseProbe, { recursive: true, force: true });
       try {
@@ -338,16 +311,14 @@ async function downloadSkillDir(cfg, remoteRel, destDir, expectHash) {
   }
   const loose = await downloadLooseDir(cfg, remoteRel, destDir);
   if (loose > 0 && (!expectHash || scanner.treeHash(destDir) === expectHash)) return loose;
-  if (loose > 0) fs.rmSync(destDir, { recursive: true, force: true }); // 残渣，不留
+  if (loose > 0) fs.rmSync(destDir, { recursive: true, force: true });
   throw new Error(`远端技能内容不一致且无压缩包可用：${name}`);
 }
-
-// ===== 同步主流程 =====
 
 async function run(cfg) {
   if (state.running) throw new Error("同步已在进行中");
   if (!configured(cfg)) throw new Error("WebDAV 未配置完整（服务器地址 / 账号 / 密码）");
-  // 远端同步跨模块互斥（issue #92）：号池/用量/记忆同步进行中时跳过本轮（定时下轮补跑）
+
   if (!webdav.tryBeginSync("skills")) throw new Error("其他模块的远端同步正在进行，本轮已跳过");
 
   state = { running: true, stage: "connect", pct: STAGE_BASE.connect, detail: "", lastError: "", lastSyncAt: state.lastSyncAt };
@@ -367,16 +338,16 @@ async function run(cfg) {
   let aborted = false;
 
   try {
-    // ---- 连接检查 ----
+
     setStage("connect", "检查远端连接…");
     const t = await webdav.test(cfg.webdav);
     if (!t.ok) throw new Error(t.message);
     await webdav.ensureDir(remoteUrl(cfg, "skills"), cfg.webdav);
     await webdav.ensureDir(remoteUrl(cfg, "devices"), cfg.webdav);
 
-    reconcileManifest(); // 本机目录与台账对账后再合并，迁移/手工拷贝的技能才推得出去
+    reconcileManifest();
 
-    // ---- 拉取清单 + 算三方 diff ----
+
     setStage("pull", "拉取远端台账…");
     const manifestText = await webdav.getText(remoteUrl(cfg, "manifest.json"), cfg.webdav);
     let remoteManifest = null;
@@ -388,7 +359,7 @@ async function run(cfg) {
     if (!remoteManifest.deleted || typeof remoteManifest.deleted !== "object") remoteManifest.deleted = {};
 
     const localManifest = hub.loadManifest();
-    // 远端技能集：散目录（旧版布局）+ *.tar.gz 包（新版布局）合并收集，两种布局读端都认
+
     const remoteSkills = [];
     for (const e of await webdav.list(remoteUrl(cfg, "skills"), cfg.webdav)) {
       const name = e.isDir ? e.name : e.name.endsWith(PACK_EXT) ? e.name.slice(0, -PACK_EXT.length) : "";
@@ -402,14 +373,14 @@ async function run(cfg) {
     }
     log(`计划：下载 ${plan.downloads.length} · 上传 ${plan.uploads.length} · 冲突 ${plan.conflicts.length} · 删远端 ${plan.deleteRemote.length} · 删本机 ${plan.deleteLocal.length}`);
 
-    // ---- 冲突检出：远端版下载到暂存供裁决 ----
+
     for (let ci = 0; ci < plan.conflicts.length; ci++) {
       const c = plan.conflicts[ci];
       setStage("pull", `检出冲突 ${c.name}（远端版暂存中）`, 18 + ((ci + 1) / plan.conflicts.length) * 8);
       const staging = stagingDir(c.name);
       fs.rmSync(staging, { recursive: true, force: true });
-      // 暂存也带台账哈希：散目录残渣与新包并存时（服务器删不动散目录），
-      // 不校验会把残渣当远端版暂存，keepRemote 裁决等于拿过时内容覆盖本机
+
+
       try {
         await downloadSkillDir(cfg, `skills/${c.name}`, staging, c.remoteHash);
         syncer.upsertConflict({
@@ -430,7 +401,7 @@ async function run(cfg) {
       }
     }
 
-    // ---- 下载导入（有界并发：网络传输并行，台账落盘走互斥锁串行）----
+
     if (plan.downloads.length) setStage("download", `待下载 ${plan.downloads.length} 个技能`);
     await mapPool(plan.downloads, async (d) => {
       setStage("download", `下载 ${d.name}（${d.reason}）`);
@@ -449,7 +420,7 @@ async function run(cfg) {
       }
     }, (done, total) => setStage("download", `下载进度 ${done}/${total}`, 26 + (done / total) * 30));
 
-    // ---- 上传推送（有界并发，同上）----
+
     if (plan.uploads.length) setStage("upload", `待上传 ${plan.uploads.length} 个技能`);
     await mapPool(plan.uploads, async (u) => {
       setStage("upload", `上传 ${u.name}（${u.reason}）`);
@@ -458,8 +429,8 @@ async function run(cfg) {
         const n = await uploadSkillDir(cfg, localDir, `skills/${u.name}`);
         result.uploads.push({ name: u.name, reason: u.reason, files: n });
         result.summary.uploaded++;
-        // 本机台账对齐实际文件：用户改了技能文件后台账里的 treeHash 是旧的，
-        // 不更新的话推给远端的台账就是旧哈希，其他设备会拉不到更新
+
+
         const realHash = scanner.treeHash(localDir);
         await withManifestLock(() => {
           const m = hub.loadManifest();
@@ -475,13 +446,13 @@ async function run(cfg) {
       }
     }, (done, total) => setStage("upload", `上传进度 ${done}/${total}`, 58 + (done / total) * 24));
 
-    // ---- 删远端（本机墓碑传播）----
+
     for (let ri = 0; ri < plan.deleteRemote.length; ri++) {
       const name = plan.deleteRemote[ri];
       checkAborted();
       setStage("upload", `删除远端 ${name}（本机已删除）`, 82 + ((ri + 1) / plan.deleteRemote.length) * 4);
       try {
-        // 先删包（活跃格式）再删散目录：散目录删不动（服务器拒绝递归 DELETE）也不会卡住包
+
         await webdav.remove(remoteUrl(cfg, "skills", `${name}${PACK_EXT}`), cfg.webdav);
         await webdav.remove(remoteUrl(cfg, "skills", name), cfg.webdav);
         result.deletions.push({ name, side: "远端" });
@@ -491,7 +462,7 @@ async function run(cfg) {
       }
     }
 
-    // ---- 删本机（远端墓碑生效）：归入推送段，让阶段进度保持单调不回跳 ----
+
     for (let li = 0; li < plan.deleteLocal.length; li++) {
       const name = plan.deleteLocal[li];
       checkAborted();
@@ -511,12 +482,10 @@ async function run(cfg) {
       }
     }
 
-    // ---- 合并台账并推回远端 ----
+
     checkAborted();
     setStage("push", "合并台账并推送…");
-    // 重新读盘：下载/删除步骤已经更新过本地 manifest，不能用开头那份旧引用。
-    // 只有本机真正落盘执行过的事实（上传/下载/孤儿）才上账；冲突技能保持远端条目不动，
-    // 否则本机未裁决的版本会悄悄覆盖远端台账，破坏"不自动选边"
+
     const landed = new Set([...result.uploads.map((u) => u.name), ...result.downloads.map((d) => d.name)]);
     const merged = mergeManifests(hub.loadManifest(), remoteManifest, landed);
     const remotePayload = JSON.stringify(merged, null, 2);
@@ -531,7 +500,7 @@ async function run(cfg) {
     await webdav.put(remoteUrl(cfg, "devices", `${deviceId}.json`), cfg.webdav,
       JSON.stringify({ name: deviceName, appVersion: appVersion(), lastSyncAt: new Date().toISOString() }));
 
-    // ---- 收尾：快照 + 报告 ----
+
     rstate.lastSyncAt = new Date().toISOString();
     saveRemoteState(rstate);
     state.lastSyncAt = rstate.lastSyncAt;
@@ -562,7 +531,7 @@ async function run(cfg) {
     return { ok: false, cancelled: aborted, message: aborted ? "同步已取消" : state.lastError };
   } finally {
     webdav.endSync();
-    saveHashCache(); // 本轮算过的新哈希落盘，下轮同步签名命中就免全量读盘
+    saveHashCache();
     cancelSignal = null;
     webdav.setActiveSignal(null);
   }
@@ -591,8 +560,6 @@ function localSkillNames() {
   }
 }
 
-// 本机 skills/ 目录与台账对账：有目录没条目的现场补录
-// （从旧电脑整目录迁移、手工把技能拷进 ~/.agent_skills/skills/ 的场景）
 function reconcileManifest() {
   const m = hub.loadManifest();
   let changed = false;
@@ -600,7 +567,7 @@ function reconcileManifest() {
     if (m.skills[name]) continue;
     const dir = path.join(hub.skillsDir(), name);
     let info = { name: "", description: "", version: "" };
-    try { info = scanner.parseSkillMd(dir).info; } catch { /* SKILL.md 坏了也照样收录 */ }
+    try { info = scanner.parseSkillMd(dir).info; } catch {   }
     m.skills[name] = {
       name,
       version: info.version || "",
@@ -617,21 +584,15 @@ function reconcileManifest() {
   if (changed) hub.saveManifest(m);
 }
 
-/**
- * 三方合并判定：base = 上次同步快照。
- * local 本机 skills/<name> 实际哈希；base 快照哈希；remote 远端台账哈希（null = 远端无）
- * 本机哈希走 cachedTreeHash（轻量签名命中免全量读盘），且逐技能让出事件循环，
- * 几十个技能也不会卡住整个应用 UI
- */
 async function computePlan(localManifest, remoteManifest, remoteSkills, rstate) {
-  // 以两侧文件系统为准（本机 skills/ 目录 + 远端 skills/ 的目录或包），台账只是辅助记录
+
   const names = new Set([
     ...localSkillNames(),
     ...Object.keys(localManifest.skills),
     ...Object.keys(remoteManifest.skills),
     ...remoteSkills,
   ]);
-  // 本机墓碑（removeSkill 写入）：treeHash 匹配的远端同名技能不再拉回
+
   const tombstones = localManifest.deleted || {};
 
   const plan = { downloads: [], uploads: [], conflicts: [], deleteRemote: [], deleteLocal: [], realigns: [] };
@@ -644,16 +605,16 @@ async function computePlan(localManifest, remoteManifest, remoteSkills, rstate) 
     const remoteHash = remoteEntry ? remoteEntry.treeHash : null;
 
     if (localHash && !remoteHash) {
-      // 远端无此技能
+
       if (baseHash && remoteManifest.deleted[name] && remoteManifest.deleted[name].treeHash === baseHash) {
-        plan.deleteLocal.push(name); // 远端删除生效，本机跟随
+        plan.deleteLocal.push(name);
       } else {
         plan.uploads.push({ name, reason: baseHash ? "远端台账缺失，推回本机版" : "本机新技能" });
       }
       continue;
     }
     if (!localHash && remoteHash) {
-      // 本机无此技能：墓碑命中则尊重删除并清理远端，否则下载
+
       if (tombstones[name] && tombstones[name].treeHash === remoteHash) {
         plan.deleteRemote.push(name);
       } else {
@@ -677,9 +638,9 @@ async function computePlan(localManifest, remoteManifest, remoteSkills, rstate) 
       }
       continue;
     }
-    // 两边都没有：同名目录既不在本机也不在远端台账，无事可做
+
   }
-  // 孤儿自愈：远端有目录或包、远端台账没收录、本机也没有 → 下载后按实际内容收录
+
   for (const name of remoteSkills) {
     if (!remoteManifest.skills[name] && !localManifest.skills[name] && !plan.downloads.some((d) => d.name === name)) {
       plan.downloads.push({ name, reason: "远端孤儿目录，自愈收录", entry: null, orphan: true });
@@ -688,7 +649,7 @@ async function computePlan(localManifest, remoteManifest, remoteSkills, rstate) 
   return plan;
 }
 
-/** 下载部署：远端版落进本机中央仓库（旧版先进回收站），台账更新 */
+
 function deployDownload(d, tmpDir, hash, remoteManifest, result) {
   const dest = path.join(hub.skillsDir(), d.name);
   const m = hub.loadManifest();
@@ -705,17 +666,17 @@ function deployDownload(d, tmpDir, hash, remoteManifest, result) {
     treeHash: hash,
     skillName: remoteEntry.skillName || d.name,
     sources: [...(remoteEntry.sources || []), { tool: "webdav", originalName: d.name, firstSeen: new Date().toISOString() }],
-    mounts: [], // 挂载是本机概念，下载导入后由「同步中心」重新分发
+    mounts: [],
     mergeHistory: [...(remoteEntry.mergeHistory || []), { at: new Date().toISOString(), action: "remote-import", detail: `从 WebDAV 拉取${d.orphan ? "（孤儿自愈）" : ""}` }],
     health: remoteEntry.health || [],
   };
-  // 远端墓碑里若记录过该技能（其他设备删过旧版，本机现在是新版）清除本机墓碑
+
   if (m.deleted[d.name] && m.deleted[d.name].treeHash !== hash) delete m.deleted[d.name];
   hub.saveManifest(m);
   result.downloads.push({ name: d.name, reason: d.reason, hash: hash.slice(0, 12) });
 }
 
-/** 合并台账：远端条目为底，只让本机落过盘的事实（上传/下载/孤儿/删除）改写它，最后抹掉 mounts */
+
 function mergeManifests(localManifest, remoteManifest, landed) {
   const merged = {
     version: 1,
@@ -723,40 +684,36 @@ function mergeManifests(localManifest, remoteManifest, landed) {
     deleted: { ...remoteManifest.deleted },
     updatedAt: new Date().toISOString(),
   };
-  // 墓碑合并：按 deletedAt 新者胜
+
   for (const [name, t] of Object.entries(localManifest.deleted || {})) {
     const old = merged.deleted[name];
     if (!old || !old.deletedAt || !t.deletedAt || t.deletedAt > old.deletedAt) merged.deleted[name] = t;
   }
-  // 墓碑覆盖且本机已确认删除的技能：台账条目一并移除，不然远端记着条目、文件却没了
+
   for (const name of Object.keys(merged.deleted)) {
     if (!localManifest.skills[name]) delete merged.skills[name];
   }
   for (const [name, entry] of Object.entries(localManifest.skills)) {
-    // fresh manifest 的 treeHash 已被落盘动作对齐（下载部署/上传时写入实际哈希），可信
+
     const actual = entry.treeHash;
-    // 本机还有但远端墓碑标记删除且哈希一致的：删除已被其他设备确认，不再推回去
+
     const t = merged.deleted[name];
     if (t && t.treeHash === actual) continue;
     const remoteEntry = merged.skills[name];
     if (remoteEntry) {
-      // 内容与远端一致：只对齐台账；本机版已落盘（上传完成）：覆盖远端条目；
-      // 冲突/跳过（内容不同且没上传）：保持远端条目不动
+
+
       if (actual === remoteEntry.treeHash || landed.has(name)) {
         merged.skills[name] = { ...stripForRemote(entry), treeHash: actual };
       }
     } else if (landed.has(name)) {
-      // 远端没有、本机落过盘（新技能上传/孤儿下载）才上账
+
       merged.skills[name] = { ...stripForRemote(entry), treeHash: actual };
     }
   }
   return merged;
 }
 
-// ===== 冲突裁决（去重页 remote 冲突三选一）=====
-
-// 裁决把 base 快照指到「检出冲突时的远端版本」：本机版相对 base 是更新，
-// 下次同步走「本机有更新，远端未改动」自然把本机版推上去，冲突状态解除
 function settleBase(name, remoteHash) {
   if (!remoteHash) return;
   const s = loadRemoteState();
@@ -818,7 +775,7 @@ function resolveRemoteConflict(item, choice, cfg) {
   return { ok: false, message: "未知裁决选项：" + choice };
 }
 
-/** 供同步中心复用的互斥检查：WebDAV 同步进行中时本地 sync_execute 应拒绝 */
+
 function runningHint() {
   return state.running ? "WebDAV 跨设备同步进行中，请等它结束再执行本机同步" : "";
 }

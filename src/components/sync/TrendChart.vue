@@ -30,9 +30,9 @@ const ranges = [
   { key: 365, label: "年" },
 ];
 
-// 天选择器（el-date-picker）：选中某天后进入单日（按小时）模式，清空回落近 N 天
+
 const dayModel = ref<string | null>(props.day || "");
-// 今天 0 点之前的都可选（含今天），明天起禁用
+
 function disableFuture(d: Date) {
   const n = new Date();
   return d.getTime() > new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
@@ -45,8 +45,6 @@ watch(
   }
 );
 
-/** 补齐连续日期序列：单日模式直接用后端已补齐的 24 小时数据（date="HH:00"）；
- *  多天模式从 (today - range + 1) 到 today，保证最右侧严格为最新时间（今天），空缺日补 0 保证曲线均匀 */
 const completeData = computed(() => {
   if (props.day) {
     return props.data.map((d) => ({
@@ -91,11 +89,11 @@ const modelNames = computed(() =>
     .filter((model) => completeData.value.some((d) => Number(d.models?.[model] || 0) > 0))
 );
 
-// 图表切换：汇总（总量曲线 + 白色虚线缓存命中率）/ 按模型（各模型分色曲线）
+
 const view = ref<"total" | "models">("total");
 const showLegend = computed(() => (view.value === "models" ? modelNames.value.length > 0 : true));
 const isDay = computed(() => !!props.day);
-// 所选时间段 token 总用量（多天=近 N 天合计，单日=当天合计；completeData 空缺日按 0 补齐，不会虚增）
+
 const rangeTotal = computed(() => completeData.value.reduce((s, d) => s + (d.total || 0), 0));
 
 function render() {
@@ -105,19 +103,19 @@ function render() {
   const gridColor = css.getPropertyValue("--border").trim() || "rgba(15,23,42,0.08)";
   const textColor = css.getPropertyValue("--text-3").trim() || "#94a3b8";
   const dataset = completeData.value;
-  // 缓存命中率数值（0~100，1 位小数），曲线与右轴上下限共用
+
   const hitValues = dataset.map((d) => Math.round((d.cacheHitRate || 0) * 1000) / 10);
-  // 右轴上下限：数据极值不直接贴边——上下各让出 max(跨度*20%, 2) 个百分点再向外取整，
-  // 并夹在 0~100 内，曲线因此悬浮在图中部而非顶满上下边框
+
+
   let hMin = hitValues.length ? Math.min(...hitValues) : 0;
   let hMax = hitValues.length ? Math.max(...hitValues) : 100;
   if (hMin === hMax) { hMin -= 1; hMax += 1; }
   const hPad = Math.max((hMax - hMin) * 0.2, 2);
   const hitAxisMin = Math.max(0, Math.floor(hMin - hPad));
   const hitAxisMax = Math.min(100, Math.ceil(hMax + hPad));
-  // 缓存命中率曲线配色：深色背景白虚线，浅色背景深灰（白色在明亮背景不可见）
+
   const hitColor = app.isDark ? "#ffffff" : "#4b5563";
-  // 单日模式 x 轴标签为小时（"HH:00" → "HH时"），多天为 "MM-DD"
+
   const xLabels = dataset.map((d) => (isDay.value ? d.date.slice(0, 2) + "时" : d.date.slice(5)));
 
   chart.clear();
@@ -164,8 +162,8 @@ function render() {
         splitLine: { lineStyle: { color: gridColor } },
       },
       {
-        // 缓存命中率右轴：显式给带留白的上下限。scale:true 只保证取整到好看刻度，
-        // 极值恰好落在刻度线上时（93、98 这类整数）轴范围就等于数据极值，曲线顶满上下边
+
+
         type: "value",
         min: hitAxisMin,
         max: hitAxisMax,
@@ -178,8 +176,8 @@ function render() {
       view.value === "total"
         ? [
             {
-              // 顶层 color 必须显式声明：legend 色块取 series 主色而非 lineStyle.color，
-              // 不设会回退 ECharts 默认调色盘（蓝色），出现「绿线蓝块」
+
+
               name: "总量",
               type: "line",
               color: accent,
@@ -195,7 +193,7 @@ function render() {
               },
             },
             {
-              // 缓存命中率虚线：hitColor 按主题取白/深灰
+
               name: "缓存命中率",
               type: "line",
               color: hitColor,
@@ -227,7 +225,7 @@ function render() {
       itemWidth: 10,
       itemHeight: 10,
       itemGap: 16,
-      // 翻页箭头默认 10px 太小难点按：放大到 15，箭头取正文色保证两主题下都醒目，禁用态取边框色以示不可点
+
       pageIconSize: 15,
       pageIconColor: textColor,
       pageIconInactiveColor: gridColor,
@@ -309,9 +307,7 @@ watch(view, () => nextTick(render));
 .trend-chart {
   height: 320px;
 }
-/* el-date-picker 模板根是 ElTooltip（trigger+teleport 多节点），父组件 scoped 的 data-v
-   落不到 .el-date-editor 根元素上，直接写 .trend-date{width} 永远命不中（Element 默认 220px）；
-   必须借 .tabs 后代 :deep 穿透，特异性 (0,3,0) 同时压过 .el-date-editor.el-input (0,2,0) */
+
 .tabs :deep(.trend-date) {
   width: 110px;
   margin-left: 4px;

@@ -8,9 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 记忆中枢「一键采纳建议」沙箱自测：解包 mtime 往返 + 批量按建议裁决全分支
-// 运行：node scripts/test-memory-conflict-batch.cjs
-// 只碰临时目录，不需要 SQLite / WebDAV / Electron
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -27,7 +25,7 @@ function ok(cond, name) {
   else { failed++; console.log(`  \u2717 ${name}`); }
 }
 
-/** 造一个只落在临时目录、依赖全打桩的 syncer */
+
 function makeSyncer(rootDir, dataDir) {
   return new MemorySync({
     rootDir,
@@ -36,7 +34,7 @@ function makeSyncer(rootDir, dataDir) {
     moduleWebdav: () => null,
     service: {
       store: {
-        // 对齐真实 store.writeAtomic 的语义：backup 时先复制出 <target>.bak.<ts>
+
         writeAtomic(rel, text, { backup = false } = {}) {
           const target = path.join(rootDir, rel);
           fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -53,7 +51,7 @@ function makeSyncer(rootDir, dataDir) {
 }
 
 async function main() {
-  // ---------- 1. 解包还原原始 mtime ----------
+
   console.log("\n[1] tarpack 解包 mtime 往返");
   {
     const src = path.join(TMP, "src");
@@ -81,7 +79,7 @@ async function main() {
     ok(fs.readFileSync(path.join(dest, "general.md"), "utf8") === "新文件内容\n", "解包内容未受影响");
   }
 
-  // ---------- 2. 批量按建议裁决 ----------
+
   console.log("\n[2] resolveMany 按 path 反查下标 + 失败跳过");
   const rootDir = path.join(TMP, "memory-root");
   const dataDir = path.join(TMP, "memory-data");
@@ -93,20 +91,20 @@ async function main() {
 
   const syncer = makeSyncer(rootDir, dataDir);
   syncer.state.conflicts = [
-    // a：双方都改，建议保留远端
+
     { kind: "memory", path: "a.md", note: "双方都改了", detectedAt: 1, local: { size: 9, mtime: 100, hash: "ha" }, remote: { size: 9, mtime: 200, hash: "hA" }, localText: "本地A", remoteText: "远端A" },
-    // b：本地有 / 远端已删，建议保留本地
+
     { kind: "memory", path: "b.md", note: "本地有 / 远端已删", detectedAt: 2, local: { size: 9, mtime: 100, hash: "hb" }, remote: null },
-    // c：远端新增 / 本地不存在，建议保留远端
+
     { kind: "memory", path: "c.md", note: "远端新增 / 本地不存在", detectedAt: 3, local: null, remote: { size: 9, mtime: 300, hash: "hc" }, remoteText: "远端C" },
   ];
 
-  // 故意乱序提交，并混入两条不合法项，验证按 path 定位而不是按下标
+
   const res = await syncer.resolveMany([
     { path: "c.md", decision: "keepRemote" },
-    { path: "ghost.md", decision: "keepLocal" },   // 队列里不存在
+    { path: "ghost.md", decision: "keepLocal" },
     { path: "a.md", decision: "keepRemote" },
-    { path: "a.md", decision: "keepBoth" },         // 批量只允许两档，应判参数不完整
+    { path: "a.md", decision: "keepBoth" },
     { path: "b.md", decision: "keepLocal" },
   ]);
 
@@ -126,7 +124,7 @@ async function main() {
   ok(fs.readdirSync(rootDir).some((f) => f.startsWith("a.md.bak.")), "「保留远端」覆盖前本地版本备份为 .bak（带时间戳）");
   ok(syncer.state.baseline["a.md"] && syncer.state.baseline["a.md"].hash, "裁决后基线已回写（下一轮同步不会把同一条再判成冲突）");
 
-  // ---------- 3. 裁决后队列已空 → 再点一次必须明确报「已被处理」而不是静默成功 ----------
+
   console.log("\n[3] 幂等/重入");
   const again = await syncer.resolveMany([{ path: "a.md", decision: "keepRemote" }]);
   ok(again.resolved === 0 && again.failed.length === 1, "队列已空时再裁决 → 0 成功 1 失败，不谎报成功");

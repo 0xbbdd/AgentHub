@@ -8,15 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// Qoder 签名器结构提取自测（issue #119 / #147）
-// 运行：node scripts/test-qoder-signer-extract.cjs
-// 只测纯函数（pickByStructure / patchText）——不读客户端、不加载 wasm、不联网。
-//
-// 背景：客户端升级后 obf 的打包结构一变，通用提取就会五缺四（issue #119 的原文）。
-// 但真正失配的往往不是「结构彻底变了」，而是引号类型、容器字段数量这类无关语义的细节。
-// 本闸用**构造的最小结构**覆盖这些宽容路径，另有一条：本机装了 Qoder 时，
-// 对真实 obf 的提取结果必须与基线逐字一致（防止放宽正则反而把已知结构带偏）。
-// #147 追加：末尾 worker 启动入口必须被中和——不中和会在 import 时 process.exit（应用闪退）。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -37,7 +29,7 @@ function ok(cond, msg, got) {
   }
 }
 
-/** 子进程 import 补丁并 initGlue：worker 入口没中和干净，进程会在 1.2s 内 exit */
+
 function smokeImport(patched, tag) {
   const file = path.join(os.tmpdir(), `agenthub-signer-smoke-${tag}-${process.pid}.mjs`);
   fs.writeFileSync(file, patched, "utf8");
@@ -54,16 +46,10 @@ function smokeImport(patched, tag) {
     "}",
   ].join("\n");
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", code, pathToFileURL(file).href], { timeout: 20000, encoding: "utf8" });
-  try { fs.unlinkSync(file); } catch { /* 清理失败不影响断言 */ }
+  try { fs.unlinkSync(file); } catch {   }
   return r;
 }
 
-/**
- * 构造一段最小可提取结构。options：
- *   quote    —— wasm 字面量的引号类型（" / ' / `）
- *   longGlue —— 胶水容器里塞 1200 字符冗余字段（旧正则的 [^{}]{0,800} 会失配）
- *   noProfile—— 不写 ProfileEncryptor（旧路径①必失配，只能走 glueVar 反查）
- */
 function build(opt) {
   const o = opt || {};
   const q = o.quote || '"';
@@ -115,7 +101,7 @@ console.log("\n[5] 组合最坏情况：单引号 + 长容器 + 无 ProfileEncry
   const n = signer.pickByStructure(build({ quote: "'", longGlue: true, noProfile: true }));
   const missing = ["wasmVar", "loaderWasm", "glueVar", "loaderGlue", "initAsync"].filter((k) => !n[k]);
   ok(missing.length === 0, "五项必需特征全部取到（旧实现此处五缺四）", missing);
-  // patchText 必须能据此生成完整补丁，而不是抛「结构变化」
+
   let patched = "";
   try {
     patched = signer.patchText(build({ quote: "'", longGlue: true, noProfile: true }));
@@ -141,7 +127,7 @@ console.log("\n[6] 真的缺特征时，仍如实抛错并带诊断");
 
 console.log("\n[7] 末尾 worker 启动入口必须被中和（三种现网收尾形态，issue #147 闪退）");
 {
-  // 最小可提取结构 + 假 wasm init：只验证「末尾入口被裁掉、模块仍能 import」。
+
   const base = [
     'var W1="AGFzbQEAAAA";',
     "var G1={ok:1};",

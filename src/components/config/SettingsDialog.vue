@@ -8,9 +8,7 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 全局设置弹窗：左下角设置按钮打开。通用 / WebDAV 同步 / 同步时间 / 数据与备份四块，
-     左列模块按钮点击切换，右侧内容定高滚动（弹窗大小固定，不随内容长高）；
-     各模块自己的配置不在弹窗里，在对应板块右上「配置」按钮切换的配置页中 -->
+
 <script setup lang="ts">
 import { ref, watch } from "vue";
 import { useAppStore } from "../../stores/app";
@@ -22,7 +20,7 @@ import ConfigDataSection from "./ConfigDataSection.vue";
 
 const app = useAppStore();
 
-/** 模块懒挂载：首次切到才挂载（配置拉取 / 状态探测不白跑），之后 v-show 保活 */
+
 const visited = ref<Record<string, boolean>>({});
 watch(
   () => (app.settingsOpen ? app.settingsTab : ""),
@@ -80,7 +78,7 @@ watch(
 .settings-dialog {
   max-width: calc(100vw - 48px);
 }
-/* 弹窗体定高：左列按钮 + 右列内容都在这个高度里，内容超出由右列自己滚 */
+
 .settings-dialog :deep(.el-dialog__body) {
   padding: 14px 16px 16px;
 }
@@ -149,7 +147,7 @@ watch(
   color: var(--accent-strong);
   opacity: 0.75;
 }
-/* 右列内容：定高内滚；cfg-sec 的纵向节奏在这里生效 */
+
 .sd-scroll {
   min-width: 0;
   overflow-y: auto;

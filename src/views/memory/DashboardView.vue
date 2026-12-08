@@ -14,8 +14,8 @@
   https://github.com/0xbbdd/AgentHub
   本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
 -->
-<!-- 记忆中枢 · 仪表盘：4 张 KPI + 增长趋势 + Agent 连接状态 + 实时记忆流 + 系统健康（一行结论）+ AI 花费
-     重动作（同步 / 重建索引 / 生成画像）不常驻在这里——各自页面有入口，索引异常时才出现「一键修复」 -->
+
+
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { toast as ElMessage } from "../../utils/toast";
@@ -43,18 +43,16 @@ const trendRaw = ref<{ day: string; count: number }[]>([]);
 const trendRange = ref(30);
 const recent = ref<MemoryRow[]>([]);
 const agents = ref<MemoryAgentCard[]>([]);
-/** 列表排序与「Agent 接入」页同一套：已接入在前、其余默认序、「通用（~/.agents）」垫底 */
+
 const sortedAgents = computed(() => sortAgentCards(agents.value));
 const healthOpen = ref(false);
 const lastSyncAt = ref(0);
 const busy = ref("");
 
-/* 健康数据源统一收口到 store.diagnose（仪表盘/索引页/事件回流共用同一口径，不再各自 RPC） */
+
 const healthy = computed(() => mem.diagnose);
 const healthyOk = computed(() => mem.indexHealthy);
 
-/** KPI 只留四张：记了多少 / 谁在用 / 今天记了没 / 有没有要点头的事。
-    项目数并进「记忆总数」副行；索引一致率不是用户的决定项 —— 异常时上面出提示条 */
 const kpi = computed(() => {
   const s = mem.stats;
   return [
@@ -90,9 +88,6 @@ const kpi = computed(() => {
   ];
 });
 
-/** 区间窗口内的逐日序列：从（今天 − 区间 + 1）到今天连续补齐、库里没有记录的日子补 0
-    （与「用量趋势」的 completeData 同口径，最右侧严格是今天、曲线均匀）；
-    区间与数据在 loadTrend 里一起落地，所以这里的窗口长度与 trendRaw 覆盖的区间恒等 */
 const trendPoints = computed(() => {
   const counts = new Map(trendRaw.value.map((d) => [d.day, d.count]));
   const list: { day: string; count: number }[] = [];
@@ -107,14 +102,14 @@ const trendPoints = computed(() => {
   return list;
 });
 
-/** 取某区间的逐日新增；取到才切区间——失败就停在原区间，免得出现「标签写一年、图里只有 30 天」 */
+
 async function loadTrend(days: number) {
   try {
     const hm = await api.memoryHeatmap(days);
     trendRaw.value = hm.days;
     trendRange.value = days;
   } catch {
-    /* 保留旧值 */
+
   }
 }
 
@@ -125,24 +120,24 @@ async function refresh() {
     const r = await api.memoryRecent({ days: 7, limit: 20 });
     recent.value = r.rows;
   } catch {
-    /* 保留旧值 */
+
   }
   try {
     const list = await api.memoryAgentsList();
     agents.value = list.agents;
   } catch {
-    /* 保留旧值 */
+
   }
   await mem.refreshDiagnose();
   try {
     const st = await api.memorySyncStatus();
     lastSyncAt.value = st.lastSyncAt || 0;
   } catch {
-    /* 保留旧值 */
+
   }
 }
 
-/** 索引异常时的「一键修复」：store.fixIndex 统一实现（与索引页用同一份），收敛才报成功 */
+
 async function repairIndex() {
   busy.value = "repair";
   try {
@@ -164,34 +159,32 @@ function goto(page: string) {
     mem.gotoReview();
     return;
   }
-  // 去浏览页时明确落到列表视图：浏览页是保活的，不指定视图会停在用户上次看的那个视图上
+
   if (page === "browse") mem.browseViewHint = "list";
   app.setPage(page);
 }
 
-/** 模型与网关现为配置页的子板块：先留跳转提示（配置页消费后清空），再进配置页 */
+
 function openModels() {
   mem.configTabHint = "__models__";
   app.openModuleConfig();
 }
 
 let offEvent: (() => void) | undefined;
-// 只对会改变卡片内容的事件全量刷新：watcher 每改一个文件就发 index 事件，
-// 不挡的话批量写入/导入时仪表盘每次连发 5 个 IPC（事件风暴）。
-// index 完成事件（running:false，带诊断快照）单独处理：只更新健康结论，触发不了全量刷新风暴
+
 const REFRESH_TYPES = new Set(["memory-new", "deleted", "supersede", "config-changed", "bridge", "conflict", "sync", "root-changed"]);
-// 事件合流：watcher 每改一个文件就发 memory-new，批量写入/导入时逐事件全量 refresh（6+ 串行 IPC）
-// 会把主线程打满；合流后同刻只在跑一次、间隔内合并为末尾一次
+
+
 const scheduleRefresh = coalesceAsync(refresh, 1500);
 onMounted(async () => {
   await refresh();
   offEvent = api.onUpdateEvent((e) => {
     const p = e as { event?: string; type?: string; running?: boolean };
     if (p.event !== "memory") return;
-    // 页面 v-show 保活：隐藏时事件照收，但不做全量刷新（切回时 watch(active) 会补一次）
+
     if (!active.value) return;
     if (REFRESH_TYPES.has(p.type || "")) scheduleRefresh();
-    // index 完成事件的诊断快照已由 store.onEvent 落进 mem.diagnose，本页 computed 自动跟随，无需再处理
+
   });
 });
 onUnmounted(() => {
@@ -206,7 +199,7 @@ watch(active, (v) => {
 
 <template>
   <div class="memory-scope" :class="{ 'is-active': active }">
-    <!-- 模块未启用/读取失败时整页只渲染空态（原来在模板末尾，会先闪一屏「-」骨架） -->
+
     <EmptyState
       v-if="mem.loadError"
       title="记忆中枢未启用"
@@ -223,10 +216,10 @@ watch(active, (v) => {
       </div>
     </div>
 
-    <!-- 首启新手引导：记忆总数 0 时提示 3 步上手 -->
+
     <MemFirstRun />
 
-    <!-- 索引异常才出现的提示条（正常时完全不占位置）；修复 = 按目录重算，不动记忆文件 -->
+
     <div v-if="healthy && !healthyOk" class="mem-banner">
       ⚠️ 索引与记忆文件不一致（孤儿行 {{ healthy.orphan }} · 未索引 {{ healthy.unindexed }} · 断链 {{ healthy.broken }}）
       <span class="b-grow"></span>
@@ -263,7 +256,7 @@ watch(active, (v) => {
           Agent 连接状态
           <span class="mem-hint">{{ agents.length }} 个已接入 · {{ mem.verifiedAgents }} 个真实调用过</span>
         </div>
-        <!-- 定高滚动：后续接入的 Agent 变多时列表自己滚，不把卡片越撑越高 -->
+
         <div v-if="agents.length" class="mem-scroll mem-scroll-sm">
           <div v-for="a in sortedAgents" :key="a.id" class="mem-chain-node" style="cursor: pointer" @click="goto('agents')">
             <span class="mem-dot" :class="a.beat ? 'ok' : a.injected ? 'warn' : 'bad'"></span>
@@ -284,8 +277,8 @@ watch(active, (v) => {
           <span class="mem-hint">近 7 天 · 显示 5 条，更多可滚动</span>
           <MemHelp text="最近写入的记忆（新写入的自动置顶并高亮）。这里固定显示 5 条的高度，超过的部分在卡内滚动——保证它与右侧「系统健康」卡片高度齐平，页面不被记忆条数顶长。" />
         </div>
-        <!-- 定高 5 条：高度由 CSS 的 --mem-stream-rows 决定（见 styles/memory.css），
-             超出在卡内滚动，卡片不再随条数增高 -->
+
+
         <div v-if="recent.length" class="mem-scroll mem-scroll-rows-5">
           <div
             v-for="r in recent"
@@ -309,7 +302,7 @@ watch(active, (v) => {
         <div v-else class="mem-empty">还没有记忆。让 Agent 调用 <code>memory_write</code>，或在「记忆浏览」手动新建。</div>
       </div>
 
-      <!-- 系统健康：默认只显示一行结论 + 修复入口；指标/桥状态/断链等明细全部收进「明细」折叠区 -->
+
       <div class="mem-card">
         <div class="mem-card-title">
           系统健康
@@ -349,7 +342,7 @@ watch(active, (v) => {
       </div>
     </div>
 
-    <!-- AI 花费：原「自动化成本」与「模型调用统计」是同一件事，合并为一张卡 -->
+
     <div class="mem-card">
       <div class="mem-card-title">
         AI 花费
@@ -362,9 +355,9 @@ watch(active, (v) => {
       <LlmUsagePanel compact />
     </div>
 
-    <!-- 更多扩展功能（深层画像/Agent接入/检索索引/自动化/导入/WebDAV） -->
+
     <MemMorePanel />
-    <!-- 记忆详情抽屉由 App.vue 全局常驻挂载（绑 store.detailDrawerOpen），这里不再重复挂一个死实例 -->
+
     </template>
   </div>
 </template>

@@ -1,6 +1,4 @@
-<!-- 设置弹窗 · 通用：外观（主题）+ 模块顺序 + 应用行为（自启 / 托盘）+ 软件更新 + 关于（含免责声明）
-     各模块的操作设置在对应模块右上「配置」按钮切换的配置页里；
-     更新通知 / 托盘跳转经 app.configFocusUpdate 滚动并高亮更新卡片 -->
+
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { ElMessageBox } from "element-plus";
@@ -19,26 +17,26 @@ async function refresh() {
   try {
     version.value = "v" + (await api.getAppVersion());
   } catch {
-    /* 取不到就用默认 */
+
   }
   try {
     dataDir.value = await api.getDataDir();
   } catch {
-    /* 浏览器预览无数据目录 */
+
   }
   try {
     isPortable.value = await api.getIsPortable();
   } catch {
-    /* 浏览器预览走 mock */
+
   }
   try {
     update.value = await api.getUpdateStatus();
   } catch {
-    /* 浏览器预览走 mock */
+
   }
 }
 
-// ===== 软件更新（状态由主进程 updater.cjs 维护，经 get_update_status 拉取 + update:event 推送）=====
+
 const update = ref<UpdateStatus>({
   status: "idle",
   isPortable: false,
@@ -49,19 +47,17 @@ const update = ref<UpdateStatus>({
   message: "",
 });
 const updateCard = ref<HTMLElement | null>(null);
-const highlight = ref(false); // 通知/托盘跳转时闪一下，指明看哪里
+const highlight = ref(false);
 let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 
 const updateBusy = computed(() => update.value.status === "checking" || update.value.status === "downloading");
 
-// 手动检查/下载/安装的结果只经返回值回流（不经事件），红点状态在这里同步一份；
-// downloading/error 不动红点（下载中的回落由事件侧处理，error 保留提醒）
 watch(() => update.value.status, (st) => {
   if (st === "available" || st === "downloaded") app.updateAvailable = true;
   else if (st === "up-to-date" || st === "idle") app.updateAvailable = false;
 });
 
-/** 状态行文案：按状态给一句人能读懂的话 */
+
 const updateStateText = computed(() => {
   const s = update.value;
   switch (s.status) {
@@ -82,11 +78,11 @@ const updateStateText = computed(() => {
   }
 });
 
-/** 仅在设置弹窗 · 通用可见时刷新数据（版本 / 数据目录 / 更新状态保持最新） */
+
 const active = computed(() => app.settingsOpen && app.settingsTab === "general");
 watch(active, (v) => { if (v) refresh(); }, { immediate: true });
 
-/** 通知 / 托盘点击「发现新版本」：App.vue 已切到通用分类并自增信号，这里滚到更新卡片 */
+
 watch(
   () => app.configFocusUpdate,
   async (n) => {
@@ -105,26 +101,26 @@ async function scrollToCard() {
   highlightTimer = setTimeout(() => (highlight.value = false), 1600);
 }
 
-// ===== 更新操作（结果由主进程事件回流，这里只用返回值兜住无事件的边界）=====
+
 async function doCheck() {
   try {
     update.value = await api.checkUpdate();
   } catch {
-    /* 失败态由主进程 error 事件给出 */
+
   }
 }
 async function doDownload() {
   try {
     update.value = await api.downloadUpdate();
   } catch {
-    /* 同上 */
+
   }
 }
 async function doInstall() {
   try {
     update.value = await api.installUpdate();
   } catch {
-    /* 同上 */
+
   }
 }
 async function clearCacheAndRetry() {
@@ -132,7 +128,7 @@ async function clearCacheAndRetry() {
     update.value = await api.clearUpdateCache();
     await doCheck();
   } catch {
-    /* 失败态由主进程事件给出 */
+
   }
 }
 function openReleases() {
@@ -142,13 +138,11 @@ function openRepo() {
   api.openRepoPage().catch(() => {});
 }
 
-/** 自动检查开关：v-model 已改框架配置，这里只管落盘；主进程每轮检查前读盘故即时生效 */
+
 async function setAutoCheck() {
   await app.save();
 }
 
-/** 应用行为开关（自启 / 托盘）：v-model 已改框架配置，这里只管落盘；
-    save_config 后端会 applyAutoStart，开机自启即时生效，托盘行为关窗时实时读盘 */
 async function toggleAppBehavior() {
   await app.save();
 }
@@ -165,13 +159,13 @@ const autoStartDisabledReason = computed(() =>
 const trayDisabledReason = computed(() => featureDisabledReason("desktop.tray"));
 const shortcutDisabledReason = computed(() => featureDisabledReason("desktop.global-shortcut"));
 
-/** 未开托盘常驻时轻量模式无意义（关窗本来就释放界面）—— 置灰并说明理由，而不是点了没反应 */
+
 const lightweightDisabledReason = computed(() => {
   if (trayDisabledReason.value) return trayDisabledReason.value;
   return app.config.schedule.minimizeToTray ? "" : "已关闭「关闭最小化到托盘」：关窗本身就会释放界面，无需轻量模式";
 });
 
-/** 轻量模式开关：开启前确认一次（重建窗口有秒级等待，且会重置界面内的临时状态） */
+
 async function toggleLightweightMode(v: string | number | boolean | undefined) {
   if (v !== true) {
     app.config.schedule.lightweightMode = false;
@@ -186,18 +180,18 @@ async function toggleLightweightMode(v: string | number | boolean | undefined) {
       { confirmButtonText: "开启", cancelButtonText: "取消", type: "warning" }
     );
   } catch {
-    return; // 用户取消：不开启
+    return;
   }
   app.config.schedule.lightweightMode = true;
   await toggleAppBehavior();
 }
 
-/** 外观切换（与左栏亮暗按钮同源） */
+
 function setTheme(v: string | number | boolean | undefined) {
   if (v === "dark" || v === "light") app.setTheme(v);
 }
 
-/** 模块顺序上移 / 下移一位（顺序落盘由 store 负责） */
+
 function move(idx: number, dir: -1 | 1) {
   const order = app.config.moduleOrder.slice();
   const to = idx + dir;
@@ -206,7 +200,7 @@ function move(idx: number, dir: -1 | 1) {
   app.setModuleOrder(order);
 }
 
-// ===== 板块启停开关（issue #91 轻量模式）：走主进程唯一写入口，切换即停后台设施 =====
+
 const toggling = ref("");
 const moduleMsg = ref("");
 
@@ -240,8 +234,8 @@ async function toggleModule(mod: { key: string; enabled: boolean }) {
   }
 }
 
-// ===== 模块顺序拖拽排序：拖过哪行实时换位（左栏顺序同步预览），松手统一落盘 =====
-const dragIndex = ref(-1); // 拖动行当前所在下标（随换位实时更新）
+
+const dragIndex = ref(-1);
 const dragOriginal = ref("");
 
 function onDragStart(i: number, e: DragEvent) {
@@ -258,7 +252,7 @@ function onDragEnter(i: number) {
   const order = app.config.moduleOrder.slice();
   const [item] = order.splice(from, 1);
   order.splice(i, 0, item);
-  app.config.moduleOrder = order; // 拖动中只做本地预览，dragend 统一落盘
+  app.config.moduleOrder = order;
   dragIndex.value = i;
 }
 function onDragOver(i: number, e: DragEvent) {
@@ -268,7 +262,7 @@ function onDragOver(i: number, e: DragEvent) {
 }
 function onDragEnd() {
   if (dragIndex.value >= 0 && dragOriginal.value !== app.config.moduleOrder.join()) {
-    void app.save(); // 顺序已在拖动中写入 config.moduleOrder，这里只补落盘
+    void app.save();
   }
   dragIndex.value = -1;
 }
@@ -277,11 +271,11 @@ async function openDataDir() {
   try {
     await api.openDataDir();
   } catch {
-    /* 浏览器预览无此能力 */
+
   }
 }
 
-// ===== 免责声明（关于卡内点击弹出；滚动长文，点「我已知晓」关闭）=====
+
 const disclaimerOpen = ref(false);
 const DISCLAIMER: { h: string; p: string[] }[] = [
   {
@@ -330,24 +324,15 @@ const DISCLAIMER: { h: string; p: string[] }[] = [
   },
 ];
 
-// ===== 全局快捷键（默认 Alt+`，两键）=====
-// 校验口径与后端一致（功能键+字符键），但**前端先拦一道**：非法值即时红字提示，
-// 不让用户提交后才由后端拒绝（后端仍是权威，两边都校验）。
-// 注意：前端只能做语法校验；「是否已被别的程序占用」只有主进程注册时才知道，
-// 故冲突提示走系统气泡（见 shortcut.cjs 的 createRegistrar）。
 const shortcutDraft = ref("");
 const shortcutMsg = ref<{ ok: boolean; text: string } | null>(null);
 const shortcutBusy = ref(false);
 
-/** 是否桌面端：全局快捷键依赖窗口与 Electron 的 globalShortcut，
- *  Web/容器端（NAS）没有这些能力，该设置项必须隐藏而不是让用户点了没反应 */
 const isDesktop = computed(() => api.isElectron());
 
 const MODS = ["Ctrl", "Alt", "Shift", "Super"];
 const KEY_ALIASES: Record<string, string> = {
-  // ~ → ` ：与后端 shortcut.cjs 同口径（此表两边必须一致）。
-  // ~ 在标准键盘要 Shift+`，Electron 会当成**三键**组合 —— 用户按两键没反应。
-  // 故统一归一成不带 Shift 的 ` 键，保证「按两键」即可触发。
+
   "~": "`", "`": "`", "-": "-", "=": "=", "[": "[", "]": "]", "\\": "\\",
   ";": ";", "'": "'", ",": ",", ".": ".", "/": "/",
   space: "Space", tab: "Tab", enter: "Enter", return: "Enter",
@@ -357,7 +342,7 @@ const KEY_ALIASES: Record<string, string> = {
   plus: "Plus", numpadadd: "numadd", numpadsub: "numsub",
 };
 
-/** 与 backend/shortcut.cjs 的 normalize 同口径（保持两边规则一致，改一处要改两处） */
+
 function normalizeShortcut(input: string): { ok: boolean; accelerator?: string; message?: string } {
   const raw = String(input || "").trim();
   if (!raw) return { ok: false, message: "快捷键不能为空（留空表示不启用快捷键）" };
@@ -386,7 +371,7 @@ function normalizeShortcut(input: string): { ok: boolean; accelerator?: string; 
   return { ok: true, accelerator: [...MODS.filter((m) => mods.includes(m)), key].join("+") };
 }
 
-/** 保存快捷键：前端校验 → 落盘（主进程注册时才知道是否冲突，冲突会弹系统气泡） */
+
 async function saveShortcut() {
   const v = normalizeShortcut(shortcutDraft.value);
   if (!v.ok) {
@@ -404,7 +389,7 @@ async function saveShortcut() {
   }
 }
 
-/** 清空 = 不启用快捷键 */
+
 async function clearShortcut() {
   shortcutBusy.value = true;
   try {
@@ -417,14 +402,14 @@ async function clearShortcut() {
   }
 }
 
-// 主进程推送的更新状态变化（下载进度等实时回流）
+
 let offUpdate: (() => void) | undefined;
 onMounted(() => {
-  // 快捷键输入框初值 = 当前配置（用户直接看到现在生效的是哪个键）
+
   shortcutDraft.value = app.config.schedule.shortcutToggle || "";
   offUpdate = api.onUpdateEvent((e) => {
     const { event, ...state } = e as UpdateEvent;
-    // 只消费更新器的 state 事件，忽略 proxy/memory/webdav/usage-*/config-changed/module-toggled 等同通道事件
+
     if (event !== "state") return;
     update.value = state;
   });
@@ -491,7 +476,7 @@ onUnmounted(() => {
       <div v-if="moduleMsg" class="set-desc" style="margin-top: 8px; color: var(--err)">{{ moduleMsg }}</div>
     </div>
 
-    <!-- 应用行为：窗口级设置（原在技能仓库与用量统计的设置里，归位到框架通用设置） -->
+
     <div class="card">
       <div class="set-row">
         <div class="set-info">
@@ -521,7 +506,7 @@ onUnmounted(() => {
           @click="!trayDisabledReason && (app.config.schedule.minimizeToTray = !app.config.schedule.minimizeToTray, toggleAppBehavior())"
         ></div>
       </div>
-      <!-- 全局快捷键：桌面专属（Web/容器端无全局快捷键概念） -->
+
       <div v-if="isDesktop" class="set-row">
         <div class="set-info">
           <div class="set-name">全局快捷键（唤起 / 收起界面）</div>
@@ -546,7 +531,7 @@ onUnmounted(() => {
           <el-button size="small" :disabled="shortcutBusy || !app.config.schedule.shortcutToggle" @click="clearShortcut">清除</el-button>
         </div>
       </div>
-      <!-- 轻量模式：桌面专属（Web/容器端没有窗口，开关无意义，故整体不渲染） -->
+
       <div v-if="isDesktop" class="set-row">
         <div class="set-info">
           <div class="set-name">轻量模式（关窗释放界面内存）</div>
@@ -586,8 +571,8 @@ onUnmounted(() => {
           <div v-else-if="update.isPortable" class="set-desc">便携版为免安装单文件，无法自动覆盖，检测到新版后请到 Releases 手动替换</div>
         </div>
         <div class="upd-actions">
-          <!-- 三个按钮仅在 available/downloaded 态渲染（即「检测到新版本」），红点随按钮出现即代表有待处理更新；
-               红点用 .dot-host 包一层承载定位，避免按钮溢出裁剪红点 -->
+
+
           <span v-if="update.status === 'available' && !update.isPortable" class="dot-host">
             <button class="btn btn-cta" @click="doDownload">下载更新</button>
             <span class="dot-ping"></span>
@@ -664,7 +649,7 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 免责声明：文档型弹窗（仅此与帮助保留弹窗形态），内容超长时弹窗内滚动 -->
+
     <el-dialog v-model="disclaimerOpen" class="disclaimer-dialog" width="560px" align-center append-to-body>
       <template #header>
         <div>
@@ -687,17 +672,17 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-/* 便携版禁用的开机自启开关：置灰且不响应 */
+
 .switch.disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
-/* 只有标题的设置行：不留底部内边距，让下面的 rows 贴上来 */
+
 .set-row-head {
   padding-bottom: 2px;
   border-bottom: none;
 }
-/* 模块顺序拖拽排序：抓手光标 + 拖动中的行半透明 */
+
 .rows .row {
   cursor: grab;
 }
@@ -709,12 +694,12 @@ onUnmounted(() => {
   font-size: 13px;
   color: var(--text-3);
 }
-/* 通知/托盘跳转进来的落点提示：高亮一圈，1.6 秒后自行退去 */
+
 .card.flash {
   border-color: var(--accent-line);
   box-shadow: 0 0 0 3px var(--accent-dim);
 }
-/* 版本迁移标签：复用 el-tag，仅补左间距 */
+
 .upd-ver {
   margin-left: 8px;
 }
@@ -727,7 +712,7 @@ onUnmounted(() => {
   gap: 8px;
   flex-shrink: 0;
 }
-/* 快捷键的编辑区：输入框 + 按钮横排，靠右不换行 */
+
 .sc-edit {
   display: flex;
   align-items: center;
@@ -737,14 +722,14 @@ onUnmounted(() => {
 .sc-input {
   width: 168px;
 }
-/* 校验反馈：成功绿、失败红（与全局语义色一致） */
+
 .sc-ok {
   color: var(--ok, #3ecf8e);
 }
 .sc-err {
   color: var(--danger, #f56c6c);
 }
-/* 描述里的按键示例：等宽、淡底，与正文区分 */
+
 .set-desc code {
   padding: 1px 5px;
   border-radius: 4px;
@@ -752,8 +737,8 @@ onUnmounted(() => {
   font-family: var(--mono, ui-monospace, monospace);
   font-size: 0.94em;
 }
-/* 更新按钮组的红点定位由 .dot-host 承载（global.css 的 .dot-ping/.dot-host），
-   避免按钮自身的溢出裁剪把红点角裁掉 */
+
+
 .upd-notes {
   margin: 2px 0 10px;
   border: 1px solid var(--line);
@@ -768,7 +753,7 @@ onUnmounted(() => {
   color: var(--text-2);
   border-bottom: 1px solid var(--line);
 }
-/* 限高内滚：更新说明可能有十几行，不能撑长页面 */
+
 .upd-notes-body {
   max-height: 148px;
   overflow: auto;
@@ -780,7 +765,7 @@ onUnmounted(() => {
   word-break: break-word;
 }
 
-/* ===== 免责声明弹窗 ===== */
+
 .disclaimer-dialog {
   max-width: calc(100vw - 48px);
 }
@@ -819,7 +804,7 @@ onUnmounted(() => {
   color: var(--text-3);
   text-align: right;
 }
-/* 板块启停开关：切换进行中半透明防连点 */
+
 .switch.busy {
   opacity: 0.5;
   pointer-events: none;

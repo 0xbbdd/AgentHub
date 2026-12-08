@@ -8,10 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-/**
- * B 项（检索审计 recall_log）功能验证：临时库 + 真实 search 路径，跑完自删。
- * 用法：node tools/verify/m-recall.cjs
- */
+
 "use strict";
 
 const os = require("os");

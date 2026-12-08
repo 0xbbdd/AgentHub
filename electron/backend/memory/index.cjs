@@ -15,15 +15,13 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 模块编排层：装配 配置/存储/索引/检索/接入服务，注册全部 memory_* IPC，广播 memory 事件。
-// 与其它三大模块平级且可剥离：卸载时删掉 memory/ 目录 + 六处框架触点即可，互不影响。
 "use strict";
 
 const fs = require("fs");
 const path = require("path");
 
 let electron = null;
-try { electron = require("electron"); } catch { /* 纯 Node 自测环境 */ }
+try { electron = require("electron"); } catch {   }
 
 const configMod = require("../config.cjs");
 const { roamingAppData, localAppData } = require("../platform-paths.cjs");
@@ -46,9 +44,9 @@ const profileCache = require("./profile-cache.cjs");
 let service = null;
 let memCfg = null;
 let httpApi = null;
-let booting = false; // boot 重入闸（异步启动期间防连点）
+let booting = false;
 let access = null;
-/** 启动延后任务的定时器句柄：shutdown 时统一取消 */
+
 let bootTimers = [];
 let watcher = null;
 let watchTimer = null;
@@ -76,24 +74,18 @@ function handle(fn) {
   };
 }
 
-// 事件广播（app:event，event: "memory"）——与 proxy/events.cjs 同构
+
 function emit(payload) {
   if (!electron || !electron.BrowserWindow) return;
   try {
     for (const win of electron.BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) win.webContents.send("app:event", { event: "memory", ...payload });
     }
-  } catch { /* 无窗口时静默 */ }
+  } catch {   }
 }
 
-// 跨模块探测（不改 proxy 逻辑）：直接打本机网关的 /healthz，结果缓存 30 秒。
-// 网关的推理端点强制鉴权（401 invalid_api_key），所以探测结果必须一并带上主进程内可用的 Key；
-// 只探 /healthz 会让记忆任务误以为「网关在线即可调用」，最终在发请求时被 401 打回。
 let gatewayCache = { at: 0, value: { available: false, baseUrl: "", port: 0, fallbackModel: "", apiKey: "" } };
 
-/** 从反代模块已启用的 Key 中选一把供记忆任务内部调用。
- * 只在主进程解析，Key 不进入渲染层；优先无模型/渠道白名单、无配额限速的 Key，减少内部任务被限制的概率。
- * 没有可用 Key 时返回空串，由 LlmClient 给出可操作提示，而不是等网关返回裸 401。 */
 function resolveGatewayApiKey() {
   try {
     const keys = require("../proxy/store.cjs").listKeys();
@@ -109,7 +101,7 @@ function resolveGatewayApiKey() {
     usable.sort((a, b) => score(b) - score(a) || Number(a.createdAt || 0) - Number(b.createdAt || 0));
     return String(usable[0].secret || "");
   } catch {
-    // 反代模块未加载 / 数据库暂不可读时不阻塞其它来源，调用侧会提示缺少网关 Key
+
     return "";
   }
 }
@@ -120,8 +112,8 @@ async function probeGateway() {
   const framework = configMod.loadConfig();
   const port = (framework.proxy && framework.proxy.port) || 9527;
   const baseUrl = `http://127.0.0.1:${port}/v1`;
-  // fallbackModel（反代网关设置里的全局统一回退模型）必须带出去：模型池没配时 LlmClient 靠它
-  // 回退到网关号池当前模型——此前探测结果漏了这个字段，「什么都不配回退号池」实际永不生效
+
+
   const value = { available: false, baseUrl, port, fallbackModel: String((framework.proxy && framework.proxy.fallbackModel) || ""), apiKey: "" };
   let timer = null;
   try {
@@ -133,20 +125,20 @@ async function probeGateway() {
   } catch {
     value.available = false;
   } finally {
-    // fetch 在超时前就失败（如连接被拒）时也要清掉定时器，否则句柄会存活到 1.2s 后才自解
+
     if (timer) clearTimeout(timer);
   }
   gatewayCache = { at: now, value };
   return value;
 }
 
-// 同步给 LlmClient 用的网关状态（避免每次调用都 await 网络探测）
+
 function gatewaySnapshot() {
   void probeGateway();
   return gatewayCache.value;
 }
 
-// 展开 ~ 与 %ENV% 形式的路径（来源配置里普遍这么写）
+
 function expandPath(p) {
   let out = String(p || "");
   if (!out) return out;
@@ -180,12 +172,10 @@ function flatSettings() {
   return service.flat();
 }
 
-// ---------- 生命周期 ----------
-
 function init() {
   const framework = configMod.loadConfig();
-  // 启用开关唯一事实源 modules.memory.enabled（issue #91）；旧版 memory.enabled=false
-  // 已由 loadConfig 迁移进 modules，这里不再读旧字段
+
+
   if (framework.modules && framework.modules.memory && framework.modules.memory.enabled === false) {
     return { enabled: false };
   }
@@ -195,31 +185,29 @@ function init() {
   rootDir = resolveRoot();
   memCfg = new MemoryConfig(rootDir);
   memCfg.load();
-  // 仓库配置里的 root 与框架指针保持一致（首次运行写回默认值，方便用户在设置里看到）
+
   if (!memCfg.get("storage.root")) memCfg.set({ "storage.root": rootDir }, { local: true });
   service = new MemoryService(rootDir, memCfg, {
     deviceId: deviceId(),
     onEvent: (p) => emit(p),
   }).init();
-  // 一次性迁移：任务默认执行时间 23:00/23:30/02:00/03:00/04:00 → 11 点档（2026-10-08）。
-  // 任务保存会把时间落盘，存量配置里写死的是旧默认值；meta 闸门保证整轮只跑一次 ——
-  // 否则用户刻意改回旧时间点时，重启会被再次搬走。迁移失败不阻塞启动（下次启动重试）。
+
   try {
     if (service.index.getMeta("mem_sched_rhythm_v2") !== "done") {
       const tasks = JSON.parse(JSON.stringify(memCfg.get("auto.tasks") || {}));
       if (migrateTaskTimes(tasks)) memCfg.set({ "auto.tasks": tasks }, { local: false });
       service.index.setMeta("mem_sched_rhythm_v2", "done");
     }
-  } catch { /* 迁移失败不阻塞启动 */ }
-  // 一次性迁移：「显示的页签」旧默认 5 项 → 新默认 8 项（2026-10-20，仅「检索与索引」收进配置·界面）。
-  // 只搬恰好等于旧默认的写盘值，用户自选过的清单不动；meta 闸门保证整轮只跑一次。
+  } catch {   }
+
+
   try {
     if (service.index.getMeta("mem_ui_tabs_v2") !== "done") {
       const nextTabs = migrateUiTabs(memCfg.get("ui.tabs"));
       if (nextTabs) memCfg.set({ "ui.tabs": nextTabs }, { local: false });
       service.index.setMeta("mem_ui_tabs_v2", "done");
     }
-  } catch { /* 迁移失败不阻塞启动 */ }
+  } catch {   }
   access = new AgentAccess({
     appPath: electron && electron.app ? electron.app.getPath("exe") : process.execPath,
     resourcesPath: electron && electron.app && process.resourcesPath ? process.resourcesPath : undefined,
@@ -238,7 +226,7 @@ function init() {
     getConfig: () => service.flat(),
     emit,
   });
-  // 任务实现（tasks.cjs）把真实进度（i/N 或阶段）交回调度器，由调度器统一更新 running 快照并广播
+
   tasksRunner.onProgress = (percent, phase) => scheduler.progress(percent, phase);
   scheduler.dedup = dedupEngine;
   scheduler.verifyHook = () => reconcileAgents();
@@ -251,14 +239,14 @@ function init() {
     memCfg,
     expandPath: (p) => expandPath(p),
   });
-  // 写记忆时同步去重（L1/L2 毫秒级）；异步补判交给调度器
+
   service.dedupHook = (info) => dedupEngine.checkSync(info);
   service.asyncDedupHook = (id) => dedupEngine.resolveQueued(id);
   service.thresholdHook = () => scheduler.maybeTriggerByThreshold();
   syncer = new MemorySync({
     service,
     deviceName: require("os").hostname(),
-    // 设备登记文件名取自它：不传的话 state.deviceId 恒空、多台设备都写成 devices/local.json 互相覆盖
+
     deviceId: deviceId(),
     getConfig: () => service.flat(),
     moduleWebdav: (key) => configMod.moduleWebdav(key),
@@ -266,10 +254,10 @@ function init() {
     rootDir,
     dataDir: configMod.dataDir(),
   });
-  // syncer 必须在 new MemorySync 之后再挂到调度器上：之前在这行之上赋值时 syncer 还是 null，
-  // scheduler.maybeAutoSync 的 `if (!this.syncer) return` 永远命中，sync.auto 的定时同步从未跑过
+
+
   scheduler.syncer = syncer;
-  // 检查深层画像自愈：如果本地 profile 缺失但持久缓存存在，自动还原落盘；若本地有画像，更新持久缓存
+
   try {
     profileCache.restoreIfMissing(service.store, configMod.dataDir(), (rel) => service.reindexFile(rel));
     profileCache.syncStoreToCache(service.store, configMod.dataDir());
@@ -295,8 +283,8 @@ function deviceId() {
 }
 
 async function boot() {
-  // 重入闸（审查整改）：init 只保证服务对象存在，这里会无条件新建 HTTP API——
-  // 已在运行时再 boot 会旧实例被覆盖、新实例 EADDRINUSE，桥状态显示错乱
+
+
   if (httpApi || booting) return { enabled: true, root: rootDir, booted: true };
   booting = true;
   try {
@@ -311,9 +299,7 @@ async function boot() {
     }
     startWatch();
     if (scheduler) scheduler.start();
-    // 存量项目元数据自愈：老版本用显式项目名写入时不探测 Git，项目卡因此缺远程/本地路径。
-    // 延后到启动流程之外异步跑，且逐项目最多读少量文件——不能阻塞启动（曾因同步扫描主进程冻结数十秒）。
-    // 句柄存引用：shutdown 时取消，否则关闭 6 秒后 reconcile 仍在已关闭的 service 上跑
+
     bootTimers = [
       setTimeout(() => {
         try {
@@ -325,7 +311,7 @@ async function boot() {
       }, 6000),
     ];
     if (flatSettings()["agents.autoVerify"] !== false) {
-      // 异步巡检，不阻塞启动
+
       bootTimers.push(setTimeout(() => reconcileAgents().catch(() => {}), 4000));
     }
     return r;
@@ -336,10 +322,10 @@ async function boot() {
 
 async function shutdown() {
   stopWatch();
-  // 取消启动延后任务：否则关闭 6 秒后 reconcile 仍在已关闭的 service 上跑
+
   for (const t of bootTimers) clearTimeout(t);
   bootTimers = [];
-  // 先等在途任务收尾再关库：任务在已关闭的 db 上写索引会报错，MD 已写而索引缺行
+
   if (scheduler) await scheduler.stopAndDrain().catch(() => {});
   if (syncer && syncer.running) syncer.cancel();
   if (httpApi) httpApi.stop();
@@ -373,8 +359,6 @@ function status() {
   };
 }
 
-// ---------- 目录监听（外部编辑 MD 后重算索引） ----------
-
 function startWatch() {
   if (watcher) return;
   let chokidar;
@@ -382,13 +366,10 @@ function startWatch() {
   try {
     watcher = chokidar.watch(rootDir, {
       ignoreInitial: true,
-      // 忽略口径与索引范围同源（曾经这里单独写死一份，漏了 reports：冲突留档被索引成行，
-      // 而扫描又看不见它，诊断里就出现永远清不掉的孤儿行）。
-      // 目录一律放行：stats 缺失时按目录处理，误放一个文件无害（队列只收 .md、reindexFile 还有守卫），
-      // 误拦一个目录会让整棵子树失去监听。
+
       ignored: (p, stats) => {
         const rel = path.relative(rootDir, p);
-        if (!rel || rel.startsWith("..")) return false; // 仓库根与库外路径必须监听
+        if (!rel || rel.startsWith("..")) return false;
         return !isIndexWatchTarget(rel, !!stats && stats.isFile());
       },
       depth: 8,
@@ -399,11 +380,11 @@ function startWatch() {
       const files = [...pending];
       pending.clear();
       watchTimer = null;
-      // shutdown 后到点的定时器：模块已关闭，直接丢弃（原先会在 null 上调 withWrite 抛未捕获异常）
+
       if (!service) return;
       for (const f of files) {
         const rel = path.relative(rootDir, f).replace(/\\/g, "/");
-        // 与写入串行：外部编辑触发的重索引不能和 Agent 的写同时改索引行
+
         service
           .withWrite(() => service.reindexFile(rel))
           .then(() => emit({ type: "index", detail: `已重索引 ${rel}` }))
@@ -425,18 +406,18 @@ function startWatch() {
         .then(() => emit({ type: "index", detail: `已移除索引 ${rel}` }))
         .catch(() => {});
     });
-  } catch { /* 监听不可用时降级为手动重建 */ }
+  } catch {   }
 }
 
 function stopWatch() {
   if (watchTimer) { clearTimeout(watchTimer); watchTimer = null; }
   if (watchPending) watchPending.clear();
   if (!watcher) return;
-  try { watcher.close(); } catch { /* 已关闭 */ }
+  try { watcher.close(); } catch {   }
   watcher = null;
 }
 
-// 巡检：把已注入但没有心跳的 Agent 记一次配置态校验，状态灯由前端查询驱动
+
 async function reconcileAgents() {
   if (!access) return [];
   const list = access.list(settings().agents, service.index.beats());
@@ -444,8 +425,6 @@ async function reconcileAgents() {
   emit({ type: "agents", injected: injected.length, total: list.length });
   return list;
 }
-
-// ---------- 报告 ----------
 
 function writeReport(kind, title, lines) {
   const dir = path.join(rootDir, "reports");
@@ -472,7 +451,7 @@ function listReports(limit) {
     .slice(0, limit || 50);
 }
 
-// 质检护栏：开启高消耗任务时给出预计消耗（§22.8 闸门 6），从 TASK_DEFS 派生保证不漏任务
+
 function costEstimates() {
   const estimates = {
     extract: "每批 20 条约 800 token",
@@ -494,15 +473,13 @@ function costEstimates() {
   return out;
 }
 
-// ---------- IPC 注册 ----------
-
 function register(ipcMain) {
   const need = () => {
     if (!service) throw new Error("记忆中枢未启用（可在设置中开启）");
     return service;
   };
 
-  // ===== 配置 =====
+
   ipcMain.handle("memory_config_get", handle(() => {
     init();
     return ok({ config: settings(), schema: SCHEMA, root: rootDir, diff: memCfg.diffFromDefaults() });
@@ -519,12 +496,12 @@ function register(ipcMain) {
     if (invalid.length) return fail(invalid.join("；"));
     memCfg.set(entries, { local: !!local });
     emit({ type: "config-changed", keys: Object.keys(entries) });
-    // 预算闸门相关改动立即重算一次到期任务：否则要等下一个 60s tick，
-    // 用户「把预算调高」后会觉得没生效（尤其按天/按周任务本来就要等到点）
+
+
     if (Object.keys(entries).some((k) => k === "auto.dailyTokenLimit" || k === "auto.overBudgetAction" || k === "auto.enabled")) {
-      // _tick 会 reject（调度器自己的定时器回调也一律带 catch）：漏接会变成未处理拒绝，
-      // 由全局兜底记进 crash.log。调度器未启用时 scheduler 为 null，同步抛错由 catch 吃掉
-      try { void scheduler._tick().catch(() => {}); } catch { /* 调度器未启用时忽略 */ }
+
+
+      try { void scheduler._tick().catch(() => {}); } catch {   }
     }
     return ok({});
   }));
@@ -534,9 +511,7 @@ function register(ipcMain) {
     return ok({});
   }));
   ipcMain.handle("memory_config_export", handle(() => {
-    // 导出不带 Key：即使本地是信封，也没有把凭据随配置外发的必要。
-    // settings() 返回的是 MemoryConfig 的内存缓存对象（all() 直接返回 _cache），必须深拷贝后再抹 Key——
-    // 原地改会把运行中配置的 apiKeyRef 清空，此后所有 LLM 调用取不到 Key，直到配置文件被重新读取。
+
     const tree = JSON.parse(JSON.stringify(settings() || {}));
     if (tree && tree.models && Array.isArray(tree.models.providers)) {
       tree.models.providers = tree.models.providers.map((p) => ({ ...p, apiKeyRef: "" }));
@@ -577,23 +552,23 @@ function register(ipcMain) {
     return ok({ applied: Object.keys(synced).length + Object.keys(localOnly).length });
   }));
 
-  // ===== 根目录 / 统计 =====
+
   ipcMain.handle("memory_root_get", handle(() => ok({ root: rootDir, defaultRoot: defaultRoot() })));
   ipcMain.handle("memory_root_set", handle(async ({ dir, migrate }) => {
     if (!dir) return fail("目录为空");
     const target = expandHome(dir);
     fs.mkdirSync(target, { recursive: true });
     const old = rootDir;
-    // 仓库配置先写（shutdown 会清掉 memCfg）：storage.root 随 config/ 一起复制到新根，
-    // 否则新根的 config.json 里残留指向旧根的指针
+
+
     memCfg.set({ "storage.root": target }, { local: true });
     try {
       const framework = configMod.loadConfig();
       framework.memory = { ...(framework.memory || {}), rootDir: target };
       configMod.saveConfig(framework);
-    } catch { /* 框架配置写失败不影响仓库自身 */ }
-    // 先关停再迁移：shutdown 会等在途任务/写入收尾并停掉监听，
-    // 复制窗口内旧根不再有增量写入漏搬（迁移放在 shutdown 之后是刻意的）
+    } catch {   }
+
+
     await shutdown();
     if (migrate && old && fs.existsSync(old) && path.resolve(old) !== path.resolve(target)) {
       const rel = path.relative(path.resolve(old), path.resolve(target));
@@ -603,13 +578,13 @@ function register(ipcMain) {
       }
       copyTree(old, target, new Set(["index"]));
     }
-    // 必须走 boot()：init() 只重建对象，不会重启 HTTP 桥/目录监听/调度器（换根后模块半瘫）
+
     await boot();
     emit({ type: "root-changed", root: target });
     return ok({ root: target, migrated: !!migrate });
   }));
 
-  // ===== 记忆读写 =====
+
   ipcMain.handle("memory_stats", handle(() => ok(need().stats())));
   ipcMain.handle("memory_list", handle((args) => ok(need().list(args))));
   ipcMain.handle("memory_get", handle(({ id }) => {
@@ -635,12 +610,12 @@ function register(ipcMain) {
     return ok({ tags: [...counter.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count).slice(0, 200) });
   }));
 
-  // ===== 回收站 =====
+
   ipcMain.handle("memory_trash_list", handle(() => ok({ items: need().trashList() })));
   ipcMain.handle("memory_trash_restore", handle(({ name, dest }) => need().trashRestore(name, dest)));
   ipcMain.handle("memory_trash_purge", handle(({ days }) => ok(need().trashPurge(days))));
 
-  // ===== 项目归类 =====
+
   ipcMain.handle("memory_projects", handle(() => ok(need().projects())));
   ipcMain.handle("memory_project_detail", handle(({ slug }) => ok(need().projectDetail(slug))));
   ipcMain.handle("memory_project_merge", handle(({ from, to }) => need().projectMerge(from, to)));
@@ -648,31 +623,27 @@ function register(ipcMain) {
   ipcMain.handle("memory_project_assign", handle(({ ids, slug }) => need().projectAssign(ids, slug)));
   ipcMain.handle("memory_project_suggest", handle(() => ok({ items: need().projectSuggestions() })));
   ipcMain.handle("memory_project_confirm", handle(({ id, slug }) => need().confirmSuggestion(id, slug)));
-  // 正式关联入口：选一个本地目录补全项目卡的远程/路径（不新建卡、不改 slug）
+
   ipcMain.handle("memory_project_attach", handle(({ slug, dir }) => need().projectAttachPath(slug, dir)));
 
-  // ===== 索引与检索 =====
-  // 重建完成后随事件带上诊断快照，前端据此即时刷新健康卡，不必再猜修没修好
   const diagnoseSnapshot = () => {
     const d = need().diagnose();
     const g = need().graphStats();
     return { consistent: d.fts.skipped !== "readonly", broken: g.broken, orphan: d.orphanRows.length, unindexed: d.unindexed.length };
   };
   ipcMain.handle("memory_index_status", handle(() => ok(need().indexStatus())));
-  // 「一键修复」= 按磁盘现状收敛索引：补未索引的文件 + 清磁盘已无的孤儿行。
-  // 只 upsert 不 prune 的话，孤儿行只能靠全量重建清零，用户点修复只会反复看到同一句差异。
+
+
   ipcMain.handle("memory_index_build", handle(() => need().withWrite(async () => {
     const files = need().store.walkMemoryFiles();
     emit({ type: "index", running: true, done: 0, total: files.length });
-    // 重算跑在 Electron 主进程：一口气同步重算全部文件会阻塞事件循环，渲染进程的
-    // IPC 与 UI 全部排队（低配电脑上表现为整窗卡死数十秒）。按小批让出事件循环，
-    // 宁可整体慢一点，界面保持可响应。
+
     const yieldUi = () => new Promise((r) => setTimeout(r, 20));
-    // 批越小每段阻塞越短（低配电脑更平滑），代价是总时长略增——可接受
+
     const BATCH = 20;
     let done = 0;
-    // 单文件异常不能中止整轮：中止会让 pruneOrphans 与 lastScanAt 都不执行。
-    // failed 口径与 rebuildIndex 一致（rel + 截断后的消息）
+
+
     const failed = [];
     for (const rel of files) {
       try {
@@ -685,25 +656,23 @@ function register(ipcMain) {
       if (done % BATCH === 0) await yieldUi();
     }
     const pruned = need().pruneOrphans(new Set(files));
-    // 存量大小写脏数据收口：同 id 双 path（写入折小写 slug、watcher 取目录真名留下的）在这里合并成一行，
-    // project 列与项目台账一并折小写。不做的话用户升级后仍是「显示两遍 + 两张卡」，要等下一次自愈扫描
+
+
     const caseFixed = need().normalizeCase(new Set(files));
     need().index.setMeta("lastScanAt", String(Date.now()));
     const diagnose = diagnoseSnapshot();
     emit({ type: "index", running: false, done, total: files.length, diagnose });
-    // 返回值直接带诊断快照：前端不必再发一次 memory_index_diagnose（又一次全量扫描）
+
     return ok({ files: files.length, pruned, caseFixed, failed, diagnose });
   })));
   ipcMain.handle("memory_index_rebuild", handle(async () => {
     const svc = need();
     const total = svc.store.walkMemoryFiles().length;
     emit({ type: "index", running: true, done: 0, total });
-    // sidecar 路径提到 try 外：catch 的失败清理要引用它，若声明在 try 内，
-    // require 失败时 catch 里会先抛 ReferenceError（TDZ），把「worker 不可用」的
-    // 真实原因盖掉，退化路径的 fallbackReason 变成无意义的 "sidecar is not defined"
+
     const sidecar = path.join(configMod.dataDir(), "memory-rebuild-sidecar.sqlite");
-    // 优先走 worker 建旁路库 + 事务换入：worker 期间不占 withWrite 锁，主进程照常服务读写，
-    // 只有快照与最后的 swapInRebuiltIndex 需要短暂独占写。
+
+
     try {
       const { rebuildInWorker, snapshotDb, checkpointWithRetry } = require("./rebuild-worker.cjs");
       const dbFile = path.join(rootDir, "index", "memory.sqlite");
@@ -724,8 +693,8 @@ function register(ipcMain) {
       emit({ type: "index", running: false, done: r.files, total: r.files, tookMs: r.tookMs, diagnose: diagnoseSnapshot() });
       return ok(result);
     } catch (e) {
-      // 退化路径：worker 不可用（环境异常/超时熔断）时仍走主进程同步重建，保证功能不丢；
-      // 失败的旁路库（可能带着 worker 写了一半的 WAL）一并清掉，不留垃圾文件
+
+
       try { fs.rmSync(sidecar, { force: true }); fs.rmSync(sidecar + "-wal", { force: true }); fs.rmSync(sidecar + "-shm", { force: true }); } catch {}
       emit({ type: "index", running: true, done: 0, total, detail: `worker 重建不可用（${String(e.message || e).slice(0, 80)}），改用主进程重建` });
       const r = await svc.withWrite(async () => need().rebuildIndex((p) => emit({ type: "index", running: true, ...p })));
@@ -742,7 +711,7 @@ function register(ipcMain) {
       type: args.type, tag: args.tag, starred: args.starred, pinned: args.pinned,
       limit: args.limit, includeSuperseded: args.includeSuperseded,
     }, cfg);
-    // 直接复用上面这次检索的结果拼文本，不再跑第二遍 FTS
+
     const lines = [`检索「${args.query}」命中 ${r.total} 条，返回 ${r.results.length} 条（${r.tookMs}ms）`];
     for (const hit of r.results) {
       lines.push(`[${hit.score}] ${hit.title}${hit.superseded ? "（已失效）" : ""}`);
@@ -784,7 +753,7 @@ function register(ipcMain) {
   ipcMain.handle("memory_timeline", handle((args) => ok(need().timelineFor(args))));
   ipcMain.handle("memory_supersede", handle(({ id, byId, reason }) => need().markSuperseded(id, byId, reason)));
 
-  // ===== Agent 接入 =====
+
   ipcMain.handle("memory_agents_list", handle(async () => {
     init();
     const list = access.list(settings().agents, service.index.beats());
@@ -814,7 +783,7 @@ function register(ipcMain) {
     return ok({ port: r.port });
   }));
 
-  // ===== 报告 / 导出 / 备份 =====
+
   ipcMain.handle("memory_reports_list", handle(() => ok({ reports: listReports(50) })));
   ipcMain.handle("memory_report_read", handle(({ name }) => {
     const file = path.join(rootDir, "reports", path.basename(String(name)));
@@ -825,7 +794,7 @@ function register(ipcMain) {
     const svc = need();
     const lines = [`# 记忆导出 · ${scope || "全部"}`, ""];
     const files = svc.store.walkMemoryFiles().filter((f) => !scope || f.includes(scope));
-    // 总量闸门：全量逐文件读+拼字符串，大仓库不加顶会把主进程 OOM
+
     const MAX_EXPORT = 32 * 1024 * 1024;
     let size = 0;
     let truncated = 0;
@@ -844,19 +813,19 @@ function register(ipcMain) {
     const dir = path.join(configMod.dataDir(), "memory-export");
     fs.mkdirSync(dir, { recursive: true });
     const out = path.join(dir, `memory-backup-${new Date().toISOString().replace(/[:.]/g, "-")}.tar.gz`);
-    // worker 化：整树 tar+gzip 是几十秒的同步 CPU/IO 大头，原先在主进程里做会把 UI 与模型网关一起冻住
+
     const { packDirAsync } = require("../tarpack.cjs");
     const count = await packDirAsync(rootDir, out);
     const bytes = (() => { try { return fs.statSync(out).size; } catch { return 0; } })();
     return ok({ file: out, files: count, bytes });
   }));
   ipcMain.handle("memory_open_dir", handle(({ rel }) => {
-    // 只允许打开仓库内的路径：渲染层传来的 rel 不能越过根目录（Windows 上 openPath 对 .exe 等于执行）
+
     let target = path.resolve(rootDir);
     if (rel) {
       const candidate = path.resolve(rootDir, String(rel));
       const relToRoot = path.relative(path.resolve(rootDir), candidate);
-      // 只拦真正的越界段：startsWith("..") 会误伤仓库内名为 "..foo" 的合法条目
+
       if (relToRoot === ".." || relToRoot.startsWith(".." + path.sep) || path.isAbsolute(relToRoot)) return fail("路径越界：只能打开仓库目录内的路径");
       target = candidate;
     }
@@ -866,12 +835,12 @@ function register(ipcMain) {
   }));
   ipcMain.handle("memory_costs_estimate", handle(() => ok({ estimates: costEstimates() })));
 
-  // ===== 隐私 / 状态 =====
+
   ipcMain.handle("memory_status", handle(() => status()));
   ipcMain.handle("memory_toggle", handle(async ({ enabled }) => {
     const framework = configMod.loadConfig();
-    // modules.memory.enabled 是唯一事实源（issue #91）；memory.enabled 旧字段同步写，
-    // 兼容回滚到旧版本时不丢开关状态
+
+
     const on = enabled !== false;
     framework.memory = { ...(framework.memory || {}), enabled: on };
     framework.modules = { ...(framework.modules || {}), memory: { ...((framework.modules || {}).memory || {}), enabled: on } };
@@ -881,7 +850,7 @@ function register(ipcMain) {
     return ok({ enabled: on });
   }));
 
-  // ===== 模型与网关（供应商 / 模型池 / 路由 / 三级测试） =====
+
   ipcMain.handle("memory_provider_list", handle(() => ok({ providers: providers.list() })));
   ipcMain.handle("memory_gateway_list", handle(() => ok({ gateways: providers.gateways() })));
   ipcMain.handle("memory_provider_save", handle((input) => {
@@ -909,10 +878,10 @@ function register(ipcMain) {
   ipcMain.handle("memory_llm_test_call", handle(({ providerId, modelId, effort }) => providers.testCall(providerId, modelId, effort)));
   ipcMain.handle("memory_llm_usage", handle(({ days }) => ok({ usage: providers.usage(days), today: need().index.llmUsageToday() })));
 
-  // ===== 自动化任务 =====
+
   ipcMain.handle("memory_auto_status", handle(() => ok(scheduler.status())));
   ipcMain.handle("memory_auto_timeline", handle(({ limit }) => ok({ entries: scheduler.timeline(limit) })));
-  // 手动执行走 requestRun：入队而非强占，忙时排队（不再报「已有任务在跑」）
+
   ipcMain.handle("memory_auto_task_run", handle(({ id }) => scheduler.requestRun(id)));
   ipcMain.handle("memory_auto_pause", handle(({ until, resume }) => {
     if (resume) scheduler.resume();
@@ -956,10 +925,10 @@ function register(ipcMain) {
     return ok({ file });
   }));
 
-  // ===== 深层记忆 / 蒸馏 / 画像 =====
+
   ipcMain.handle("memory_distill_run", handle(({ project }) => tasksRunner.runDistill({ project })));
   ipcMain.handle("memory_profile_generate", handle(() => tasksRunner.runProfile({})));
-  // ===== 记忆体检（纯本地统计）：手动触发 + 取最近一次报告 =====
+
   ipcMain.handle("memory_health_run", handle(() => scheduler.runTask("health")));
   ipcMain.handle("memory_health_get", handle(() => {
     const raw = service && service.index ? service.index.getMeta("mem_health_report") : null;
@@ -967,9 +936,7 @@ function register(ipcMain) {
     try { return ok({ report: JSON.parse(raw) }); } catch { return ok({ report: null }); }
   }));
   ipcMain.handle("memory_profile_get", handle(() => {
-    // 读取前自愈兜底：若本地文件因版本更新或仓库重置缺失，自动从全局持久缓存恢复
-    // （need() 返回的就是 MemoryService 本身，没有 .service 属性——写成 need().service
-    // 会在回调里 TypeError 且被外层空 catch 吞掉，自愈重索引从未生效）
+
     try {
       profileCache.restoreIfMissing(need().store, configMod.dataDir(), (rel) => need().reindexFile(rel));
     } catch {}
@@ -980,7 +947,7 @@ function register(ipcMain) {
       const text = need().store.read(rel);
       return { name: n, path: rel, text: text || "", exists: text != null && text.trim().length > 0 };
     });
-    // 本地有内容时同步更新全局持久缓存，保障双向镜像
+
     try {
       profileCache.syncStoreToCache(need().store, configMod.dataDir());
     } catch {}
@@ -989,7 +956,7 @@ function register(ipcMain) {
     let history = [];
     try {
       history = fs.readdirSync(historyDir).sort().reverse().slice(0, 50).map((f) => ({ name: f, mtime: fs.statSync(path.join(historyDir, f)).mtimeMs }));
-    } catch { /* 无历史 */ }
+    } catch {   }
     const cacheMeta = profileCache.loadCache(configMod.dataDir());
     return ok({
       sections,
@@ -1007,13 +974,13 @@ function register(ipcMain) {
     return ok({});
   }));
   ipcMain.handle("memory_review_list", handle(({ kind }) => {
-    // 惰性清扫：引用已消失/损坏的 pending 建议先作废，死项不再出现在收件箱里
+
     need().index.sweepStaleReview();
     return ok({ items: need().index.reviewList("pending", kind) });
   }));
   ipcMain.handle("memory_review_resolve", handle(({ id, action, payload }) => resolveReview(need(), id, action, payload)));
 
-  // ===== WebDAV 同步 =====
+
   ipcMain.handle("memory_sync_status", handle(() => ok({ ...syncer.progress(), configured: syncer.configured() })));
   ipcMain.handle("memory_sync_run", handle(async () => syncer.run()));
   ipcMain.handle("memory_sync_cancel", handle(() => syncer.cancel()));
@@ -1025,7 +992,7 @@ function register(ipcMain) {
   ipcMain.handle("memory_sync_devices", handle(async () => ok({ devices: await syncer.refreshDevices(), deviceId: deviceId() })));
   ipcMain.handle("memory_sync_packs", handle(() => ok({ packs: syncer.packs() })));
 
-  // ===== 记忆中枢：去重 =====
+
   ipcMain.handle("memory_dedup_status", handle(() => ok(dedupEngine.status())));
   ipcMain.handle("memory_dedup_scan", handle(({ useModel }) => dedupEngine.scanAll({ useModel: useModel !== false })));
   ipcMain.handle("memory_dedup_review_list", handle(() => {
@@ -1043,11 +1010,11 @@ function register(ipcMain) {
     return ok({});
   }));
 
-  // ===== 记忆中枢：导入引擎 =====
+
   ipcMain.handle("memory_import_sources", handle(() => ok(importer.scan())));
   ipcMain.handle("memory_import_source_save", handle(({ list }) => importer.saveSources(list)));
   ipcMain.handle("memory_import_source_detect", handle(({ id, path: p }) => {
-    // 渲染层可传任意路径做探测（会回读目录清单/文件样本）：敏感目录一律拒绝
+
     const target = String(p || "");
     if (target && /(\.ssh|\.aws|\.gnupg|\.gnupg\.d|[\\/]\.env$|ntuser\.|sam$|[\\/]windows[\\/]|[\\/]program files)/i.test(target)) {
       return fail("该路径属于系统或凭据目录，不能作为导入来源");
@@ -1067,8 +1034,6 @@ function register(ipcMain) {
   ipcMain.handle("memory_import_map_save", handle(({ id, mapping }) => importer.mapSave(id, mapping)));
 }
 
-/** 队列项引用的记忆是否已消失（与 service 层判存在口径一致，与 indexer.sweepStaleReview 同源）。
-    这类建议没有任何可执行动作：作废收口，不能让用户在"处理失败"上反复点击。 */
 function staleRefReason(svc, kind, data) {
   if (kind === "supersede") {
     if (!data.oldId) return "建议缺少原记忆引用";
@@ -1083,12 +1048,12 @@ function staleRefReason(svc, kind, data) {
   return "";
 }
 
-/** 待确认队列裁决：失效建议 / 归类建议 */
+
 async function resolveReview(svc, id, action, payload) {
   const row = svc.index.db.prepare("SELECT * FROM review_queue WHERE id = ?").get(id);
   if (!row) return fail("待确认项不存在");
-  // 与 confirmSuggestion 同口径：payload 因历史脏数据/手工改库损坏时显式失败，
-  // 不让 JSON.parse 的英文异常冒给前端
+
+
   let data;
   try {
     data = JSON.parse(row.payload || "{}");
@@ -1096,10 +1061,10 @@ async function resolveReview(svc, id, action, payload) {
     return fail("待确认项数据损坏，无法解析");
   }
   if (!data || typeof data !== "object") return fail("待确认项数据损坏，无法解析");
-  // 引用的记忆已消失（被删除/合并/清理，或模型输出 id 时漂移）→ 作废并如实告知
+
   const stale = staleRefReason(svc, row.kind, data);
   if (stale) {
-    // 只读库写不进作废标记：如实失败，不能报"已作废"却没落库（与其它动作的只读口径一致）
+
     if (!svc.index.reviewResolve(id, "stale")) return fail("索引库来自更新版本的 AgentHub，当前处于只读模式：请升级应用后再操作");
     return ok({ stale: true, message: `${stale}（可能已被删除或并入其它记忆），该建议已自动作废` });
   }
@@ -1121,8 +1086,8 @@ async function resolveReview(svc, id, action, payload) {
         if (!svc.index.reviewResolve(id, "stale")) return fail("索引库来自更新版本的 AgentHub，当前处于只读模式：请升级应用后再操作");
         return ok({ stale: true, message: "要合并的记忆之一已不存在（可能已被删除或并入其它记忆），该建议已自动作废" });
       }
-      // 两步都成功才收口（与 dedup.resolveQueue 的 merge 同口径）：
-      // 原先不查返回值就 resolve，只读/节丢失等失败会被静默吞成"假成功"
+
+
       const ur = await svc.updateMemory(data.newId, { body: `${next.body}\n\n---\n\n（来自 ${old.id}）\n${old.body}` });
       if (!ur.ok) return fail(ur.message || "合并写入失败，队列项保留");
       const r = await svc.markSuperseded(data.oldId, data.newId, "人工选择合并");
@@ -1135,7 +1100,7 @@ async function resolveReview(svc, id, action, payload) {
   if (row.kind === "classify") {
     if (action === "assign") {
       const r = await svc.projectAssign([data.memoryId], payload && payload.slug ? payload.slug : data.slug);
-      // 失败不 resolve：原写法不查返回值就 resolve，只读等失败会被静默吞掉
+
       if (r && r.ok === false) return fail(r.message || "归入失败，队列项保留");
       svc.index.reviewResolve(id, `assign:${(payload && payload.slug) || data.slug}`);
       return ok({});
@@ -1172,7 +1137,7 @@ function copyTree(from, to, skipDirs) {
       const d = path.join(dst, e.name);
       if (e.isDirectory()) walk(s, d);
       else if (e.isFile()) {
-        try { fs.copyFileSync(s, d); } catch { /* 单文件失败继续 */ }
+        try { fs.copyFileSync(s, d); } catch {   }
       }
     }
   };
@@ -1182,13 +1147,13 @@ function copyTree(from, to, skipDirs) {
 module.exports = {
   init, boot, shutdown, register, status, settings, flatSettings, emit,
   tools, agents, runtimeFile,
-  // 自测钩子：主进程内解析反代 Key（不得经 IPC 暴露给渲染层）
+
   resolveGatewayApiKey,
-  // 自测钩子：待确认裁决入口（覆盖"引用已消失 → 自动作废"分支），svc 由调用方提供
+
   resolveReview,
   get service() { return service; },
   get rootDir() { return rootDir; },
-  // 自测钩子（只读）：断言调度器装配完整，如 scheduler.syncer 是否真的挂上了
+
   get scheduler() { return scheduler; },
   get syncer() { return syncer; },
 };

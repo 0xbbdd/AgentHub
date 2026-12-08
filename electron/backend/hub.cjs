@@ -8,7 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 中央仓库：manifest 读写、收纳、回收站
+
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
@@ -34,20 +34,18 @@ function reportsDir() {
 function loadManifest() {
   try {
     const m = JSON.parse(fs.readFileSync(manifestFile(), "utf-8"));
-    if (!m.deleted || typeof m.deleted !== "object") m.deleted = {}; // 删除墓碑：防技能跨设备"复活"
+    if (!m.deleted || typeof m.deleted !== "object") m.deleted = {};
     return m;
   } catch {
     return { version: 1, skills: {}, deleted: {}, updatedAt: null };
   }
 }
 
-// manifest 写盘：先写临时文件再原子替换，写一半断电/崩溃不留半个 JSON
-// （同步引擎现在并发下载/上传，台账写盘频率比以前高，半截文件会把整个仓库台账打没）
 function saveManifest(m) {
   m.updatedAt = new Date().toISOString();
   const p = manifestFile();
-  // 中转名带 pid：台账落在两个安装共享的 ~/.agent_skills，固定名会让两边互相把对方的 .tmp
-  // rename 走（renameSync ENOENT），落进台账的就成了别人的半成品
+
+
   const tmp = `${p}.tmp.${process.pid}`;
   fs.writeFileSync(tmp, JSON.stringify(m, null, 2), "utf-8");
   fs.renameSync(tmp, p);
@@ -66,8 +64,8 @@ function importSkill(entry) {
     return { action: "conflict", name: entry.name, message: "中央已存在同名不同内容的技能" };
   }
   fs.cpSync(entry.dir, dest, { recursive: true });
-  // 落账用中央副本实算哈希：entry 带的是扫描时的源侧哈希，两者有差（比如目录里有链接）
-  // 时 manifest 记旧值，下轮同步会把同内容副本永久误判成冲突
+
+
   const realHash = scanner.treeHash(dest);
   m.skills[entry.name] = {
     name: entry.name,
@@ -112,19 +110,19 @@ function mountNameOf(mountPath) {
   return path.basename(mountPath);
 }
 
-// 删除/覆盖都走这里，先进 .trash
+
 function toTrash(absPath, tag) {
   const trash = trashDir();
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  // 同一毫秒归档两次（裁决里「旧中央版进回收站」紧跟「原链接进回收站」这种）会撞同一个名字，
-  // 而 rename 到已存在的位置在 Windows 直接 EPERM、在 POSIX 对目录是 EISDIR，整条裁决崩在最后一步
+
+
   const base = `${stamp}-${tag || path.basename(absPath)}`;
   let dest = path.join(trash, base);
   for (let i = 2; fs.existsSync(dest); i++) dest = path.join(trash, `${base}-${i}`);
   try {
     fs.renameSync(absPath, dest);
   } catch (e) {
-    // 中央仓库和工具目录常不在一个盘，rename 跨盘抛 EXDEV，改复制+删除
+
     if (e.code !== "EXDEV") throw e;
     fs.cpSync(absPath, dest, { recursive: true });
     fs.rmSync(absPath, { recursive: true, force: true });
@@ -150,16 +148,16 @@ function listTrash() {
 }
 
 function restoreFromTrash(trashName, destParent) {
-  trashName = path.basename(String(trashName || "")); // 只认 .trash 直属条目，挡 ../
+  trashName = path.basename(String(trashName || ""));
   if (!trashName) return { ok: false, message: "名称为空" };
   const src = path.join(trashDir(), trashName);
   const base = destParent || skillsDir();
-  // 剥掉回收站命名里的时间戳前缀
+
   const original = trashName.replace(/^\d{4}-\d{2}-\d{2}T[0-9-]+Z-/, "");
   const dest = path.join(base, original);
   if (fs.existsSync(dest)) return { ok: false, message: `目标已存在：${dest}` };
   fs.renameSync(src, dest);
-  // 还原即撤销删除，墓碑一并清掉，不然跨设备同步时会被当删除传播
+
   if (original && base === skillsDir()) {
     const m = loadManifest();
     if (m.deleted[original]) {
@@ -202,9 +200,9 @@ function dirSize(p) {
   return n;
 }
 
-// 删中央技能：真身进回收站，manifest 移除并记墓碑（跨设备同步时据此删除远端、防止其他设备把技能"复活"回来）
+
 function removeSkill(name) {
-  name = path.basename(String(name || "")); // 技能名就是目录名，带路径一律拒收
+  name = path.basename(String(name || ""));
   if (!name) return { ok: false, message: "非法技能名" };
   const dir = path.join(skillsDir(), name);
   if (!fs.existsSync(dir)) return { ok: false, message: "技能不存在" };
@@ -221,8 +219,6 @@ function removeSkill(name) {
   return { ok: true, trashPath };
 }
 
-// 中央巡检：skills\ 里有目录、manifest 没记账的条目（AI 绕过软件直接塞进来的）。
-// 只读不动文件；纳管动作在 syncer.adoptHubSkill
 function hubExtra() {
   const m = loadManifest();
   const rows = [];

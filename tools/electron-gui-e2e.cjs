@@ -1,7 +1,4 @@
-/**
- * 三平台 Electron GUI E2E：启动 electron-builder --dir 产物，验证窗口、四模块切换和设置弹窗。
- * Linux 需要外层 xvfb-run + dbus-run-session。
- */
+
 "use strict";
 
 const fs = require("node:fs");
@@ -120,10 +117,10 @@ async function main() {
         const pages = app.windows();
         if (pages[0]) await pages[0].screenshot({ path: path.join(ROOT, "gui-e2e-failure.png"), fullPage: true });
       }
-    } catch { /* 截图失败不覆盖原异常 */ }
+    } catch {   }
     throw error;
   } finally {
-    try { if (app) await app.close(); } catch { /* 已退出 */ }
+    try { if (app) await app.close(); } catch {   }
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }

@@ -49,7 +49,7 @@ function saveCache(dataDir, sections = {}, meta = {}) {
     const data = {
       version: 1,
       updatedAt: meta.updatedAt || Date.now(),
-      // meta.tokens 缺省才回退历史值：显式传 0（本轮无用量）不应被旧值覆盖
+
       tokens: meta.tokens != null ? meta.tokens : prev.tokens || 0,
       sections: mergedSections,
     };
@@ -60,7 +60,7 @@ function saveCache(dataDir, sections = {}, meta = {}) {
   }
 }
 
-/** 从 store 读取现有 4 个画像分区并同步到持久缓存 */
+
 function syncStoreToCache(store, dataDir) {
   if (!store || !dataDir) return false;
   const sections = {};
@@ -74,7 +74,7 @@ function syncStoreToCache(store, dataDir) {
   return false;
 }
 
-/** 如果本地仓库中的画像分区缺失或为空，自动从持久缓存中还原自愈落盘 */
+
 function restoreIfMissing(store, dataDir, reindexCallback) {
   if (!store || !dataDir) return { restored: [] };
   const cache = loadCache(dataDir);
@@ -83,7 +83,7 @@ function restoreIfMissing(store, dataDir, reindexCallback) {
   for (const n of PROFILE_NAMES) {
     const rel = `profile/${n}.md`;
     const cur = store.read(rel);
-    // 如果本地不存在或为空，但缓存里有内容
+
     if ((!cur || !cur.trim()) && cache.sections[n] && cache.sections[n].trim()) {
       store.writeAtomic(rel, cache.sections[n], { backup: true });
       if (typeof reindexCallback === "function") {

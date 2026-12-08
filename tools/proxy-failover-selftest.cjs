@@ -8,22 +8,14 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关跨渠道故障转移自测（v1.40.0）：503 耗尽 → 渠道降级 → 请求内跳备选 → 降级避让 →
-// 半开回切 → 指数退避翻倍 → failover 开关 → 全渠道耗尽带轨迹报错 → 上限归一化/每模型预算边界（T0）
-// 用法：ELECTRON_RUN_AS_NODE=1 electron tools/proxy-failover-selftest.cjs <临时数据目录>
-//
-// 时序语义说明：本脚本用 base=1500ms 的压缩节奏，让「半开探测再失败」落在 noteChannelFail
-// 的 60s 连败窗内（单次失败即凑满 2 连 → 立刻再降级、streak+1），验证的是 streak 数学与
-// 降级状态机本身。产品默认 base=120s 时节奏不同：降级过期后的首次失败距上次失败已超 60s、
-// 连败计数重置为 1，不会立即再降级——要在 60s 窗内再连败 2 次才会以 streak+1 翻倍重降，
-// 与「连续 2 次真实失败才降级」的防抖动准则自洽。
+
 "use strict";
 const os = require("node:os");
 const path = require("node:path");
 const fs = require("node:fs");
 
 const tmp = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), "agenthub-failover-test-"));
-process.env.APPDATA = tmp; // config.cjs 纯 Node 模式退回 %APPDATA%\AgentHub
+process.env.APPDATA = tmp;
 
 async function main() {
   const assert = (cond, msg) => {
@@ -35,14 +27,14 @@ async function main() {
   const rules = require("../electron/backend/proxy/rules.cjs");
   const pool = require("../electron/backend/proxy/pool.cjs");
   const server = require("../electron/backend/proxy/server.cjs");
-  // T6 用它推导「拥有该模型的渠道集合」，避免硬编码渠道数/顺序（渠道会持续新增）
+
   const adapters = require("../electron/backend/proxy/adapters.cjs");
 
   store.open();
   rules.init();
   assert(Object.keys(server.channelHealthSnapshot()).length === 0, "初始渠道健康快照为空");
 
-  // ===== T0 渠道数上限归一化 / 每模型上游尝试预算（纯函数边界；failover 契约的前置） =====
+
   assert(
     typeof server.normalizeChannelFailoverMax === "function" && typeof server.perModelUpstreamBudget === "function",
     "T0 server 应导出故障转移规模纯函数（自测契约）"
@@ -68,8 +60,8 @@ async function main() {
     "T0 脏值落点与旧运行时逐值一致（0/空/NaN/null → 3，负数 → 1）"
   );
   assert([1, 2, 3, 4, 5].every((m) => server.normalizeChannelFailoverMax(m) === m), "T0 存量档 1~5 归一化逐值不变");
-  // 源码契约（防「导出了但没接线」；先例：modelscope 自测读源文本断言）：maxTries 与队列截断必须消费上述纯函数。
-  // 空白折叠后再匹配（正向正则另容错括号内侧空白）：换行/缩进调整不应误伤契约断言
+
+
   const srvFlat = fs
     .readFileSync(path.join(__dirname, "..", "electron", "backend", "proxy", "server.cjs"), "utf8")
     .replace(/\s+/g, " ");
@@ -80,7 +72,7 @@ async function main() {
   assert(!/maxTries = 6 \* modelChain\.length/.test(srvFlat), "T0 预算算式不得回潮为 6 * modelChain.length 硬编码");
   assert(/normalizeChannelFailoverMax\(\s*settings\.channelFailoverMax\s*\)/.test(srvFlat), "T0 队列截断必须消费 normalizeChannelFailoverMax");
 
-  // ===== 假上游：trae / workbuddy_ai 两个渠道的 chatUrl 都指过来，mode 可切换 boom/ok =====
+
   const http = require("node:http");
   const hits = { trae: 0, wba: 0, wb: 0 };
   const mode = { trae: "boom", wba: "ok", wb: "boom" };
@@ -96,13 +88,13 @@ async function main() {
       }
       hits[channel]++;
       if (mode[channel] === "gate400") {
-        // 渠道身份校验拒绝（issue #78）：正文点名校验阶段与客户端身份
+
         res.writeHead(400, { "content-type": "application/json" });
         res.end('{"error":{"code":"400","message":"Provider rejected this client (HTTP 400): channel-verification failed for unapproved client fingerprint"}}');
         return;
       }
       if (mode[channel] === "param400") {
-        // 真参数类 400：与渠道校验无关，必须继续按 fatal 透传（回归守卫）
+
         res.writeHead(400, { "content-type": "application/json" });
         res.end('{"error":{"code":"400","message":"litellm.BadRequestError: Custom_raccoonException - 该模型始终思考，不支持关闭思考；请使用 low、high 或 max。 (type: ) (request_id: chatcmpl-b20a87f9a12d438fbbe1715962597379)"}}');
         return;
@@ -131,40 +123,32 @@ async function main() {
   });
   await new Promise((r) => fake.listen(19532, "127.0.0.1", r));
 
-  // headers.json 热加载指向假上游
+
   const headersPath = path.join(rules.rulesDir(), "headers.json");
   const headersBackup = fs.readFileSync(headersPath, "utf8");
   const headersCfg = JSON.parse(headersBackup);
   headersCfg.trae.chatUrl = "http://127.0.0.1:19532/trae/chat";
   headersCfg.trae.mirrorChatUrl = "";
   headersCfg.workbuddy.chatUrl = "http://127.0.0.1:19532/wb/chat";
-  // WB AI 的 chat 先试 consoleChatUrl 再试 chatUrl（非 404/405 直接上抛）——必须也指向假上游，
-  // 否则请求打到真实上游吃 401，fake 计数恒 0
+
+
   headersCfg.workbuddy_ai.consoleChatUrl = "";
   headersCfg.workbuddy_ai.chatUrl = "http://127.0.0.1:19532/wba/chat";
   fs.writeFileSync(headersPath, JSON.stringify(headersCfg, null, 2));
   rules.reload("headers.json");
 
-  // ===== 种子：trae 余额最高（半开回切时 auto 打分回到它），wba 次之；wb/zcode 无账号 =====
-  // trae 账号刻意用**邮箱名**：失败轨迹会把账号名带回客户端，邮箱必须被脱敏
-  // （issue #74 的轨迹增强引入了账号名，脱敏是本自测要守住的隐私红线）
   const t1 = store.addAccount({ channel: "trae", uid: "ft1", name: "tester@example.com", token: "t-token", source: "paste", expiresAt: Date.now() + 7200000 });
   const w1 = store.addAccount({ channel: "workbuddy_ai", uid: "fw1", name: "WBA备号", token: "w-token", source: "paste", expiresAt: Date.now() + 7200000 });
   store.updateAccount(t1, { credits: 1000, creditsAt: Date.now() });
   store.updateAccount(w1, { credits: 900, creditsAt: Date.now() });
 
-  // 降级基础时长 1500ms（测试压缩节奏；「同一波」窗口 = base/2 = 750ms，T1→T4 的间隔已超出，
-  // 半开翻倍语义可验证）；wb/zcode 无账号，glm-5.3 在干净目录下归属 trae/workbuddy_ai/zcode
   const cfg = {
     port: 19531, bind: "127.0.0.1", rateLimitPerMin: 120, concurrency: 8,
     routeStrategy: "smart", fixedChannel: "trae", modelOverrides: {}, debugStatus: false,
     humanizeJitter: false, disabledModels: [],
     channelFailover: true, channelFailoverMax: 3,
     channelCooldownMs: 1500, channelCooldownCapMs: 6000,
-    // 瞬时错误同账号原地重发（Step 1 引入）：本套自测的 T1/T2/T4a/T4b/T5a/T5b/T6 的
-    //「渠道级打 N 次」断言钉的是 5xx 直接换号的旧节奏——原地重发会把主渠道真实命中
-    // 从 1 次抬成 2 次（首发 + 重发），让降级/半开的打点计数与断言失配。
-    // 置 0 关掉原地重发，保持这套既有契约逐值不变（原地重发由独立场景另行核验）。
+
     retrySameAccountCount: 0,
   };
   const sr = await server.start(() => cfg);
@@ -179,8 +163,6 @@ async function main() {
     });
   const bodyMsg = [{ role: "user", content: "hi" }];
 
-  // ===== T1 请求内跨渠道故障转移：trae 500 打光（单账号）→ 跳 workbuddy_ai 成功 =====
-  // 渠道级降级需连续 2 次真实失败（保留账号侧「单次 5xx 不罚号」防雪崩节奏），此时未降级
   let rr = await call({ model: "glm-5.3", stream: false, messages: bodyMsg });
   assert(rr.status === 200, "T1 主渠道耗尽后跳备选成功: " + rr.status);
   let jb = await rr.json();
@@ -191,7 +173,7 @@ async function main() {
   assert(/failover:trae→/.test(row.error || ""), "T1 记账轨迹 failover:trae→…: " + row.error);
   assert(!server.channelHealthSnapshot().trae, "T1 单次失败不降级（防抖动）");
 
-  // ===== T2 连续第二次真实失败触发渠道降级，本请求仍内跳备选成功 =====
+
   rr = await call({ model: "glm-5.3", stream: false, messages: bodyMsg });
   assert(rr.status === 200, "T2 第二次失败仍内跳成功: " + rr.status);
   await rr.text();
@@ -201,7 +183,7 @@ async function main() {
   row = store.recentRequests(1)[0];
   assert(row.channel === "workbuddy_ai" && /failover:trae→/.test(row.error || ""), "T2 记账轨迹: " + row.error);
 
-  // ===== T2b 降级避让：auto 路由打分避开降级渠道，新请求不再撞它 =====
+
   const wbaBefore = hits.wba;
   rr = await call({ model: "glm-5.3", stream: false, messages: bodyMsg });
   assert(rr.status === 200, "T2b 降级避让后成功: " + rr.status);
@@ -211,7 +193,7 @@ async function main() {
   row = store.recentRequests(1)[0];
   assert(row.channel === "workbuddy_ai" && !/failover/.test(row.error || ""), "T2b 主渠道即备选，无 failover 标记: " + row.error);
 
-  // ===== T3 fixed 路由也跳：主渠道降级中被跳过，实际走备选且带 failover 轨迹 =====
+
   cfg.routeStrategy = "fixed";
   cfg.fixedChannel = "trae";
   rr = await call({ model: "glm-5.3", stream: false, messages: bodyMsg });
@@ -222,15 +204,12 @@ async function main() {
   assert(row.channel === "workbuddy_ai" && /failover:trae→/.test(row.error || ""), "T3 fixed 轨迹: " + row.error);
   cfg.routeStrategy = "smart";
 
-  // ===== T4 半开探测失败指数翻倍：到期后探测再失败 streak 逐次 +1 =====
-  // T1/T2 已是账号 2 连 5xx，再打一次会触发账号级 3 连熔断（30min）把 t1 下线、
-  // 半开探测根本发不出去——每个半开节点前重置账号级状态，单测渠道级语义
   pool.noteSuccess(t1);
   store.updateAccount(t1, { status: "online", coolUntil: 0, coolReason: "" });
-  await sleep(1600); // 等 T2 的 1500ms 降级过期（半开窗口）
-  const t4aStart = Date.now(); // 从请求起点计时测退避总长（until − 起点 ≈ 3000 + 单请求往返）：
-                               // 原测法 until − 断言时刻要求断言在 200ms 内跑到，慢 CI 上余量被
-                               // 请求往返吃掉会随机挂（Gateway CI 实测 5541/2659 两连挂），改确定口径
+  await sleep(1600);
+  const t4aStart = Date.now();
+
+
   rr = await call({ model: "glm-5.3", stream: false, messages: bodyMsg });
   assert(rr.status === 200, "T4a 半开探测失败仍跳备选成功: " + rr.status);
   await rr.text();
@@ -240,10 +219,10 @@ async function main() {
   const total1 = snap.trae.until - t4aStart;
   assert(total1 > 2800 && total1 < 3400, "T4a 指数退避 2×base(1500ms)=3000ms: " + total1);
 
-  pool.noteSuccess(t1); // 清 T4a 的一连 5xx，防 T4b 的 500 触发账号级 3 连熔断
+  pool.noteSuccess(t1);
   store.updateAccount(t1, { status: "online", coolUntil: 0, coolReason: "" });
-  await sleep(3100); // 等 streak=1 的 3000ms 过期
-  const t4bStart = Date.now(); // 同 T4a：从请求起点计时，断言口径与 runner 快慢无关
+  await sleep(3100);
+  const t4bStart = Date.now();
   rr = await call({ model: "glm-5.3", stream: false, messages: bodyMsg });
   assert(rr.status === 200, "T4b 二次半开失败仍跳备选成功: " + rr.status);
   await rr.text();
@@ -253,13 +232,13 @@ async function main() {
   const total2 = snap.trae.until - t4bStart;
   assert(total2 > 5800 && total2 < 6400, "T4b 指数退避 4×base=6000ms（封顶）: " + total2);
 
-  // ===== T4c 成功回切清零：恢复后 auto 打分回到余额最充足的主渠道 =====
+
   mode.trae = "ok";
-  // T1/T4a/T4b 三次 trae 500 会如实触发账号级 5xx 熔断（连续 3 次 → cooling 30min），
-  // 把主渠道打分的 onlineCount 打成 0——这里重置账号状态与熔断计数，单测渠道级语义
+
+
   pool.noteSuccess(t1);
   store.updateAccount(t1, { status: "online", coolUntil: 0, coolReason: "" });
-  await sleep(6100); // 等 streak=2 的 6000ms 降级过期
+  await sleep(6100);
   rr = await call({ model: "glm-5.3", stream: false, messages: bodyMsg });
   assert(rr.status === 200, "T4c 半开回切成功: " + rr.status);
   jb = await rr.json();
@@ -269,7 +248,7 @@ async function main() {
   assert(row.channel === "trae", "T4c 回切记账归因主渠道: " + row.channel);
   assert(!server.channelHealthSnapshot().trae, "T4c 成功后降级态清零（streak 一并清）");
 
-  // ===== T5 failover 关闭：fixed 主渠道连败 2 次降级，降级中跳无可跳报 503 =====
+
   mode.trae = "boom";
   cfg.routeStrategy = "fixed";
   cfg.fixedChannel = "trae";
@@ -293,33 +272,26 @@ async function main() {
   cfg.routeStrategy = "smart";
   cfg.channelFailover = true;
 
-  // ===== T6 全渠道耗尽：报错带完整渠道轨迹（无账号的渠道 poolEmpty 也计入轨迹） =====
+
   mode.wba = "boom";
-  await sleep(1700); // 等 T5b 的 1500ms 降级过期
+  await sleep(1700);
   rr = await call({ model: "glm-5.3", stream: false, messages: bodyMsg });
   assert(rr.status >= 500, "T6 全渠道失败报错: " + rr.status);
   const t6err = (await rr.json()).error.message;
-  // 轨迹断言**不硬编码渠道名/条数**：轨迹长度由 channelFailoverMax 预算决定（此处 3），
-  // 内容取决于当时「拥有该模型且被路由到」的渠道。原先写死 "已尝试 3 个渠道" +
-  // "trae→workbuddy_ai→zcode"，每新增一个拥有 glm-5.3 的渠道就误报
-  // （实测：新增 lobster 后轨迹从 trae→workbuddy_ai→zcode 变为 trae→workbuddy_ai→lobster）。
-  // 现改为断言**语义不变量**：条数=预算上限、以主渠道 trae 开头、真实打过且失败的两个渠道
-  // 相对有序、无账号渠道也计入轨迹（poolEmpty 不静默）。
+
   const m6 = /已尝试 (\d+) 个渠道（([^）]+)）/.exec(t6err);
   assert(m6, "T6 轨迹格式应含「已尝试 N 个渠道（…）」: " + t6err);
-  // 轨迹项形如 `chan(账号A,账号B)`；无可用账号时括号内为「无可用账号」（issue #74：渠道名 ≠ 账号名，
-  // 只报渠道名会让用户误以为「我停用的账号怎么还在用」）。这里剥离括号取渠道名做顺序/条数断言，
-  // 并单独断言「每项都带账号括号」这一新文案契约。
+
   const trailItems = m6[2].split(" → ");
   const trail = trailItems.map((s) => String(s).replace(/\(.*$/, ""));
   assert(
     trailItems.every((s) => /\([^)]*\)$/.test(s)),
     "T6 轨迹每一项都应带账号括号（渠道名(账号…)）: " + m6[2]
   );
-  // 轨迹必须真的带出「用过的账号名」（不只括号存在）——这是 issue #74 修复的实质内容
+
   const traeItem = trailItems.find((s) => s.startsWith("trae(")) || "";
   assert(/\(.+\)$/.test(traeItem), "T6 trae 轨迹应带账号名: " + traeItem);
-  // 隐私红线：账号名是邮箱时必须脱敏，绝不能原样透出（消息会回到 API 客户端并落日志）
+
   assert(!t6err.includes("tester@example.com"), "T6 轨迹不得原样带出邮箱账号名: " + t6err);
   assert(/te····@example\.com/.test(t6err), "T6 邮箱账号名应按 maskAccountName 脱敏: " + t6err);
   assert(
@@ -332,26 +304,26 @@ async function main() {
       trail.indexOf("trae") < trail.indexOf("workbuddy_ai"),
     "T6 轨迹含真实打过的 trae→workbuddy_ai 且相对有序: " + trail.join("→")
   );
-  // 无账号的渠道（poolEmpty）也必须计入轨迹，不得静默
+
   const accountChannels = new Set(["trae", "workbuddy_ai"]);
   assert(
     trail.some((c) => !accountChannels.has(c)),
     "T6 无账号渠道（poolEmpty）也应计入轨迹: " + trail.join("→")
   );
-  // 轨迹里的渠道必须都真的拥有该模型（防串到无关渠道）
+
   const owners6 = new Set(adapters.modelOwners("glm-5.3"));
   for (const c of trail) {
     assert(owners6.has(c), `T6 轨迹渠道 ${c} 应拥有该模型（owners=${[...owners6].join("/")}）`);
   }
 
-  // ===== T7 恢复后成功：回切主渠道 + 清零；无账号且目录无此模型的渠道从未被打 =====
+
   mode.trae = "ok";
   mode.wba = "ok";
   pool.noteSuccess(t1);
   pool.noteSuccess(w1);
   store.updateAccount(t1, { status: "online", coolUntil: 0, coolReason: "" });
   store.updateAccount(w1, { status: "online", coolUntil: 0, coolReason: "" });
-  await sleep(3300); // 等 T6 里 trae streak=1 的 3000ms 降级过期
+  await sleep(3300);
   rr = await call({ model: "glm-5.3", stream: false, messages: bodyMsg });
   assert(rr.status === 200, "T7 恢复后成功: " + rr.status);
   await rr.text();
@@ -359,7 +331,7 @@ async function main() {
   assert(!snap.trae, "T7 trae 成功清零: " + JSON.stringify(snap));
   assert(hits.wb === 0, "T7 无账号且目录无此模型的渠道从未被打");
 
-  // ===== T8 渠道身份拒绝（issue #78）：400 + 客户端校验锚点 → 跳备选渠道、不罚号、不做同渠道换号 =====
+
   {
     mode.trae = "ok";
     mode.wba = "gate400";
@@ -367,7 +339,7 @@ async function main() {
     pool.noteSuccess(w1);
     store.updateAccount(t1, { status: "online", coolUntil: 0, coolReason: "" });
     store.updateAccount(w1, { status: "online", coolUntil: 0, coolReason: "" });
-    store.updateKey(k.id, { route: "workbuddy_ai" }); // 主渠道刻意钉在会被拒的那个
+    store.updateKey(k.id, { route: "workbuddy_ai" });
     const h8 = { ...hits };
     rr = await call({ model: "glm-5.3", stream: false, messages: bodyMsg });
     const b8 = await rr.text();
@@ -380,7 +352,7 @@ async function main() {
     store.updateKey(k.id, { route: "auto" });
   }
 
-  // ===== T9 真参数类 400（无校验锚点）→ 仍按 fatal 透传，不得跳备选白绕一圈 =====
+
   {
     mode.trae = "param400";
     mode.wba = "ok";
@@ -397,13 +369,13 @@ async function main() {
     mode.trae = "ok";
   }
 
-  // ===== T10 反向映射不再把备选集合收窄成映射里写的渠道（issue #78）=====
+
   {
     const ownersRev = adapters.modelOwners("glm-5.3", { modelReverseAliases: { "glm-5.3": { raccoon: "sn-glm-5-3-flash" } } });
     assert(ownersRev[0] === "raccoon", "T10 反向映射命中的渠道排最前: " + ownersRev.join("/"));
     assert(ownersRev.length >= 2, "T10 反向映射不得收窄备选（实际 " + ownersRev.join("/") + "）");
 
-    // 历史 UI 曾写入自映射；配置残留时也必须跳过该渠道，不能把虚拟名透传给 CatPaw。
+
     const realCatPaw = adapters.ADAPTERS.catpaw;
     let catPawHits = 0;
     adapters.ADAPTERS.catpaw = {
@@ -420,10 +392,7 @@ async function main() {
         "rev-failover": { trae: "glm-5.3", workbuddy_ai: "glm-5.3", catpaw: "rev-failover" },
       };
       mode.trae = "ok";
-      // 前置用例（T1/T4a/T4b 的 3 次 500）会把 trae 账号打成账号级 5xx 熔断（连续 3 次 →
-      // 30 分钟冷却），压缩节奏下这个窗口不会自然过期；可用性优先排序会正确地绕开它落到
-      // 另一健康渠道。本用例的意图是「key 指到无有效映射渠道时落到有映射的 trae」，
-      // 故先复位该账号冷却，让断言保持确定性（与 T9 头部同款复位）
+
       store.updateAccount(t1, { status: "online", coolUntil: 0, coolReason: "" });
       store.updateKey(k.id, { route: "catpaw" });
       const h10 = { ...hits };
@@ -441,7 +410,7 @@ async function main() {
     }
   }
 
-  // ===== 收尾：恢复规则文件，关服务与假上游，清种子 =====
+
   fs.writeFileSync(headersPath, headersBackup);
   rules.reload("headers.json");
   await new Promise((r) => fake.close(r));

@@ -8,7 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 回归探针：新实现实测（余额求和 / 1001 unavailable / 签到状态 / 渠道过滤导出）
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -41,7 +41,7 @@ function readWbCurrent(channel) {
   rules.init();
   store.open();
 
-  // 1) WB 余额：新 queryCredits 应对 CN 返回 981、AI 返回 588（全包求和）
+
   for (const ch of ["workbuddy", "workbuddy_ai"]) {
     const lt = readWbCurrent(ch);
     if (!lt) { log(`[${ch}] 本机无登录文件`); continue; }
@@ -56,7 +56,7 @@ function readWbCurrent(channel) {
     log(`[${ch}] checkinStatus(新): ${JSON.stringify(st).slice(0, 220)}`);
   }
 
-  // 2) Trae：queryCredits 应返回 unavailable（不 authError、不打 relogin）；checkinStatus 同样
+
   const cand = discovery.scanTrae().find((c) => c.token);
   if (cand) {
     log(`\n[trae] scan: uid=${cand.uid} expiresAt=${cand.expiresAt}(${new Date(cand.expiresAt).toISOString()}) tokenLen=${cand.token.length}`);
@@ -67,8 +67,6 @@ function readWbCurrent(channel) {
     log(`[trae] checkinStatus(新): ${JSON.stringify(st).slice(0, 220)}`);
   }
 
-  // 3) poolsync 渠道过滤：导出/合并函数是模块内部实现，这里只核对本机号池渠道分布，
-  //    过滤行为由 poolsync.run({channel}) 的 exportPool/mergeSnapshot 代码路径保证
   const all = store.listAccounts();
   const byCh = {};
   for (const view of all) byCh[view.channel] = (byCh[view.channel] || 0) + 1;

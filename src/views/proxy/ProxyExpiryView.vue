@@ -8,22 +8,7 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 积分日历（原「积分到期」，方案 Q3c）：把所有渠道所有账号的积分包拉平，按到期升序统一呈现，
-     一屏看清「哪些包快过期了」。分级配色与号池页展开明细一致（主进程按 expiringSoonDays 派生）。
-     默认档「有余额」滤掉剩余为 0 的包——已用完的包再谈到期没有信息量（2026-09-29）。
-     两条后加的口径（2026-10-12）：
-       · 上游不拆包的渠道（catpaw / cline / autoclaw / raccoon / modelscope）
-         按账号出一条聚合行，日历因此覆盖全部有额度概念的渠道；
-         （2026-10-13：lobster 与 qoder 家已改出真逐包——上游同一条响应里就带着逐包与到期，
-          见 adapters.cjs 的 lobsterCreditPackages 与 qoderAdapter.cjs 的 creditPackagesOf）
-       · 过期满 STALE_EXPIRED_DAYS 天的行退出默认视图（几天前的过期包只剩刷屏价值），
-         收进「历史过期积分」按钮，一行都不丢。
-     三档呈现（2026-10-13，用户要「更可视化的形式且能与表格互切」）：
-       · 表格（默认）= 逐包明细的权威面
-       · 时间轴 = 泳道点阵，答「哪几天集中掉」；纯 DOM，不引 echarts 新注册
-       · 见底曲线 = 每渠道一根台阶线（小倍图，各自单位），答「哪天腰斩、什么时候归零」；内联 SVG
-       两档图形吃的都是本页已过滤的 rows ⇒ 筛选/历史档对三档同时生效。
-       选型过程与被淘汰的四种形态（逐包甘特 / 热力网格 / 堆叠柱 / 环形）见当轮对照页。 -->
+
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import * as api from "../../api/ipc";
@@ -70,7 +55,7 @@ let scheduleRefresh: (ReturnType<typeof coalesceAsync>) | undefined;
 const statusFilter = ref<ExpiryStatusFilter>("usable");
 const channelFilter = ref("all");
 const sortKey = ref<ExpirySortKey>("expiryAsc");
-/** 历史过期档：只看全部已过期（含默认视图自动隐藏的陈旧过期） */
+
 const historyOpen = ref(false);
 
 async function refresh() {
@@ -86,8 +71,6 @@ async function refresh() {
   }
 }
 
-// 拉平：各渠道账号逐包摊平成行。有逐包明细的用逐包，没有的按账号出一条聚合行，
-// 两者互斥所以不会重复计数；排序交给 applyExpiryFilter
 const allRows = computed<ExpiryRow[]>(() => {
   const out: ExpiryRow[] = [];
   for (const ch of pool.value) {
@@ -95,7 +78,7 @@ const allRows = computed<ExpiryRow[]>(() => {
       const packs = acc.packages || [];
       if (packs.length) {
         for (const [i, pkg] of packs.entries()) {
-          // key 带下标：同一账号两个包的 code 可能同为空/相同，仅 code 作 key 会撞
+
           out.push({ key: `${acc.id}:${i}:${pkg.code || ""}`, channelId: ch.id, channelDisplay: ch.display, accountName: acc.name || "（未命名）", pkg });
         }
         continue;
@@ -113,36 +96,32 @@ const channelOptions = computed(() => {
   return [...seen].map(([value, label]) => ({ value, label }));
 });
 
-// 选中的渠道从号池消失后（渠道被删/改）回落「全部」，免得下拉里显示裸 id
+
 watch(channelOptions, (opts) => {
   if (channelFilter.value !== "all" && !opts.some((o) => o.value === channelFilter.value)) channelFilter.value = "all";
 });
 
-/** 一次渲染只取一次时刻。三档图形各自 Date.now() 会让「点位、曲线、表格剩余天数」跨过一次阈值
- *  而互相矛盾（同一批行被三把尺量），刷新时统一推进。 */
 const nowMs = ref(Date.now());
 const rows = computed(() =>
   applyExpiryFilter(allRows.value, { status: statusFilter.value, channelId: channelFilter.value, sort: sortKey.value, history: historyOpen.value }, nowMs.value),
 );
 
-// 聚合标签走全量：它们是总览数字，不随筛选变化
+
 const summary = computed(() => countByState(allRows.value));
 
-/** 呈现档：表格（默认）↔ 泳道时间轴 ↔ 见底曲线。表格是逐包明细的权威面，
- *  时间轴补「哪几天集中掉」，见底曲线补「哪天腰斩、什么时候归零」——三者各答一个问题 */
 const viewMode = ref<"table" | "lane" | "decay">("table");
-// 喂给两档图形的都是表格正在显示的那一批行 ⇒ 渠道/状态筛选与历史档对三档同时生效，不会各说一套
+
 const lanes = computed(() => buildExpiryLanes(rows.value, nowMs.value));
 const decay = computed(() => buildDecaySeries(rows.value, nowMs.value));
 
 function laneFace(l: ExpiryLane): string {
-  // total = -1 是「上游不给总额」，编不出面值就不标；有面值才标，否则同名不同面值的两行分不开
+
   return l.total > 0 ? fmtBalance(l.total, l.channelId) : "";
 }
 function laneSum(l: ExpiryLane): string {
   return l.sum === null ? "含不限" : fmtBalance(l.sum, l.channelId);
 }
-/** 一个点并了同一天到期的多个包：不合并的话它们像素级重叠，下层的包连 tooltip 都悬不到 */
+
 function dotTip(d: LaneDot): string {
   const head = d.count > 1 ? `${d.count} 个包同日到期 · ` : "";
   const body = d.unlimited ? "剩余不限" : `剩余 ${fmtBalance(d.sum || 0, d.rows[0].channelId)}`;
@@ -157,8 +136,8 @@ function dayPhrase(x: number | null, word: string): string {
   if (x === 0) return `今天${word}`;
   return `${x} 天后${word}`;
 }
-/** 曲线下方那行字：把「今天还剩多少 / 哪天腰斩 / 哪天归零」直接算出来，比让人 hover 一个被拉伸的圆点有用。
- *  有长期有效的量时它永远归不了零，「见底」这一项就不该出现，改成如实标出地板。 */
+
+
 function decayFoot(s: DecaySeries): string {
   if (s.unlimited) return "";
   const parts = [
@@ -170,13 +149,13 @@ function decayFoot(s: DecaySeries): string {
   return parts.filter(Boolean).join(" · ");
 }
 
-/** 全部已过期条数（不随渠道筛选变）：按钮上的总数，也是历史档的分母 */
+
 const historyCount = computed(() => applyExpiryFilter(allRows.value, { status: "all", channelId: "all", sort: "expiryAsc", history: true }, Date.now()).length);
 
-/** 被「过期满 2 天」规则收起的条数：与「全部」档相减即得，所以判据只能是这一条规则在生效 */
+
 const staleHidden = computed(() => allRows.value.length - applyExpiryFilter(allRows.value, { status: "all", channelId: "all", sort: "expiryAsc" }, Date.now()).length);
 
-/** 空态文案：三档共用一份，别在各档各写一套口径 */
+
 const emptyText = computed(() =>
   historyOpen.value
     ? "没有已过期记录"
@@ -230,8 +209,8 @@ function rowCls(pkg: ProxyCreditPackage): string {
 
 onMounted(() => {
   refresh();
-  // 主进程批量签到/额度刷新时逐账号广播 credits/status 事件，裸调 refresh 会打出 N 次
-  // proxyPool IPC + N 次全表重渲染（号池页/总览页已同款合流，这里是第三处）
+
+
   scheduleRefresh = coalesceAsync(refresh, 1200);
   offEvent = api.onUpdateEvent((e) => {
     const p = e as { event?: string; type?: string };
@@ -268,7 +247,7 @@ onUnmounted(() => {
       <div v-if="err" class="expiry-err">{{ err }}</div>
 
       <div class="expiry-filters">
-        <!-- 历史档只看已过期，status 维度对它没有意义；与其摆一个点不动的下拉，不如换成说明性标签 -->
+
         <span v-if="historyOpen" class="hist-chip">全部已过期积分包</span>
         <el-select v-else v-model="statusFilter" class="f-el-select" popper-class="glass-popper" style="width: 118px">
           <el-option v-for="o in STATUS_OPTIONS" :key="o.value" :value="o.value" :label="o.label" />
@@ -306,7 +285,7 @@ onUnmounted(() => {
           </div>
         </div>
         <div v-for="l in lanes" :key="l.key" class="lane-row">
-          <!-- 提示只挂在标签上：挂整行会让「悬停某个点」同时弹出行提示与点提示两个浮层 -->
+
           <el-tooltip :content="l.channelDisplay + ' · ' + l.pkgName" placement="top">
             <div class="lane-label">
               <span class="lane-top"
@@ -343,9 +322,7 @@ onUnmounted(() => {
               <span class="decay-total">{{ s.unlimited ? "含不限" : fmtBalance(s.total || 0, s.channelId) }}</span>
               <span class="decay-count">{{ s.count }} 个包</span>
             </div>
-            <!-- 没有 y 轴刻度：数值已经在下面那行字里给全了，摆刻度只会和邻居的尺混淆 -->
-            <!-- viewBox 是 0~100 的用户单位，所以这里要的是百分比刻度（lanePct）而不是归一值：
-                 塞 nx 会把「今天」线画到 0.26% 的位置上，整条参考线贴死在左边缘 -->
+
             <svg v-if="!s.unlimited" class="decay-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
               <rect class="decay-far" :x="lanePct(LANE_X_MAX)" y="0" :width="100 - lanePct(LANE_X_MAX)" height="100" />
               <path class="decay-area" :d="decayAreaPath(s)" />
@@ -373,8 +350,8 @@ onUnmounted(() => {
               <el-tooltip :content="r.pkg.name" :disabled="!r.pkg.name" placement="top">
                 <td>{{ r.pkg.name || pkgFallbackName(r.channelId) }}</td>
               </el-tooltip>
-              <!-- 逐行带单位：Token 渠道（zcode 家）过 fmtToken 换算，积分渠道原值；
-                   「/ —」是上游不给总额（账号级聚合行等），与「不限」哨兵不是一回事 -->
+
+
               <td class="mono num">{{ fmtBalancePair(r.pkg.remaining, r.pkg.total, r.channelId) }}</td>
               <td class="mono">{{ r.pkg.expiresAt ? fmtDate(r.pkg.expiresAt) : "长期" }}</td>
               <td class="mono num">{{ daysText(r.pkg) }}</td>
@@ -427,8 +404,8 @@ onUnmounted(() => {
   font-size: 12px;
   color: var(--text-3);
 }
-/* 历史档顶替 status 下拉的标签：与 .f-el-select .el-select__wrapper 同一套盒子，
-   切档时筛选行不跳位 */
+
+
 .hist-chip {
   display: inline-flex;
   align-items: center;
@@ -469,8 +446,8 @@ onUnmounted(() => {
 .expiry-tbl td.num {
   text-align: right;
 }
-/* 数值列表头与 td.num 同侧（全站对齐规范）。必须写在本组件里：scoped 的
-   .expiry-tbl th[data-v] 特异性高于全局 th.num，不补这条表头会被压回左对齐 */
+
+
 .expiry-tbl th.num {
   text-align: right;
 }
@@ -491,7 +468,7 @@ onUnmounted(() => {
   background: rgba(127, 127, 127, 0.06);
 }
 
-/* ===== 时间轴档（纯 DOM：不引 echarts 新注册，与 sync/Heatmap.vue 同路子） ===== */
+
 .expiry-view-switch {
   margin-left: auto;
   display: flex;
@@ -606,9 +583,7 @@ onUnmounted(() => {
   width: 9px;
   height: 9px;
 }
-/* 并了多个包的点：外圈实线。用 outline 是因为它不改盒子尺寸——
-   点大小那把尺一旦被边框污染，「大小 = 剩余量」就不成立了。
-   数字不放点上：10px/天的轴位装不下 14px 宽的角标，密集行会连成 ×2×2×2 一串（实测 54 个角标撞 31 对）。 */
+
 .lane-dot.is-cluster {
   outline: 1.5px solid var(--text-3);
   outline-offset: 2px;
@@ -625,11 +600,11 @@ onUnmounted(() => {
 .lane-dot-ok {
   background: var(--accent-strong);
 }
-/* 「不限」不是一个可比较的数值：虚线描边把它和真实余额的点区分开 */
+
 .lane-dot.is-unlimited {
   opacity: 1;
-  /* 方点而不是虚线环：并包的标记已经占了 outline，一个点完全可以既含「不限」又并了包，
-     两个标记不能抢同一个属性，否则后写的规则会静默吃掉前一个 */
+
+
   border-radius: 3px;
 }
 .lane-empty {
@@ -639,7 +614,7 @@ onUnmounted(() => {
   font-size: 13px;
 }
 
-/* ===== 见底曲线档（内联 SVG，同样不碰 echarts） ===== */
+
 .decay-wrap {
   padding-bottom: 8px;
 }

@@ -8,23 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · Qoder 凭据层（qoder / qoder_intl 双渠道共用）
-//
-// 凭据形态（2026-10 实测 0.4.3）：
-//   %APPDATA%\com.qoder[.cn].app.stable\Local State  → os_crypt.encrypted_key
-//     （base64；剥 5 字节 "DPAPI" 魔数后 CryptUnprotectData(CurrentUser) → 32B AES-256 key）
-//   %APPDATA%\com.qoder[.cn].app.stable\auth.v1.dat  → "v10" + nonce(12B) + ciphertext + tag(16B)
-//     （AES-256-GCM 解密 → { schemaVersion, token:"dt-…", refreshToken:"drt-…",
-//        expiresAt, refreshTokenExpiresAt, user:{id,name,email,phone,avatarUrl} }）
-//
-// 与 WorkBuddy 的关键差异：
-//   · WB 是 JWT（本地可解 exp）；Qoder 的 dt-/drt- 不是 JWT，**到期时间只能从文件/刷新响应读**，
-//     因此 expires_at 必须显式落库（否则 credits.cjs 的临期预刷新会静默失效）。
-//   · WB 有 .logged-out 标记与历史快照；Qoder 只有当前一份凭据（无考古能力）。
-//   · refresh_token 为轮换制：刷新返回新 dt-+drt-，旧 drt- 宽限期内仍可用一次（实测）。
-//
-// 系统凭据：Windows 走 DPAPI；macOS 走 Keychain；Linux 走 Secret Service。
-// GCM/CBC 两种 v10 形态统一由 platform/chromium-crypto.cjs 处理。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -36,10 +20,10 @@ const { roamingAppData } = require("../platform-paths.cjs");
 const hostPlatform = require("../platform/index.cjs");
 const chromiumCrypto = require("../platform/chromium-crypto.cjs");
 
-/** 双渠道目录定义：appId 目录名 + 用户主目录 + 产品 id */
+
 const PRODUCTS = {
-  // exeLabel：客户端安装目录名（安装定位见 qoderInstall.cjs：默认路径 / launcher 版本目录 / 注册表兜底）
-  // OAuth（PKCE 设备码）常量来自客户端主进程逆向：authBaseUrl / authClientIds.prod / authBizVariant
+
+
   qoder: {
     label: "Qoder CN", appDir: "com.qodercn.app.stable", homeDir: ".qoder-cn",
     openApi: "https://openapi.qoder.com.cn", gateway: "https://gateway.qoder.com.cn", exeLabel: qoderInstall.EXE_LABELS.qoder,
@@ -59,7 +43,7 @@ function homeDir() {
   return process.env.USERPROFILE || os.homedir();
 }
 
-/** 渠道 → 本机路径集合；不存在返回 null（探测用） */
+
 function pathsOf(product) {
   const p = PRODUCTS[product];
   if (!p) return null;
@@ -76,60 +60,31 @@ function pathsOf(product) {
   };
 }
 
-/**
- * 风控身份（Cosy-MachineToken/Type/Code）—— 由客户端自带的 runtime-info.exe 生成。
- *
- * 为什么必须用它：领取/活动接口会校验这组头，且**缺失或伪造会导致服务端静默降级**
- * （实测：不带 Cosy-ClientType 时 campaigns 返回 claimable:false，看似"没有活动"）。
- * 我们不做逆向——直接调用客户端自己的生成器（与推理链的 wasm 签名器是两套独立机制）。
- *
- * 调用方式（从主进程逆向所得）：
- *   runtime-info.exe --account-stdin      stdin: {"account":"<uid>"}
- *   stdout: {"machineToken":"...","machineType":"...","machineCode":"...","vmInfo":{...}}
- */
 function riskIdentityPath(product) {
   const p = PRODUCTS[product];
   if (!p || !p.exeLabel) return "";
-  // 安装目录按多候选定位（默认路径 / launcher 版本目录 / 注册表兜底）——
-  // 硬编码 %LOCALAPPDATA%\Programs 会在 launcher/自定义路径安装上找不到 runtime-info.exe
+
+
   return qoderInstall.runtimeInfoPath(product);
 }
-/**
- * 取（必要时生成）machine_id。
- * 客户端用 native 模块生成；这里保持同源口径：
- *   ① 优先读客户端已写的 ~/.qoder[-cn]/.auth/machine_id（与桌面端一致，签名才同源）
- *   ② 没有则生成一个 UUID 落盘（OAuth 登录时客户端可能未装，不能因此卡住登录）
- * 注意 machine_id 实测**不被服务端强校验**（伪值也能推理），但仍应尽量与桌面端一致，
- * 以免风控侧出现同一账号两个设备标识。
- */
+
 function ensureMachineId(product) {
   const p = pathsOf(product);
   if (!p) return crypto.randomUUID();
   try {
     const cur = fs.readFileSync(p.machineIdFile, "utf8").trim();
     if (cur) return cur;
-  } catch { /* 未登录/未安装 */ }
+  } catch {   }
   const id = crypto.randomUUID();
   try {
     fs.mkdirSync(path.dirname(p.machineIdFile), { recursive: true });
     fs.writeFileSync(p.machineIdFile, id, "utf8");
-  } catch { /* 写不进去就用内存值，不阻断登录 */ }
+  } catch {   }
   return id;
 }
 
-/**
- * 风控身份缓存 —— 按 **product**（而非 uid）缓存。
- *
- * 实测（2026-10-04）：runtime-info.exe 生成的是**机器级**身份，与账号无关——
- * 传入真实 uid / 假 uid / 空 uid，返回的 machineToken 完全相同（type/code 亦同），
- * 仅 accountOutcome 字段变化（空 uid → invalid_input）。且单次耗时约 3.6s（固有成本）。
- * 因此 N 个 Qoder 账号只需生成一次，按 uid 缓存会白白付出 N×3.6s。
- *
- * TTL 用 10 分钟：客户端自身对风控身份有 scheduleRefresh，这里只做去抖，
- * 不改变"每次领取都由服务端重新鉴权"的语义。
- */
 const RISK_CACHE_TTL_MS = 10 * 60 * 1000;
-const riskCache = new Map(); // product -> { at, value }
+const riskCache = new Map();
 
 function readRiskIdentity(product, uid) {
   const exe = riskIdentityPath(product);
@@ -140,7 +95,7 @@ function readRiskIdentity(product, uid) {
     const out = execFileSync(exe, ["--account-stdin"], {
       input: JSON.stringify({ account: String(uid || "") }),
       encoding: "utf8",
-      timeout: 20000, // 实测单次约 3.6s；留足余量（慢机器/杀软扫描时会更长）
+      timeout: 20000,
       windowsHide: true,
       maxBuffer: 1 << 20,
     }).trim();
@@ -155,12 +110,12 @@ function readRiskIdentity(product, uid) {
   }
 }
 
-/** 清空风控缓存（切号/退出登录后调用；按 product 缓存故一并清理） */
+
 function clearRiskCache() {
   riskCache.clear();
 }
 
-/** 客户端是否安装（本机导入与切号按钮的可用性判据，对齐 ideStatus 先例） */
+
 function detect(product) {
   const p = pathsOf(product);
   if (!p) return null;
@@ -173,12 +128,10 @@ function detectAll() {
   return out;
 }
 
-// ===== 系统安全存储 / v10 信封 =====
-
 let dpapiCache = null;
 const keyMaterialCache = new Map();
 
-/** Windows DPAPI 兼容入口；macOS/Linux 由 chromiumCrypto 读取 Keychain/Secret Service。 */
+
 function dpapiUnprotectKey(b64) {
   if (dpapiCache && dpapiCache.b64 === b64) return dpapiCache.key;
   const key = chromiumCrypto.dpapiUnprotectKey(b64);
@@ -223,7 +176,7 @@ function keyMaterialFor(product, state, override) {
   return material;
 }
 
-/** 兼容旧调用：显式 GCM 基元。 */
+
 function decryptV10(blob, key) {
   return chromiumCrypto.decryptGcm(blob, key);
 }
@@ -232,11 +185,6 @@ function encryptV10(plain, key) {
   return chromiumCrypto.encryptGcm(plain, key);
 }
 
-// ===== 读 / 写凭据 =====
-
-/** 时间戳双形态解析（毫秒）：数字/纯数字串按 epoch 毫秒，字符串按 Date.parse。
- *  实测 expires_at 是毫秒数——只走 Date.parse 时
- *  数字串解析失败落 0，临期预刷新静默失效。解析不出返回 0（不造数）。 */
 function parseTimestampMs(v) {
   if (v == null || v === "") return 0;
   const n = Number(v);
@@ -247,7 +195,7 @@ function parseTimestampMs(v) {
   return Number.isFinite(t) ? t : 0;
 }
 
-/** 读渠道凭据：{ token, refreshToken, expiresAt(ms), refreshTokenExpiresAt(ms), user, machineId } */
+
 function readCredentials(product, opts = {}) {
   const p = pathsOf(product);
   if (!p) throw new Error(`未知渠道 ${product}`);
@@ -259,7 +207,7 @@ function readCredentials(product, opts = {}) {
   let machineId = "";
   try {
     machineId = fs.readFileSync(p.machineIdFile, "utf8").trim();
-  } catch { /* 缺失时由调用方生成/留空 */ }
+  } catch {   }
   return {
     token: String(store.token || ""),
     refreshToken: String(store.refreshToken || ""),
@@ -271,10 +219,6 @@ function readCredentials(product, opts = {}) {
   };
 }
 
-/**
- * 写回凭据（切号 / 与桌面端保持同步用）。
- * 元数据（machineId 等）**绝不写入此文件**——桌面端刷新时会整体覆盖它（对齐 raccoon 教训）。
- */
 function writeCredentials(product, cred, opts = {}) {
   const p = pathsOf(product);
   const ls = JSON.parse(fs.readFileSync(p.localState, "utf8"));
@@ -282,7 +226,7 @@ function writeCredentials(product, cred, opts = {}) {
   let mode = material.mode;
   try {
     mode = chromiumCrypto.decryptV10Auto(fs.readFileSync(p.authFile), material).mode;
-  } catch { /* 新文件/旧文件损坏时按平台默认模式写 */ }
+  } catch {   }
   const iso = (ms) => (ms ? new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z") : "");
   const store = {
     schemaVersion: 1,
@@ -294,18 +238,10 @@ function writeCredentials(product, cred, opts = {}) {
   };
   const tmp = `${p.authFile}.agenthub.tmp.${process.pid}`;
   fs.writeFileSync(tmp, chromiumCrypto.encryptV10Auto(Buffer.from(JSON.stringify(store), "utf8"), material, mode));
-  fs.renameSync(tmp, p.authFile); // 原子替换，避免桌面端读到半截文件
+  fs.renameSync(tmp, p.authFile);
   return true;
 }
 
-// ===== 续期（deviceToken/refresh）=====
-
-/**
- * 刷新设备令牌：POST {openApi}/api/v1/deviceToken/refresh
- * body { refresh_token, machine_id } → { device_token, refresh_token, expires_at, refresh_token_expires_at }
- * 注意：refresh_token 轮换制，成功后**必须同时保存新旧两个 token**。
- * 实测 machine_id 不参与绑定校验（伪造亦通过），此处仍传真实值以保持指纹一致。
- */
 async function refreshDeviceToken(product, refreshToken, machineId, opts = {}) {
   const p = PRODUCTS[product];
   if (!p) throw new Error(`未知渠道 ${product}`);
@@ -322,7 +258,7 @@ async function refreshDeviceToken(product, refreshToken, machineId, opts = {}) {
     });
     const text = await resp.text();
     let data = null;
-    try { data = JSON.parse(text); } catch { /* 非 JSON 留原文 */ }
+    try { data = JSON.parse(text); } catch {   }
     if (!resp.ok || !data || !data.device_token) {
       return { ok: false, status: resp.status, message: (data && (data.message || data.error)) || text.slice(0, 160) };
     }
@@ -330,9 +266,7 @@ async function refreshDeviceToken(product, refreshToken, machineId, opts = {}) {
       ok: true,
       token: String(data.device_token),
       refreshToken: String(data.refresh_token || refreshToken),
-      // expires_at 双形态（实测：设备端点回 2591999994 = epoch 毫秒数字）：
-      // 数字/数字串按毫秒，字符串按 Date.parse——只走 Date.parse 时毫秒数解析失败落 0，
-      // 临期预刷新（靠落库的 expiresAt 判断）静默失效
+
       expiresAt: parseTimestampMs(data.expires_at),
       refreshTokenExpiresAt: parseTimestampMs(data.refresh_token_expires_at),
     };
@@ -341,9 +275,6 @@ async function refreshDeviceToken(product, refreshToken, machineId, opts = {}) {
   }
 }
 
-// ===== 模型目录（catalog-v6 本地解密）=====
-
-/** 目录缓存路径：~/.qoder{,-cn}/.models/<uid>/catalog-v6 */
 function catalogPath(product, uid) {
   const p = pathsOf(product);
   return p && uid ? path.join(p.catalogDir, uid, "catalog-v6") : null;
@@ -352,7 +283,7 @@ function catalogPath(product, uid) {
 function readCatalogBlob(product, uid) {
   const f = catalogPath(product, uid);
   if (!f || !fs.existsSync(f)) return null;
-  return fs.readFileSync(f, "utf8"); // 加密文本，交由签名器的 model_cache_decrypt 解
+  return fs.readFileSync(f, "utf8");
 }
 
 module.exports = {
@@ -369,7 +300,7 @@ module.exports = {
   readRiskIdentity,
   clearRiskCache,
   ensureMachineId,
-  // 供自测
+
   decryptV10,
   encryptV10,
   dpapiUnprotectKey,

@@ -1,4 +1,4 @@
-/** crash.log 敏感信息脱敏自测：Bearer/JWT/token/cookie/password/API Key 不得落明文。 */
+
 "use strict";
 
 const assert = require("node:assert/strict");

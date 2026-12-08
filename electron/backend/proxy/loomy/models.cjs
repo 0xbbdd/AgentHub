@@ -8,16 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · Loomy 模型目录：GET {集成网关}/api/v1/models（OpenAI 格式）+ 持久化缓存
-//
-// 上游形态（客户端 model-service.js 的 fetchModelsFromProvider）：标准 OpenAI 形态 {data:[{id,...}]}，
-// 鉴权双头 token + Authorization: Bearer（客户端 authMode:'token' 时两个都发）。
-// 拉取失败（500/404）时客户端会按 baseURL 用内置兜底清单 —— 但那条兜底只服务用户自配的
-// spark-api-open.xf-yun.com，Loomy 官方 imodel 网关没有内置清单。因此这里如实报失败、保留旧清单，不编造模型名。
-//
-// 能力位读上游条目的 capabilities（reasoning / function_calling / vision / input_modalities），
-// 实测每个条目都带这四个键；缺失时保守回落：工具调用按 OpenAI 兼容网关既有能力给 true，思考位按 id 判（spark-x）。
-// 倍率从展示名尾部括号拆出（客户端 splitModelDisplayName 同口径：ASCII 与全角括号都认，只把 x<数字> 形态算倍率）。
+
 "use strict";
 
 const fs = require("node:fs");
@@ -25,9 +16,9 @@ const path = require("node:path");
 const client = require("./client.cjs");
 
 const MODELS_PATH = "/api/v1/models";
-const TTL_MS = 10 * 60 * 1000; // 自动路径缓存 TTL（与客户端自己的轮询周期同档）
+const TTL_MS = 10 * 60 * 1000;
 
-// 进程内缓存 + 落盘（catalog.json 的 loomy 段，mtime 失效）
+
 let cache = { at: 0, models: [], loaded: false };
 
 function isReasoningModel(id) {
@@ -35,7 +26,7 @@ function isReasoningModel(id) {
   return s === "spark-x" || s.includes("spark-x");
 }
 
-// 从上游展示名拆出积分倍率后缀（(x3.0) / (x0.8) / （x12）），返回 { name, rate }
+
 function splitRateSuffix(name) {
   const trimmed = String(name || "").trimEnd();
   let body = null, inner = null;
@@ -65,7 +56,7 @@ function capsModal(caps, modal) {
   return Array.isArray(arr) && arr.some((v) => String(v).toLowerCase() === String(modal).toLowerCase());
 }
 
-// 把一个 OpenAI 目录条目映射成归一形态 {id,name,rate,capabilities,contextLength,maxOutputTokens}
+
 function mapEntry(row) {
   if (!row || typeof row !== "object") return null;
   const id = String(row.id || "").trim();
@@ -92,13 +83,13 @@ function mapEntry(row) {
   return out;
 }
 
-// 解析 /models 响应（OpenAI {data:[...]} 或裸数组）
+
 function parseModels(payload) {
   const rows = (payload && Array.isArray(payload.data) && payload.data) || (Array.isArray(payload) ? payload : []);
   return rows.map(mapEntry).filter(Boolean);
 }
 
-// 当前模型清单（内存 → catalog.json 落盘回读）
+
 function list(rulesDir, channel) {
   if (cache.loaded) return cache.models.map((m) => m.id);
   const file = path.join(rulesDir, "catalog.json");
@@ -109,21 +100,16 @@ function list(rulesDir, channel) {
       cache = { at: Number(entry.syncedAt) || 0, models: entry.models, loaded: true };
       return cache.models.map((m) => m.id);
     }
-  } catch { /* 无缓存 */ }
+  } catch {   }
   return [];
 }
 
-// 条目数组（含元数据），供 chat 的能力/倍率展示
+
 function entries(rulesDir, channel) {
   list(rulesDir, channel);
   return cache.models;
 }
 
-/**
- * 拉一次模型目录并落地（catalog.json 的 loomy 段）。
- * env = { session }；force=false 时 TTL 内早退（unchanged），force=true 真打上游。
- * 返回 { ok, added?, message?, count? }
- */
 async function refresh(env, rulesDir, channel, force, fetchImpl) {
   const session = String((env && env.session) || "").trim();
   if (!session) return { ok: false, message: "该账号没有凭据" };
@@ -140,14 +126,14 @@ async function refresh(env, rulesDir, channel, force, fetchImpl) {
   }
   const count = models.length;
   cache = { at: Date.now(), models, loaded: true };
-  // 落盘 catalog.json（整段覆盖对应渠道，与别家同口径）
+
   try {
     const file = path.join(rulesDir, "catalog.json");
     let all = {};
-    try { all = JSON.parse(fs.readFileSync(file, "utf8")); } catch { /* 新建 */ }
+    try { all = JSON.parse(fs.readFileSync(file, "utf8")); } catch {   }
     all[channel] = { syncedAt: cache.at, models };
     fs.writeFileSync(file, JSON.stringify(all, null, 2), "utf8");
-  } catch { /* 落盘失败不阻断，内存态已生效 */ }
+  } catch {   }
   return { ok: true, models, added: count, count };
 }
 

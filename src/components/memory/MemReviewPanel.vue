@@ -14,9 +14,7 @@
   https://github.com/0xbbdd/AgentHub
   本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
 -->
-<!-- 记忆中枢 · 待确认收件箱（原独立页签，现为「记忆浏览」的第三个视图）：
-     三类人工裁决集中一处（事实失效 / 项目归类 / 去重），AI 只建议不自动改。
-     本面板不自带页面头部——页头属于记忆浏览；三个队列各有一枚待处理红点。 -->
+
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { ElMessageBox } from "element-plus";
@@ -54,7 +52,7 @@ const counts = computed(() => ({
   dedup: loadedOnce.value ? dedup.value.length : (mem.reviewCounts?.dedup ?? dedup.value.length),
 }));
 const total = computed(() => counts.value.supersede + counts.value.classify + counts.value.dedup);
-/** 三档滑块：0/1/2 对应 tab 顺序，位移用 translateX(calc(N * (100% + 2px))) */
+
 const tabIndex = computed(() => ({ supersede: 0, classify: 1, dedup: 2 })[tab.value]);
 
 async function refresh() {
@@ -74,13 +72,13 @@ async function refresh() {
 
 const batchBusy = ref(false);
 
-/** 三类自动按推荐确认开关（review.autoConfirm*，默认关）：开启后建议入队即按推荐执行，不再进收件箱 */
+
 const autoConfirmOf = (key: "supersede" | "classify" | "dedup") => {
   const cfgKey = `review.autoConfirm${key[0].toUpperCase()}${key.slice(1)}`;
   return computed({
     get: () => !!mem.cfg(cfgKey, false),
     set: (v: boolean) => {
-      // 保存成功才提示成功：此前不 await 就无条件 toast，存盘失败时开关视觉与配置会不一致
+
       void mem
         .save({ [cfgKey]: v })
         .then(() => ElMessage.success(v ? "已开启：之后的建议将自动按推荐处理" : "已关闭：建议恢复人工确认"))
@@ -96,7 +94,7 @@ async function resolveSupersede(item: SupersedeItem, action: "confirm" | "dismis
   busy.value = item.id;
   try {
     const r = await api.memoryReviewResolve(item.id, action);
-    // stale：引用的旧记忆已不存在，后端已把该建议作废——如实展示原因，不能报"已标记失效"
+
     ElMessage.success(r?.stale ? r.message || "该建议已自动作废" : action === "confirm" ? "已标记旧事实失效" : action === "merge" ? "已合并两条" : "已判定为并非矛盾");
     await refresh();
     await mem.loadStats();
@@ -123,7 +121,7 @@ async function resolveClassify(item: ClassifyItem, slug: string | null) {
   }
 }
 
-/** 一键按推荐确认事实失效 */
+
 async function batchConfirmSupersede() {
   if (!supersede.value.length || batchBusy.value) return;
   const count = supersede.value.length;
@@ -168,7 +166,7 @@ async function batchConfirmSupersede() {
   }
 }
 
-/** 一键按推荐确认项目归类 */
+
 async function batchConfirmClassify() {
   if (!classify.value.length || batchBusy.value) return;
   const count = classify.value.length;
@@ -214,7 +212,7 @@ async function batchConfirmClassify() {
   }
 }
 
-/** 一键按推荐处理去重（采纳新记忆） */
+
 async function batchConfirmDedup() {
   if (!dedup.value.length || batchBusy.value) return;
   const count = dedup.value.length;
@@ -259,7 +257,7 @@ async function batchConfirmDedup() {
   }
 }
 
-/** 一键按推荐处理全部待确认事项 */
+
 async function batchConfirmAll() {
   if (!total.value || batchBusy.value) return;
   const lines = [
@@ -285,7 +283,7 @@ async function batchConfirmAll() {
   let successCount = 0;
   let failCount = 0;
   try {
-    // 1. 处理事实失效
+
     for (const item of [...supersede.value]) {
       try {
         await api.memoryReviewResolve(item.id, "confirm");
@@ -294,7 +292,7 @@ async function batchConfirmAll() {
         failCount++;
       }
     }
-    // 2. 处理项目归类
+
     for (const item of [...classify.value]) {
       const slug = item.payload.slug || null;
       try {
@@ -304,7 +302,7 @@ async function batchConfirmAll() {
         failCount++;
       }
     }
-    // 3. 处理记忆去重
+
     for (const item of [...dedup.value]) {
       try {
         await api.memoryDedupReviewResolve(item.id, "adoptNew");
@@ -332,13 +330,13 @@ async function batchConfirmAll() {
 async function resolveDedup(item: DedupItem, action: "adoptNew" | "keepOld" | "keepBoth" | "merge" | "dismiss") {
   let text: string | undefined;
   if (action === "merge") {
-    // 「合并两条」默认取新记忆完整正文（不是摘要）：先拉详情，拉不到再退回 summary
+
     let defaultText = item.payload.newSummary || "";
     try {
       const r = await api.memoryGet(item.payload.newId);
       if (r?.memory?.body) defaultText = r.memory.body;
     } catch {
-      /* 兜底回 summary */
+
     }
     try {
       const r = await ElMessageBox.prompt("编辑合并后的正文（默认取新记忆完整内容）", "编辑后合并", {
@@ -365,10 +363,10 @@ async function resolveDedup(item: DedupItem, action: "adoptNew" | "keepOld" | "k
 }
 
 let offEvent: (() => void) | undefined;
-// 去重巡检/失效判定/归类完成后要自动回到这里（index 事件是 watcher 风暴源，不刷）
+
 const REFRESH_TYPES = new Set(["memory-new", "deleted", "dedup", "supersede", "config-changed", "root-changed"]);
-// 事件合流：自动化跑批时 memory-new/dedup/supersede 密集到达，refresh 是 3 个并发 IPC，
-// 逐事件直调会让队列堆积；合流后同刻只在跑一次、间隔内合并
+
+
 const scheduleRefresh = coalesceAsync(refresh, 1000);
 onMounted(async () => {
   await refresh();
@@ -381,9 +379,7 @@ onUnmounted(() => {
   if (offEvent) offEvent();
   scheduleRefresh.cancel();
 });
-/** 各页/侧栏的「N 条待确认 →」入口按队列类型带落点进来（消费后清空）。
-    immediate：本面板在浏览页里是懒挂载的（v-if 到待确认视图才建），入口点进来时 hint 已经写好，
-    挂载后不会再触发一次 watch，故必须就地消费一次初始值，否则落点 tab 会丢。 */
+
 watch(
   () => mem.reviewTabHint,
   (k) => {
@@ -449,7 +445,7 @@ defineExpose({ refresh, total });
       <div class="mem-empty">没有待确认的事 —— AI 的建议都已处理完</div>
     </div>
 
-    <!-- ① 事实失效 -->
+
     <template v-if="tab === 'supersede'">
       <div class="mem-card">
         <div class="mem-card-title" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px">
@@ -507,7 +503,7 @@ defineExpose({ refresh, total });
       </div>
     </template>
 
-    <!-- ② 项目归类 -->
+
     <template v-else-if="tab === 'classify'">
       <div class="mem-card">
         <div class="mem-card-title" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px">
@@ -555,7 +551,7 @@ defineExpose({ refresh, total });
       </div>
     </template>
 
-    <!-- ③ 去重 -->
+
     <template v-else>
       <div class="mem-card">
         <div class="mem-card-title" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px">

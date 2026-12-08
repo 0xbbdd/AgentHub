@@ -1,7 +1,4 @@
-/**
- * 进程服务自测：不启动真实客户端、不杀真实进程，注入命令执行器验证三平台分支。
- * 用法：node tools/platform-process-selftest.cjs
- */
+
 "use strict";
 
 const assert = require("node:assert/strict");

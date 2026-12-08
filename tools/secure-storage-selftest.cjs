@@ -1,7 +1,4 @@
-/**
- * 生产安全存储落盘自测：框架配置、用量同步配置、代理号池、记忆中枢供应商 Key
- * 必须在 AGENTHUB_SECRET_KEY 模式下全部写成 enc:v2 信封。
- */
+
 "use strict";
 
 const assert = require("node:assert/strict");
@@ -192,7 +189,7 @@ try {
 
   console.log("生产安全存储自测通过：四类凭据均 enc:v2；历史明文迁移与无后端 fail-closed 清理均生效");
 } finally {
-  try { if (db) db.close(); } catch { /* 已关闭 */ }
-  try { require("../electron/backend/proxy/store.cjs").close(); } catch { /* 未打开 */ }
+  try { if (db) db.close(); } catch {   }
+  try { require("../electron/backend/proxy/store.cjs").close(); } catch {   }
   fs.rmSync(tmp, { recursive: true, force: true });
 }

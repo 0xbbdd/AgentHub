@@ -8,20 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// issue #89 回归守卫：S3 兼容传输层（electron/backend/s3.cjs + webdav.cjs 分派）
-//
-// 不引 npm 依赖、不打真实桶：本自测自建一个**会独立重算 SigV4 签名**的假 S3 服务——
-// 服务端按 AWS 规范用已知 SecretKey 从「收到的原始请求行/头/体」重算签名并比对，
-// 能抓出规范化路径/查询编码/头部排序/payload 哈希等一切签名实现错误；
-// 对象存储语义用内存 Map 模拟（PUT/GET/DELETE/ListObjectsV2/批量删）。
-//
-// 断言面：
-//   S1 签名与 payload 完整性（服务端独立重算，全部请求隐式校验）
-//   S2 put → get → getText 回环；404 → null（与 WebDAV 同语义）
-//   S3 list 判目录（Delimiter=/）、子项名剥离前缀
-//   S4 remove 文件幂等（404 不报错）；remove 目录按前缀批量删
-//   S5 test 连接成功/403/404 三态文案
-//   S6 webdav.cjs 分派：同一套调用入口对 __s3 配置直接工作（引擎零改动的前提）
+
 "use strict";
 const crypto = require("node:crypto");
 const http = require("node:http");
@@ -51,8 +38,8 @@ function uriEncode(str, encodeSlash = true) {
   return out;
 }
 
-// ===== 假 S3：内存对象存储 + SigV4 独立验证 =====
-const objects = new Map(); // key -> Buffer
+
+const objects = new Map();
 
 function verifySig(req, rawBody) {
   const auth = req.headers.authorization || "";
@@ -64,7 +51,7 @@ function verifySig(req, rawBody) {
   if (!amzDate || !amzDate.startsWith(dateStamp)) return "x-amz-date 与 Credential 日期不一致";
   const payloadHash = req.headers["x-amz-content-sha256"];
   if (payloadHash !== sha256Hex(rawBody)) return "payload 哈希与 body 不一致";
-  // 从收到的原始请求重建 canonical request（与客户端实现互相独立）
+
   const [rawPath, rawQuery] = String(req.url).split("?");
   const headerList = signedHeaders.split(";");
   const canonHeaders = headerList.map((h) => `${h}:${String(req.headers[h]).trim()}\n`).join("");
@@ -103,14 +90,14 @@ const server = http.createServer((req, res) => {
   req.on("end", () => {
     const body = Buffer.concat(chunks);
     const sigErr = verifySig(req, body);
-    if (sigErr) { res.writeHead(403, { "content-type": "text/plain" }); res.end(sigErr); return; } // 真实 S3 对坏签名回 403
+    if (sigErr) { res.writeHead(403, { "content-type": "text/plain" }); res.end(sigErr); return; }
     const u = new URL(req.url, `http://127.0.0.1:${PORT}`);
     if (u.pathname !== `/${BUCKET}` && !u.pathname.startsWith(`/${BUCKET}/`)) {
       res.writeHead(404); res.end("NoSuchBucket"); return;
     }
     const key = decodeURIComponent(u.pathname.slice(BUCKET.length + 2));
     const contentType = String(req.headers["content-type"] || "");
-    // POST ?delete：批量删（解析 XML 里的 Key）
+
     if (req.method === "POST" && u.searchParams.has("delete")) {
       const ks = [...body.toString("utf8").matchAll(/<Key>([\s\S]*?)<\/Key>/g)].map((x) => x[1]);
       for (const k of ks) objects.delete(k);
@@ -145,7 +132,7 @@ async function main() {
   const joinUrl = webdav.joinUrl;
   const cfg = {
     __s3: true, endpoint: `http://127.0.0.1:${PORT}`,
-    username: AK, password: SK, // S3 模式下复用为 AK/SK（moduleWebdav 注入口径）
+    username: AK, password: SK,
     root: "/agent-skills", bucket: BUCKET, region: "us-east-1", pathStyle: true,
   };
 

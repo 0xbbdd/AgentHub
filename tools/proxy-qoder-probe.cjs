@@ -8,17 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · Qoder 签名器结构取证（issue #119 取证工具）
-// 用法：node tools/proxy-qoder-probe.cjs [qoder|qoder_intl] [--json]
-//      不传产品名则两个都探；--json 输出机器可读结果（便于整段回传）。
-//
-// 只读：不加载 wasm、不写缓存、不联网。用来定位「Qoder 签名器不可用」到底是哪一类：
-//   · 入口标记还在 → 走截断路径，通用提取根本没被用到；
-//   · 入口标记没了、但内嵌 wasm 还在 → 结构变了，放宽特征正则有机会救；
-//   · 内嵌 wasm 也没了 → 客户端把 wasm 拆成外链文件，要新增一条读取路径（不是调正则的事）。
-//
-// 客户端未安装、或装在了非默认路径时，可用环境变量直接指定 resources 目录：
-//   AGENTHUB_QODER_RESOURCES / AGENTHUB_QODER_INTL_RESOURCES
+
 "use strict";
 
 const SIGNER = "../electron/backend/proxy/qoderSigner.cjs";

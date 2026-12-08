@@ -1,14 +1,4 @@
-/**
- * 跨平台敏感数据信封。
- *
- * 支持两种既有格式：
- *   enc:v1: Electron safeStorage（Windows DPAPI / macOS Keychain / Linux Secret Service）
- *   enc:v2: AES-256-GCM，密钥来自 AGENTHUB_SECRET_KEY（headless 与桌面都可显式使用）
- *
- * 开发/自测环境在两种后端都不可用时兼容历史明文透传；打包后的生产应用默认
- * fail-closed（allowPlaintext=false），必须启用系统安全存储或 AGENTHUB_SECRET_KEY。
- * 测试可通过 allowPlaintext / packaged 显式覆盖策略。
- */
+
 "use strict";
 
 const crypto = require("node:crypto");
@@ -21,7 +11,7 @@ function detectSafeStorage() {
     const electron = require("electron");
     if (electron && typeof electron === "object" && electron.safeStorage) return electron.safeStorage;
   } catch {
-    /* 纯 Node 自测环境 */
+
   }
   return null;
 }
@@ -49,8 +39,8 @@ function createSecureStore(opts = {}) {
       if (!injectedSafeStorage || !injectedSafeStorage.isEncryptionAvailable()) {
         return { available: false, backend: "", reason: "Electron safeStorage 不可用" };
       }
-      // Linux 无 Secret Service/KWallet 时 Electron 可能返回 basic_text：
-      // isEncryptionAvailable() 仍为 true，但密钥是固定弱口令，不能视为生产安全存储。
+
+
       const selected = typeof injectedSafeStorage.getSelectedStorageBackend === "function"
         ? String(injectedSafeStorage.getSelectedStorageBackend() || "")
         : "";

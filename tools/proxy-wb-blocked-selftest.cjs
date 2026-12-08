@@ -8,16 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// WorkBuddy 账号级风控拦截（403 code 11140）自测：
-//   ① 渠道级分类：11140 → account_blocked（换号 + 立即冷却 + 真话文案），别的 403/5xx 不误判；
-//   ② 探活 probeChat：被拦号 blocked、好号 ok、网络不通 inconclusive（探活失败不得否决切号）；
-//   ③ 网关端到端：被拦号在池里排前面 → 请求内换号成功，被拦号落 2h 冷却且理由是真话；
-//   ④ 全池都是被拦号 → 回给调用方的错误必须点明风控，**不得**出现上游那句「内容未通过安全审核」；
-//   ⑤ 切号预检：被拦号不写本地客户端（拦在写文件/动进程之前）。
-// 用法：ELECTRON_RUN_AS_NODE=1 electron tools/proxy-wb-blocked-selftest.cjs <临时数据目录>
-//
-// ⑤ 只覆盖「被拦」这一条路径，这是刻意的：放行路径会真的去关/拉 WorkBuddyAI.exe，
-// 自测不许碰用户正在用的客户端（被拦路径在动任何进程与文件之前就返回了）。
+
 "use strict";
 const os = require("node:os");
 const path = require("node:path");
@@ -25,8 +16,8 @@ const fs = require("node:fs");
 const http = require("node:http");
 
 const tmp = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), "agenthub-wb-blocked-"));
-process.env.APPDATA = tmp; // config.cjs 纯 Node 模式退回 %APPDATA%\AgentHub
-process.env.LOCALAPPDATA = path.join(tmp, "LocalAppData"); // 切号预检的登录文件目录一并隔离
+process.env.APPDATA = tmp;
+process.env.LOCALAPPDATA = path.join(tmp, "LocalAppData");
 
 let pass = 0;
 let fail = 0;
@@ -38,7 +29,7 @@ function T(name, fn) {
     .catch((e) => { fail++; failures.push(`${name}: ${(e && e.message) || e}`); console.log(`FAIL  ${name}: ${(e && e.message) || e}`); });
 }
 
-/** 上游 11140 的真实响应体（对齐线上报文：displayMsg 是那句误导性的内容审核文案） */
+
 const BLOCKED_BODY = JSON.stringify({
   code: 11140,
   msg: "request illegal",
@@ -68,7 +59,7 @@ async function main() {
   store.open();
   rules.init();
 
-  // ===== 假上游：按 authorization 里的 token 分辨账号 =====
+
   const hits = { blocked: 0, good: 0 };
   const shapeRejects = { n: 0 };
   const fake = http.createServer((req, res) => {
@@ -79,10 +70,10 @@ async function main() {
       const who = auth.includes("blocked-token") ? "blocked" : auth.includes("good-token") ? "good" : "";
       if (!who) { res.writeHead(401); res.end('{"error":"unknown token"}'); return; }
       hits[who]++;
-      // 复刻上游的校验顺序：先形状、后风控。体形状不对只回 11128，根本到不了 11140 那道闸
-      // （探活请求体若不带 system 首条，就会卡在这一关而误报 inconclusive——这条规则守的就是它）
+
+
       let firstRole = "";
-      try { firstRole = String((JSON.parse(Buffer.concat(chunks).toString("utf8")).messages || [])[0]?.role || ""); } catch { /* 非法体下面照样按形状拒 */ }
+      try { firstRole = String((JSON.parse(Buffer.concat(chunks).toString("utf8")).messages || [])[0]?.role || ""); } catch {   }
       if (firstRole !== "system") {
         shapeRejects.n++;
         res.writeHead(400, { "content-type": "application/json" });
@@ -102,7 +93,7 @@ async function main() {
 
   const headersPath = path.join(rules.rulesDir(), "headers.json");
   const headersCfg = JSON.parse(fs.readFileSync(headersPath, "utf8"));
-  headersCfg.workbuddy_ai.consoleChatUrl = ""; // console 候选置空，请求只打假上游
+  headersCfg.workbuddy_ai.consoleChatUrl = "";
   headersCfg.workbuddy_ai.chatUrl = "http://127.0.0.1:19533/wba/chat";
   headersCfg.workbuddy.chatUrl = "http://127.0.0.1:19533/wba/chat";
   fs.writeFileSync(headersPath, JSON.stringify(headersCfg, null, 2));
@@ -110,7 +101,7 @@ async function main() {
 
   const wbAi = adapters.get("workbuddy_ai");
 
-  // ===== ① 渠道级分类 =====
+
   await T("T1 11140（code 通道 / body 通道 / 文案通道）都判 account_blocked，可换号", () => {
     for (const e of [
       { code: 11140 },
@@ -139,7 +130,7 @@ async function main() {
     assert(typeof adapters.get("raccoon").classifyError !== "function", "raccoon 不应有 classifyError");
   });
 
-  // ===== ② 探活 =====
+
   const blockedId = store.addAccount({
     channel: "workbuddy_ai", uid: "fw-blocked", name: "被拦号",
     token: "blocked-token", source: "paste", expiresAt: Date.now() + 3600000,
@@ -166,7 +157,7 @@ async function main() {
   await T("T6 probeChat：上游不可达 → inconclusive（探活失败不等于账号坏）", async () => {
     const wb = adapters.get("workbuddy");
     const backup = headersCfg.workbuddy.chatUrl;
-    headersCfg.workbuddy.chatUrl = "http://127.0.0.1:19599/dead"; // 关闭端口
+    headersCfg.workbuddy.chatUrl = "http://127.0.0.1:19599/dead";
     fs.writeFileSync(headersPath, JSON.stringify(headersCfg, null, 2));
     rules.reload("headers.json");
     try {
@@ -179,7 +170,7 @@ async function main() {
     }
   });
 
-  // ===== ③ 网关端到端 =====
+
   const cfg = {
     port: 19534, bind: "127.0.0.1", rateLimitPerMin: 120, concurrency: 8,
     routeStrategy: "smart", fixedChannel: "workbuddy_ai", modelOverrides: {}, debugStatus: false,
@@ -197,7 +188,7 @@ async function main() {
     });
 
   await T("T7 池内换号：被拦号打头 → 请求内换到好号成功，被拦号落 2h 冷却且理由是真话", async () => {
-    hits.blocked = 0; // T4 的探活也打过假上游，这里从零开始数
+    hits.blocked = 0;
     hits.good = 0;
     const r = await call();
     assert(r.status === 200, "请求应成功: " + r.status);
@@ -227,7 +218,7 @@ async function main() {
     assert(acc.status === "cooling" && /风控/.test(acc.coolReason), "全池被拦时也要落冷却: " + acc.status);
   });
 
-  // ===== ⑤ 切号预检 =====
+
   await T("T9 切号预检：被拦号不写本地客户端（拦在动文件/动进程之前）", async () => {
     store.updateAccount(blockedId, { status: "online", coolUntil: 0, coolReason: "" });
     const r = await ideswitch.switchIdeAccount(blockedId, { confirmAck: true });

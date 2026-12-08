@@ -8,8 +8,8 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 数据源适配器注册表
-// 所有已支持数据源的统一注册表
+
+
 "use strict";
 const zcode = require("./adapter-zcode.cjs");
 const raccoon = require("./adapter-raccoon.cjs");

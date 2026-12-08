@@ -1,12 +1,4 @@
-/**
- * 跨平台凭据后端诊断。默认只做文件与命令存在性检查；--attempt 才访问钥匙串/Secret Service。
- * 输出绝不包含 token、refreshToken、Keychain 口令或 Secret Service secret。
- *
- * 用法：
- *   node tools/platform-credential-diagnose.cjs
- *   node tools/platform-credential-diagnose.cjs --attempt
- *   node tools/platform-credential-diagnose.cjs --attempt --json
- */
+
 "use strict";
 
 const fs = require("node:fs");

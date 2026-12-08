@@ -1,8 +1,4 @@
-/**
- * Chromium/Electron 凭据解密自测：GCM、CBC、DPAPI、macOS Keychain、Linux Secret Service。
- * 全部使用注入执行器，不访问真实钥匙串、不读取用户凭据。
- * 用法：node tools/chromium-crypto-selftest.cjs
- */
+
 "use strict";
 
 const assert = require("node:assert/strict");

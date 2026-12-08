@@ -8,10 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-/**
- * C 项（记忆体检）功能验证：临时目录 + 真实 MemoryService，跑完自删。
- * 用法：node tools/verify/m-health.cjs
- */
+
 "use strict";
 
 const os = require("os");
@@ -30,7 +27,7 @@ function check(name, fn) {
 const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "mhealth-"));
 try {
   const service = new MemoryService(rootDir, {}, {});
-  service.init(); // 真实启动路径：建目录树 + open 索引库
+  service.init();
   const now = Date.now();
   const DAY = 86400000;
 
@@ -42,23 +39,21 @@ try {
     accessCount: opts.accessCount || 0,
   });
 
-  // ① 僵尸场景：2 条 90 天前、从未命中（accessCount=0，标题避开后续检索词）；
-  //    1 条 90 天前但会被检索命中；1 条新记忆从未命中
   service.index.upsertOne(mk("old1", "旧笔记甲", { created: now - 100 * DAY }), {});
   service.index.upsertOne(mk("old2", "旧笔记乙", { created: now - 95 * DAY }), {});
   service.index.upsertOne(mk("old3", "旧笔记丙", { created: now - 100 * DAY }), {});
   service.index.upsertOne(mk("new1", "新笔记丁"), {});
 
-  // ② 演化链：A → B → C（A、B 被取代）
+
   service.index.upsertOne(mk("chainA", "最初方案", { supersededBy: "chainB" }), {});
   service.index.upsertOne(mk("chainB", "改进方案", { supersededBy: "chainC" }), {});
   service.index.upsertOne(mk("chainC", "最终方案"), {});
 
-  // ③ 检索产生趋势数据（命中 old3 三次 + 一次零命中；old1/old2/丙 之外的标题不会被检索命中）
+
   for (let i = 0; i < 3; i++) service.search.search("旧笔记丙", { project: "p1" }, {});
   service.search.search("不存在的关键词zzz", { project: "p1" }, {});
 
-  // ④ 回收站放一个假文件
+
   fs.mkdirSync(path.join(rootDir, ".trash"), { recursive: true });
   fs.writeFileSync(path.join(rootDir, ".trash", "old.md"), "x".repeat(100));
 

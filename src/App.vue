@@ -8,7 +8,7 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 沐晖制作：AgentHub Agent中控台入口 -->
+
 <script setup lang="ts">
 import zhCn from "element-plus/es/locale/lang/zh-cn";
 import { ElConfigProvider } from "element-plus";
@@ -27,8 +27,8 @@ import SkillsHelpDialog from "./components/SkillsHelpDialog.vue";
 import SyncTopBar from "./components/sync/SyncTopBar.vue";
 import SyncDialog from "./components/sync/SyncDialog.vue";
 import MemoryDetailDrawer from "./components/memory/MemoryDetailDrawer.vue";
-// 页面视图按需拆包：v-if 负责首次访问才挂载，异步组件进一步避免启动时解析全部页面代码。
-// Vite 会为每个 import() 生成独立 chunk；浏览器缓存保证再次挂载无需重复下载。
+
+
 const asyncView = (loader: () => Promise<unknown>) => defineAsyncComponent(loader as () => Promise<{ default: object }>);
 
 const SkillsDashboardView = asyncView(() => import("./views/skills/SkillsDashboardView.vue"));
@@ -73,7 +73,7 @@ const usage = useSyncStore();
 const memory = useMemoryStore();
 const platform = usePlatformStore();
 
-/** 记忆中枢默认页签：ui.defaultTab（只在首次进入该模块时生效，之后记住用户点过的页） */
+
 let memoryDefaultApplied = false;
 const usageData = useUsageStore();
 
@@ -81,12 +81,12 @@ let dispose: (() => void)[] = [];
 
 onMounted(() => {
   app.load();
-  platform.load(); // 平台能力矩阵：页面入口门控与兼容性提示
-  usage.load(); // 用量同步：加载配置/数据源/进度快照；仅任务运行期间轮询
-  usageData.startDayWatcher(); // 跨天换日守护：过 0 点自动把「今日/本月」口径的数据换到新一天
-  app.refreshUpdateStatus(); // 启动拉一次更新状态，维护设置齿轮红点
-  // 更新事件全局唯一监听：focus-update 打开设置弹窗 · 通用并自增信号（滚动高亮由
-  // ConfigGeneralSection 据 configFocusUpdate 执行）；state 回流顺带维护红点（浏览器预览无桥接返回 undefined）
+  platform.load();
+  usage.load();
+  usageData.startDayWatcher();
+  app.refreshUpdateStatus();
+
+
   const offFocusUpdate = api.onUpdateEvent((e) => {
     const ev = e as UpdateEvent;
     if (ev.event === "focus-update") {
@@ -95,21 +95,21 @@ onMounted(() => {
       return;
     }
     if (ev.event === "usage-local-synced") {
-      // 后台半小时本地统计完成：静默重拉总览数据（在途请求/失败都已在 store 内兜底）
+
       usageData.refreshQuietly();
       return;
     }
     if (ev.event === "usage-sync-finished") {
-      // 空闲状态不再永久轮询；主进程完成事件拉取最终进度，并触发各用量页既有的 running true→false 刷新。
+
       void usage.refreshProgress();
       return;
     }
-    // 记忆中枢事件分流：store.onEvent 维护新记忆高亮/索引进度/统计重拉
+
     if ((ev as { event?: string }).event === "memory") {
       memory.onEvent(ev as unknown as Parameters<typeof memory.onEvent>[0]);
       return;
     }
-    // main 侧托盘等直写配置后的广播：重拉内存快照，防设置页旧快照把新值冲掉
+
     if ((ev as { event?: string }).event === "config-changed") {
       app.refreshConfig();
       return;
@@ -125,7 +125,7 @@ onUnmounted(() => {
   dispose = [];
 });
 
-/** 能力矩阵到达后，若用户上次停留在当前平台不可用的数据源，回到「全部」。 */
+
 watch(
   [() => platform.ready, () => usage.activeSource],
   ([ready, source]) => {
@@ -134,7 +134,7 @@ watch(
   { immediate: true },
 );
 
-/** 记忆中枢默认页签：ui.defaultTab（首次进入该模块时落到配置页签，之后记住用户点过的页） */
+
 watch(
   () => app.activeModule,
   (m) => {
@@ -147,21 +147,17 @@ watch(
   }
 );
 
-/** 当前是否停在某模块某页（v-show 条件） */
+
 const on = (mod: string, page: string) => app.activeModule === mod && app.activePage === page;
 
-/** 懒挂载：页面首次进入才挂载（数据加载走各自的 onMounted），之后 v-show 保活不切状态。
-    避免启动时就把十几个页面的扫描/探测 IPC 全打一遍。
-    首键要等 load() 定下启动板块（自定义排序第一个）再记：loaded 翻真前的初始默认值
-    不能抢先挂载，否则启动板块在别的模块时技能仓库仪表盘会被白白拉起一遍 */
 const visited = ref<Record<string, boolean>>({});
 watch(
   [() => app.loaded, () => `${app.activeModule}/${app.activePage}`],
   ([loaded, k]) => {
     if (loaded) {
       visited.value[k] = true;
-      // 同一处顺带镜像「上次停留的页面」：轻量模式销毁界面后唤回时据此回到原处
-      // （loaded 翻真前的默认值不记，否则会把恢复出来的真实位置冲掉）
+
+
       app.mirrorActivePage();
     }
   },
@@ -172,15 +168,12 @@ const seen = (mod: string, page: string) => !!visited.value[`${mod}/${page}`];
 
 <template>
   <el-config-provider :locale="zhCn">
-  <!-- 全库唯一的 locale 注入点：按需注册后没有 app.use(ElementPlus, { locale }) 了，
-       el-date-picker 面板的月份/星期等内置文案全靠这里，删掉会静默回退英文。
-       provider 自身不渲染 DOM 节点（config-provider 直接 renderSlot default），
-       包一层不改变结构与 .app 的背景层叠。 -->
+
   <div class="app">
     <Sidebar />
     <PageTabs />
     <main class="main glass">
-      <!-- 用量统计模块的数据源顶栏（原应用 AppBar）：仅「用量统计 · 总览」页显示；样式作用域在组件根上 -->
+
       <SyncTopBar v-if="on('sync', 'overview')" />
       <div class="pages">
         <SkillsDashboardView v-if="seen('skills', 'dashboard')" v-show="on('skills', 'dashboard')" />
@@ -189,7 +182,7 @@ const seen = (mod: string, page: string) => !!visited.value[`${mod}/${page}`];
         <SkillsSyncView v-if="seen('skills', 'sync')" v-show="on('skills', 'sync')" />
         <SkillsWebdavView v-if="seen('skills', 'webdav')" v-show="on('skills', 'webdav')" />
         <SkillsSkillDetailView v-if="seen('skills', 'skill-detail')" v-show="on('skills', 'skill-detail')" />
-        <!-- 用量统计五页：.sync-page 的样式作用域要求自身同时带 .sync-scope（见 styles/sync.css） -->
+
         <SyncOverviewView v-if="seen('sync', 'overview')" v-show="on('sync', 'overview')" class="sync-scope" />
         <SyncDetailView v-if="seen('sync', 'detail')" v-show="on('sync', 'detail')" class="sync-scope" />
         <SyncCostsView v-if="seen('sync', 'costs')" v-show="on('sync', 'costs')" class="sync-scope" />
@@ -206,8 +199,8 @@ const seen = (mod: string, page: string) => !!visited.value[`${mod}/${page}`];
         <ProxyCcSwitchView v-if="seen('proxy', 'ccswitch')" v-show="on('proxy', 'ccswitch')" />
         <ProxyLogView v-if="seen('proxy', 'proxylog')" v-show="on('proxy', 'proxylog')" />
         <ProxyNetworkView v-if="seen('proxy', 'netproxy')" v-show="on('proxy', 'netproxy')" />
-        <!-- 记忆中枢九页：各页自带 .memory-scope 容器（样式作用域见 styles/memory.css）；
-             模型与网关已并入配置页子板块，调用统计并入仪表盘；待确认并入记忆浏览 -->
+
+
         <MemoryDashboardView v-if="seen('memory', 'dashboard')" v-show="on('memory', 'dashboard')" class="page" />
         <MemoryBrowseView v-if="seen('memory', 'browse')" v-show="on('memory', 'browse')" class="page" />
         <MemoryProjectsView v-if="seen('memory', 'projects')" v-show="on('memory', 'projects')" class="page" />
@@ -217,8 +210,8 @@ const seen = (mod: string, page: string) => !!visited.value[`${mod}/${page}`];
         <MemoryAutoView v-if="seen('memory', 'auto')" v-show="on('memory', 'auto')" class="page" />
         <MemoryImportView v-if="seen('memory', 'import')" v-show="on('memory', 'import')" class="page" />
         <MemorySyncView v-if="seen('memory', 'sync')" v-show="on('memory', 'sync')" class="page" />
-        <!-- 各模块的配置页：右上「配置」按钮切换到这里的页面（page + cfg-body 组合出页壳与留白）；
-             配置页内部的二级子板块 tab 由各 section 自己渲染 -->
+
+
         <div v-if="seen('skills', 'config')" v-show="on('skills', 'config')" class="page cfg-body">
           <ConfigSkillsSection />
         </div>
@@ -233,7 +226,7 @@ const seen = (mod: string, page: string) => !!visited.value[`${mod}/${page}`];
         </div>
       </div>
     </main>
-    <!-- 常驻挂载：显隐交给 el-dialog 自己管，进场动画才不会在 v-if 挂载时被跳过 -->
+
     <SyncDialog />
     <SkillsHelpDialog />
     <SettingsDialog />

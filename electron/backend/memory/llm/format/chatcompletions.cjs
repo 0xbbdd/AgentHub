@@ -15,7 +15,7 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · Chat Completions 格式：POST {baseUrl}/chat/completions（OpenAI 系与绝大多数兼容端点）。
+
 "use strict";
 
 const PATH = "/chat/completions";
@@ -45,8 +45,8 @@ function encode(req, provider) {
     messages.push({ role: "system", content: req.system });
   }
   for (const m of req.messages) messages.push({ role: m.role, content: m.content });
-  // 上游不认 system 角色时不能把系统提示直接丢掉（会静默改变模型行为），
-  // 按 anthropic.cjs 的做法合并进首条消息，实在没有消息就补一条 user
+
+
   if (req.system && quirks.supportsSystemRole === false) {
     const first = messages[0];
     if (first) first.content = `${req.system}\n\n${first.content}`;
@@ -73,7 +73,7 @@ function decode(responseBody) {
   const rawReasoning = msg.reasoning_content || msg.reasoning || "";
   return {
     text: typeof msg.content === "string" ? msg.content : (msg.content || []).map((c) => c.text || "").join(""),
-    // 少数兼容端点会把 reasoning 返回成对象，统一归一成字符串，避免下游拼接出现 [object Object]
+
     reasoning: typeof rawReasoning === "string" ? rawReasoning : "",
     usage: { input: data.usage?.prompt_tokens || data.usage?.input_tokens || 0, output: data.usage?.completion_tokens || data.usage?.output_tokens || 0 },
     finishReason: choice.finish_reason || "stop",

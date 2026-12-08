@@ -8,21 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · CodeArts 模型目录：三个源合并（agent / builtin / benefit），按 id 先到先得
-//
-// 三个源（各自独立，缺一个都要如实补）：
-//   1. agent（Agent Center）：/v1/agent-center/agents/useragents 列账号可见 agent，再逐个
-//      /v1/agent-center/agents/detail?agent_id=… 取 gpts.models —— 账号实际可用的那批；
-//   2. builtin（/v1/model/builtin，**必须** Agent-Type: PromptCenter）：内置清单，换别的 agent 类型
-//      上游给受限视图（看着像「这账号没有模型」）；多模态模型只在这里出现；
-//   3. benefit（福利网关）：先 {base}/v1/benefit-gateway-config 看总开关，开了才去福利网关取模型。
-//
-// 两条实测坑：
-//   * trial 账号的 agent detail 会 200 但完全没有 gpts.models —— 绝不能硬编码兜底，否则广告出一批
-//     「列出来但一调就 400」的幽灵模型；
-//   * 模型 id 大小写敏感（GLM-5.2 ≠ glm-5.2），客户端习惯写小写 → 需大小写无关查找并返回上游真名。
-//
-// 目录缓存 5 分钟（有告警时 30 秒），重启后从 catalog.json 读回不丢（含福利模型）。
+
 "use strict";
 
 const fs = require("node:fs");
@@ -31,7 +17,7 @@ const signer = require("./signer.cjs");
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
-// 出站统一走它：签名、脱敏与错误信封只在这一处发生，调用点不必各自重复
+
 async function signedJson(credential, base, method, p, body, fetchImpl) {
   const url = `${base}${p}`;
   const payload = body == null ? null : Buffer.from(JSON.stringify(body), "utf8");
@@ -54,11 +40,11 @@ async function signedJson(credential, base, method, p, body, fetchImpl) {
   }
   clearTimeout(timer);
   let data = null;
-  try { data = await resp.json(); } catch { /* 非 JSON */ }
+  try { data = await resp.json(); } catch {   }
   return { ok: resp.ok, status: resp.status, data };
 }
 
-// 归一一条模型为目录形态；source 标记来自哪一源（agent / builtin / benefit）
+
 function normalizeEntry(id, source, extra) {
   return {
     id: String(id || "").trim(),
@@ -75,7 +61,7 @@ function normalizeEntry(id, source, extra) {
   };
 }
 
-// 三源合并：先 agent、再 builtin、最后 benefit，按 id 大小写不敏感先到先得
+
 function mergeCatalog(agentModels, builtinModels, benefitModels) {
   const out = [];
   const seen = new Set();
@@ -95,13 +81,13 @@ function mergeCatalog(agentModels, builtinModels, benefitModels) {
   return out;
 }
 
-// 福利模型判定（大小写无关）：命中即本批全是福利模型（冷却时整组冷却）
+
 function isBenefitId(catalog, modelId) {
   const key = String(modelId || "").toLowerCase();
   return (catalog || []).some((m) => m.source === "benefit" && String(m.id).toLowerCase() === key);
 }
 
-// 大小写无关查找并返回上游真名（客户端小写 glm-5.2 → 上游 GLM-5.2）
+
 function resolveModelId(catalog, requested) {
   const key = String(requested || "").trim().toLowerCase();
   if (!key) return null;

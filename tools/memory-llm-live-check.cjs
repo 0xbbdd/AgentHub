@@ -15,27 +15,16 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止复制本声明。
  */
 
-// 记忆中枢 · 真实模型联调自检（**手动按需运行，会真实消耗令牌**，不进任何自动流程）：
-// 在记忆库的**副本**上用真实供应商 + 真实 Key 各跑一次结构化任务（抽取 / L2 蒸馏），
-// 用来验收「Key 能解、模型能连、标签能路由、结构化输出没被 maxTokens 截断、L2 真的落盘」。
-// 这些恰好是自动化跑不起来时最难从日志看出来的环节（历史故障：标签没打全 → 无可用模型；
-// 思考型模型吃掉输出预算 → JSON 截断 → L2 一条都写不出）。
-// 用法（必须 Electron 本体，safeStorage 要解 Key）：
-//   ./node_modules/electron/dist/electron.exe tools/memory-llm-live-check.cjs [项目slug]
-// 真实库只读：全流程在 tmp 副本里跑，结束即删。
 "use strict";
 const { app } = require("electron");
 const fs0 = require("fs"), os0 = require("os"), path0 = require("path");
 
-// safeStorage 的加密密钥与应用 userData 绑定，Chromium 在启动早期就初始化 ——
-// 必须在 app ready 之前把 userData 指到「镜像了真实应用 Local State」的临时目录，
-// 否则解不出（enc:v1: 信封）的 API Key，检查会以 401 假失败告终
 const appData0 = path0.join(process.env.APPDATA || os0.homedir(), "AgentHub");
 const tempUserData0 = path0.join(os0.tmpdir(), "agenthub-live-check-userdata");
 fs0.mkdirSync(tempUserData0, { recursive: true });
 try {
   fs0.copyFileSync(path0.join(appData0, "Local State"), path0.join(tempUserData0, "Local State"));
-} catch { /* 没有 Local State 就跳过 */ }
+} catch {   }
 app.setPath("userData", tempUserData0);
 
 const PROJECT = process.argv[2] || "0xbbdd--AgentHub";
@@ -114,7 +103,7 @@ app.whenReady().then(async () => {
     app.exit(failures ? 1 : 0);
   } catch (e) {
     console.error("联调自检异常：" + (e && e.stack ? e.stack : String(e)));
-    try { fs.rmSync(DST, { recursive: true, force: true }); } catch { /* 清理失败不掩盖原错误 */ }
+    try { fs.rmSync(DST, { recursive: true, force: true }); } catch {   }
     app.exit(1);
   }
 });

@@ -8,8 +8,8 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// Qoder 数据源适配器（国际版）
-// 用量来源：~/.qoder/projects/**/*.jsonl 会话转录，统计口径见 adapter-qoder-common.cjs
+
+
 "use strict";
 const { makeQoderAdapter } = require("./adapter-qoder-common.cjs");
 

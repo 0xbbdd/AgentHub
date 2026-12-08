@@ -8,10 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 最小闭环验收：在隔离临时目录起真实的「记忆中枢服务 + HTTP 接口」（UI 实际调用的那套），
-// 用 UI 同款 POST /call 走完整用户流程，断言前端会拿到的字段。不触碰已安装应用与真实记忆库。
-//
-// 用法：ELECTRON_RUN_AS_NODE=1 electron.exe tools/verify-memory-project-meta-e2e.cjs
+
 "use strict";
 const fs = require("fs");
 const os = require("os");
@@ -31,23 +28,19 @@ function check(name, cond, extra) {
   console.log(`  ✗ ${name}${extra ? " — " + extra : ""}`);
   return false;
 }
-/**
- * 跨平台同路径判定：realpath 解 8.3 短名 / 链接 / 大小写，win32 再折叠大小写。
- * 直接比 path.resolve 会在 CI 上假失败（runner 的 TEMP 以短名 C:\Users\RUNNER~1 暴露，
- * 而 os.tmpdir() 给长名，git 给正斜杠形式）。
- */
+
 function samePath(a, b) {
   const norm = (x) => {
     const raw = String(x || "");
     let r = raw;
-    try { r = fs.realpathSync.native(raw); } catch { /* 路径不存在或平台不支持：退回原名 */ }
+    try { r = fs.realpathSync.native(raw); } catch {   }
     r = path.resolve(r);
     return process.platform === "win32" ? r.toLowerCase() : r;
   };
   return norm(a) === norm(b);
 }
 
-/** UI 同款调用：POST /call { tool, args, agent } + Bearer */
+
 function call(port, token, tool, args) {
   return new Promise((resolve, reject) => {
     const body = Buffer.from(JSON.stringify({ tool, args: args || {}, agent: "dsh" }), "utf8");
@@ -76,7 +69,7 @@ async function main() {
   const { port } = await api.start();
   console.log(`  已启动隔离实例：记忆库 ${root}，HTTP 127.0.0.1:${port}\n`);
 
-  // 造一个虚构仓库（含 origin + upstream，模拟 fork/上游）
+
   const repo = path.join(os.tmpdir(), `agenthub-e2e-repo-${Date.now()}`);
   fs.mkdirSync(repo, { recursive: true });
   const git = (a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
@@ -112,9 +105,9 @@ async function main() {
   const w2 = await call(port, api.token, "memory_write", { title: "只有 upstream", content: "该仓库只配了 upstream，不应被当成项目身份。", type: "note", project: "UpOnly", cwd: onlyUp });
   const card2 = cardOf(await call(port, api.token, "memory_projects"), "uponly");
   check("只有 upstream 时 slug 仍是显式项目名", !!card2 && card2.slug === "uponly", JSON.stringify(card2 && card2.slug));
-  // 方案 A：身份必须有 origin。只有 upstream 的目录不得把该 upstream 当成本项目身份展示
+
   check("只有 upstream 时不显示远程（不冒充别人仓库）", card2 && card2.remotes.length === 0, JSON.stringify(card2 && card2.remotes));
-  // 该目录名是随机临时名、且仓库无 origin，两条归属证明都不成立 ⇒ 不应记为项目路径
+
   check("无法证明归属的 cwd 不记为项目路径", card2 && card2.localPaths.length === 0, JSON.stringify(card2 && card2.localPaths));
 
   console.log("\n[E] 过浅路径：家目录 cwd 不得记为项目路径");
@@ -124,7 +117,7 @@ async function main() {
   check("家目录未被记为本地路径", card3 && card3.localPaths.length === 0, JSON.stringify(card3 && card3.localPaths));
 
   console.log("\n[F] 存量自愈 + 纠正（启动时那条路径的服务端等价调用）");
-  // 造一个只有 frontmatter 证据的老项目：台账空，记忆文件带 cwd/git
+
   svc.registry.upsert({ slug: "legacy-demo", name: "LegacyDemo", origin: "explicit", localPaths: [home, repo] });
   const legacyRel = "projects/legacy-demo/l1/probe/2026-01-01-old.md";
   const legacyAbs = path.join(root, legacyRel);

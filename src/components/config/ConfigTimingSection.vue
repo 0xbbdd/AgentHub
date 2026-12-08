@@ -8,10 +8,7 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 设置 · 同步时间：各板块「自动同步 / 自动刷新 / 本地感知」的周期统一在这里管，
-     四个页签（用量统计 / 记忆中枢 / 技能仓库 / 反代网关）各自切换对应的时间设置。
-     三个配置源各自走自己的保存链路——框架（技能仓库+反代网关）app.save()、
-     用量统计 syncApp.save()、记忆中枢 mem.save()；改动即改即存，状态反馈集中在顶部 -->
+
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { useAppStore } from "../../stores/app";
@@ -34,19 +31,19 @@ function feedback(text: string) {
   stateTimer = window.setTimeout(() => (saveState.value = ""), 2600);
 }
 
-/** 框架配置（技能仓库调度 / 本地感知 / 反代网关周期）改动即存 */
+
 async function saveFramework() {
   const r = await app.save();
   feedback(r && r.ok === false ? `保存失败：${r.message}` : "已保存");
 }
 
-/** 用量统计调度改动即存 */
+
 async function saveUsage() {
   const r = await syncApp.save();
   feedback(r && r.ok === false ? `保存失败：${r.message}` : "已保存");
 }
 
-/** 记忆中枢同步配置改动即存（schema 热生效，调度器下一拍自取） */
+
 async function saveMemory(entries: Record<string, unknown>) {
   try {
     await mem.save(entries);
@@ -67,7 +64,7 @@ function setMemInterval(v: number) {
   void saveMemory({ "sync.intervalMin": Math.min(1440, Math.max(5, Math.round(v))) });
 }
 
-/** 自动签到已改为按渠道设置（时间/抖动随各渠道领取形态不同），从这里直接去号池页 */
+
 function gotoProxyPool() {
   app.settingsOpen = false;
   app.selectModule("proxy");
@@ -75,8 +72,8 @@ function gotoProxyPool() {
 }
 
 onMounted(async () => {
-  // 两个模块配置是懒加载：没加载过就先拉，否则会用默认值盖掉磁盘真实配置
-  // （load() 不做幂等守卫，重复调用会重启进度轮询，所以这里自己挡一道）
+
+
   await Promise.all([syncApp.loaded ? Promise.resolve() : syncApp.load(), mem.loadAll()]);
   ready.value = true;
 });

@@ -8,10 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 沙箱自测：真实台账副本上的「项目归类 + gitUrl 回填 + 自愈幂等」端到端。
-// 台账与真实路径只读引用（复制台账进隔离 root；git 探测是对真实仓库的只读 `git remote`），
-// 不写真实记忆库、不动真实台账。
-// 用法：ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/electron.exe tools/verify-project-regroup-e2e.cjs
+
 "use strict";
 const fs = require("fs");
 const os = require("os");
@@ -66,11 +63,11 @@ async function main() {
     (svc.projects().projects || []).filter((p) => (p.localPaths || []).length).every((p) => !!p.gitUrl || (p.remotes || []).length === 0),
     JSON.stringify((svc.projects().projects || []).filter((p) => (p.localPaths || []).length && !p.gitUrl).map((p) => p.slug)));
 
-  // 幂等：再跑一次不应再改任何东西（启动自愈每次启动都会跑）
+
   const r2 = svc.reconcileProjectMetadata();
   check("自愈幂等（healed=0 且 grouped=0）", r2.healed === 0 && r2.grouped === 0, JSON.stringify(r2));
 
-  // 台账条目数不变（只归类，不合并/不删卡）
+
   const after = JSON.parse(fs.readFileSync(path.join(root, "projects", "_index.json"), "utf8")).projects.length;
   check("卡片数量不变（只统一显示名，不合并卡片）", after === before, `${before} → ${after}`);
 

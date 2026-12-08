@@ -26,8 +26,8 @@ const stages = [
   { key: "merge", label: "解压并合并" },
   { key: "done", label: "同步完成" },
 ];
-// 本地模式（未配置 WebDAV 或强制备份）：不展示远程上传/下载阶段，改为展示「生成本机备份」；
-// WebDAV 模式则不出现备份阶段
+
+
 const visibleStages = computed(() =>
   stages.filter((s) => {
     if (app.sync.localOnly && s.remote) return false;
@@ -42,7 +42,7 @@ async function refresh() {
   try {
     const r = await api.getSyncLogs({ limit: 50, offset: 0 });
     logs.value = r.rows;
-  } catch { /* 日志读取失败不影响同步进度 */ }
+  } catch {   }
 }
 function stopPolling() {
   if (timer !== null) { window.clearInterval(timer); timer = null; }
@@ -72,10 +72,7 @@ onBeforeUnmount(stopPolling);
       <div class="sync-dialog-status" :class="{ error: !!app.syncStartError || app.sync.stage === 'error', done: app.sync.stage === 'done' }">
         <div class="status-line"><strong>{{ app.syncStartError ? "失败" : (app.sync.stageLabel || "准备同步") }}</strong><span>{{ Math.round(app.sync.percent) }}%</span></div>
         <div class="track"><div class="fill" :style="{ width: `${app.sync.percent}%` }"></div></div>
-        <!-- syncStartError 排在前头是必需的，不是样式偏好：进度轮询每 600~1500ms 就把 app.sync
-             整份换成后端 progress（refreshProgress 里 this.sync = { ...progress }），而「启动被拒」
-             在后端 progress 里根本没有对应字段。只写 sync.message 的话理由最多亮一个轮询周期就被
-             冲掉，弹窗随即显示「正在准备同步任务」——被拒绝恰恰是最不该假装还在准备的时候。 -->
+
         <p>{{ app.syncStartError || app.sync.message || "正在准备同步任务" }}</p>
       </div>
       <div class="sync-stages">

@@ -1,4 +1,4 @@
-/** 定位开发依赖或打包后的 Electron 可执行文件；三平台路径集中在这里。 */
+
 "use strict";
 
 const fs = require("node:fs");

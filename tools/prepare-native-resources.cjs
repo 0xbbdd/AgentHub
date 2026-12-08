@@ -8,8 +8,8 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 为当前平台准备 electron-builder extraResources。缺少 SQLCipher 时保留目录与说明，
-// Trae 系数据源会优雅降级；其余桌面功能和安装包仍可正常构建运行。
+
+
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
@@ -46,7 +46,7 @@ function makeExecutable(dir, names) {
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 
-// 许可证与来源说明随安装包一起分发（不参与平台目录选择）。
+
 for (const file of ["NOTICE.md"]) {
   const from = path.join(root, file);
   if (fs.existsSync(from)) fs.copyFileSync(from, path.join(out, file));

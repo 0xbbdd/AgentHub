@@ -15,8 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 检索层：FTS5 双索引 + ORDER BY rank + 应用层混合评分 + 同义词扩展 + 图扩散。
-// 纪律（实测结论）：不用 bm25() 排序函数、不用子查询过滤、混合评分不在 SQL 里。
 "use strict";
 
 const fs = require("fs");
@@ -33,7 +31,7 @@ function loadSynonyms(file) {
   }
 }
 
-// 同义词扩展：同时支持英文词与 3+ 字 CJK 词（mem_fts 存的是 bigram，3+ 字词必须按 bigram 组匹配与展开）
+
 function expandQuery(tokens, synonyms, rawQuery) {
   const synSets = Object.entries(synonyms || {}).map(([key, list]) => {
     const words = [key, ...(Array.isArray(list) ? list : [])].map((x) => String(x).trim().toLowerCase()).filter(Boolean);
@@ -42,7 +40,7 @@ function expandQuery(tokens, synonyms, rawQuery) {
   const lowerQuery = String(rawQuery || "").toLowerCase();
   const matchedMultiGroups = [];
   const consumedTokenIdx = new Set();
-  // 先识别原查询中出现的 3+ 字多 token 同义词（如「数据库」→ ["数据", "据库"]），合并成一个 OR 组
+
   for (const words of synSets) {
     for (const w of words) {
       const wToks = tokenizeList(w);
@@ -82,7 +80,7 @@ class MemorySearch {
     this.synonymsFile = path.join(rootDir, "index", "synonyms.json");
   }
 
-  // 主检索：超取 recallTopK → 应用层重排 → 返回 finalTopK（只回摘要，不回全文）
+
   search(query, opts = {}, cfg = {}) {
     const db = this.index.db;
     if (!db) return { results: [], total: 0, tookMs: 0 };
@@ -90,7 +88,7 @@ class MemorySearch {
 
     const limit = Math.min(Math.max(1, opts.limit || cfg["search.finalTopK"] || 8), 50);
     const offset = Math.max(0, Number(opts.offset) || 0);
-    // 翻页时召回窗口要盖住 offset，否则第 2 页起永远为空（召回上限 200 不变）
+
     const recall = Math.min(Math.max(limit + offset, cfg["search.recallTopK"] || 20), 200);
     const includeSuperseded = !!opts.includeSuperseded;
 
@@ -102,7 +100,7 @@ class MemorySearch {
     if (opts.project) { where.push("m.project = ?"); params.push(opts.project); }
     if (opts.agent) { where.push("m.agent = ?"); params.push(opts.agent); }
     if (opts.layer) { where.push("m.layer = ?"); params.push(opts.layer); }
-    // 与 list() 同口径的四个过滤：类别精确 / 标签包含（逗号包裹防子串误命中）/ 星标 / 置顶
+
     if (opts.type) { where.push("m.type = ?"); params.push(opts.type); }
     if (opts.tag) {
       where.push("(',' || m.tags || ',') LIKE ? ESCAPE '\\'");
@@ -112,7 +110,7 @@ class MemorySearch {
     if (opts.pinned) where.push("m.pinned = 1");
     if (!includeSuperseded) where.push("(m.valid_to IS NULL OR m.valid_to > " + Date.now() + ")");
 
-    // index.dualIndex=false → 退回保真索引（标题加权只在双索引模式下启用）
+
     const useWeighted = cfg["index.dualIndex"] !== false;
     const ftsTable = useWeighted ? "mem_fts_w" : "mem_fts";
     const matchWhere = where.map((w) => w.replace("mem_fts_w", ftsTable));
@@ -132,8 +130,8 @@ class MemorySearch {
     let lastFallbackReason = "";
     try {
       rows = db.prepare(sql).all(...params);
-      // rank 序取的是召回量，真实命中总数另算一次（界面「共 N 条」不能显示成召回上限）；
-      // 召回窗口没装满时命中数就等于行数，不必再跑一次同条件的 COUNT
+
+
       if (rows.length < recall) {
         hitTotal = rows.length;
       } else {
@@ -141,8 +139,8 @@ class MemorySearch {
         hitTotal = db.prepare(`SELECT COUNT(*) AS c FROM ${ftsTable} JOIN mem m ON m.rowid = ${ftsTable}.rowid WHERE ${matchWhere.join(" AND ")}`).get(...countParams).c;
       }
     } catch (firstError) {
-      // MATCH 语法容错：用户输入含特殊字符（或同义词表被改坏）时按字面量重试一次。
-      // 这里不能完全静默：调试台和日志要能看到"这次走了降级路径"
+
+
       lastFallbackReason = String(firstError && firstError.message || firstError);
       const fallback = phraseQuery(query);
       if (!fallback) return { results: [], total: 0, tookMs: Date.now() - t0 };
@@ -157,10 +155,10 @@ class MemorySearch {
     const graphBoosted = this._graphExpand(scored, cfg, opts).sort((a, b) => b.score - a.score);
     const finalRows = graphBoosted.slice(offset, offset + limit);
 
-    // 热度记账（best-effort）：命中的记忆 +1。失败绝不能影响检索结果。
+
     try {
       this.index.recordHits(finalRows.map((r) => r.id));
-      // 检索审计（best-effort）：一行一次检索，供体检报告与「搜了什么没搜到」分析
+
       this.index.logRecall({
         query,
         agent: opts.agent,
@@ -169,7 +167,7 @@ class MemorySearch {
         hitIds: finalRows.map((r) => r.id),
         latencyMs: Date.now() - t0,
       });
-    } catch { /* 热度/审计失败不影响检索 */ }
+    } catch {   }
 
     return {
       fallback: lastFallbackReason || undefined,
@@ -197,13 +195,13 @@ class MemorySearch {
     const synonyms = loadSynonyms(this.synonymsFile);
     const groups = expandQuery(tokens, synonyms, query);
     const esc = (w) => String(w).replace(/"/g, '""');
-    // 单个扩展词若分词为多个 bigram（如「数据库」→ ["数据","据库"]），转为 AND 子表达式以便命中 mem_fts
+
     const termExpr = (w) => {
       const toks = tokenizeList(w);
       if (toks.length <= 1) return `"${esc(toks[0] || w)}"`;
       return "(" + toks.map((tk) => `"${esc(tk)}"`).join(" AND ") + ")";
     };
-    // 每组内 OR，组间 AND；扩展词与原词同组同权（转义内部双引号，防 MATCH 语法报错）
+
     return groups
       .map((g) => {
         const exprs = [...new Set(g.map(termExpr))];
@@ -250,7 +248,7 @@ class MemorySearch {
     }).sort((a, b) => b.score - a.score);
   }
 
-  /** 图扩散：沿 refs/双链把命中的邻居按 depth 跳扩进来（邻居去重，权重随跳数衰减） */
+
   _graphExpand(scored, cfg, opts) {
     const depth = Math.min(num(cfg["search.graphExpansionDepth"], 1), 3);
     const max = num(cfg["search.graphExpansionMax"], 5);
@@ -270,7 +268,7 @@ class MemorySearch {
           known.add(n.id);
           const row = fetchStmt.get(n.id, Date.now());
           if (!row) continue;
-          // 邻居也要服从显式过滤：在 projA 里检索不该带出 projB 的关联记忆
+
           if (opts && opts.project && row.project !== opts.project) continue;
           if (opts && opts.agent && row.agent !== opts.agent) continue;
           if (opts && opts.layer && row.layer !== opts.layer) continue;
@@ -293,8 +291,6 @@ class MemorySearch {
     return scored.concat(extra);
   }
 
-  // 演化链：数据语义为 A 被 B 取代 → A.superseded_by = B.id，链形态 A → B → C。
-  // 从任意节点出发，先反查"谁的 superseded_by = 我"走到链首，再沿 superseded_by 走到链尾。
   timeline(id) {
     const db = this.index.db;
     const start = db.prepare("SELECT * FROM mem WHERE id = ?").get(id);
@@ -322,12 +318,12 @@ class MemorySearch {
     }));
   }
 
-  // memory_digest：每项目最近 N 条 + 关键标签，总行数受限（纯 SQL，不走 FTS）
+
   digest(maxLines, perProject) {
     const db = this.index.db;
     const limit = Math.min(Math.max(20, maxLines || 200), 1000);
     const per = perProject || 2;
-    // 行数上限真的要落到 SQL：一行摘要 ≈ 2 行文本，多留一倍余量
+
     const maxRows = Math.max(per, Math.floor(limit / 2));
     const rows = db.prepare(`
       SELECT project, title, summary, created, tags FROM (
@@ -354,7 +350,7 @@ class MemorySearch {
     const params = [since, Date.now()];
     if (opts.project) { where.push("project = ?"); params.push(opts.project); }
     if (opts.agent) { where.push("agent = ?"); params.push(opts.agent); }
-    // SQLite 对负数 LIMIT 视为「不限制」：渲染层传 limit:-1 会退化成全表返回，这里必须夹到 >=1
+
     return db.prepare(`
       SELECT id, path, anchor, project, agent, layer, type, title, summary, tags, created, importance
       FROM mem WHERE ${where.join(" AND ")}
@@ -362,7 +358,7 @@ class MemorySearch {
     `).all(...params, Math.min(Math.max(1, opts.limit || 50), 500)).map((r) => ({ ...r, tags: splitTags(r.tags) }));
   }
 
-  // 浏览列表（非检索）：分页 + 过滤
+
   list(opts = {}) {
     const db = this.index.db;
     const where = ["1=1"];
@@ -390,8 +386,8 @@ class MemorySearch {
       ORDER BY pinned DESC, created DESC
       LIMIT ? OFFSET ?
     `).all(...params, size, page * size);
-    // tags 在库里是逗号分隔串，对外统一成数组：与 search/recent 同一口径，
-    // 否则前端得同时兼容两种形态（历史上就是这么踩的）
+
+
     return { rows: rows.map((r) => ({ ...r, tags: splitTags(r.tags) })), total, page, pageSize: size };
   }
 
@@ -405,7 +401,7 @@ class MemorySearch {
     `).all(since);
   }
 
-  // 链接图统计与诊断
+
   graphStats() {
     const db = this.index.db;
     const nodes = db.prepare("SELECT COUNT(*) AS c FROM mem").get().c;
@@ -430,7 +426,7 @@ class MemorySearch {
   }
 }
 
-/** 库里的 tags 是逗号分隔串，对外统一成数组 */
+
 function splitTags(v) {
   if (Array.isArray(v)) return v;
   return String(v == null ? "" : v).split(",").map((x) => x.trim()).filter(Boolean);

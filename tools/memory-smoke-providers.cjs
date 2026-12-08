@@ -15,12 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 供应商/模型/网关回归自测（v1.20.x 整改项）：
-//   ① Base URL 不再强制 https（内网 http 可用），协议缺失仍拒；
-//   ② 手动添加模型按名字预填思考强度（与拉取路径同口径），边界正则不误命中；
-//   ③ memCfg.set 失败必须上抛（不再静默吞错）；
-//   ④ 网关列表（gateways）把内置 gw-local 暴露成列表行并带模型统计。
-// 用法：node tools/memory-smoke-providers.cjs（不依赖 Electron API）
 "use strict";
 
 const fs = require("fs");
@@ -81,12 +75,12 @@ async function main() {
   store.saveModel({ providerId: provId, modelId: "qwq-32b" });
   m = store.listModels(provId).find((x) => x.modelId === "qwq-32b");
   check("qwq 命中推理模型", !!m && m.reasoning.enabled === true, JSON.stringify(m && m.reasoning));
-  // 编辑既有模型不传 reasoning → 保留原值（不被重置）
+
   const idR1 = store.listModels(provId).find((x) => x.modelId === "deepseek-r1").id;
   store.saveModel({ id: idR1, providerId: provId, modelId: "deepseek-r1", tags: ["heavy"] });
   m = store.listModels(provId).find((x) => x.modelId === "deepseek-r1");
   check("编辑不传 reasoning 保留原值", !!m && m.reasoning.effort === "medium", JSON.stringify(m && m.reasoning));
-  // 显式传空数组 = 用户明确清空标签，不能被静默改回按名字预填（编辑弹窗的标签输入框允许清空）
+
   store.saveModel({ id: idR1, providerId: provId, modelId: "deepseek-r1", tags: [] });
   m = store.listModels(provId).find((x) => x.modelId === "deepseek-r1");
   check("显式清空标签时真的清空（不改回预填）", !!m && m.tags.length === 0, JSON.stringify(m && m.tags));
@@ -112,7 +106,7 @@ async function main() {
   const t1 = store.toggleProvider(withKey.id, false);
   const kp2 = store.list().find((p) => p.id === withKey.id);
   check("停用返回 ok 且落盘 enabled=false", t1.ok === true && t1.enabled === false && kp2.enabled === false, JSON.stringify(t1));
-  // 开关是独立通道：不走 save()，所以既不触发「改地址必须重填 Key」的改道防护，也不会碰 Key
+
   check("停用不碰地址与 Key 掩码", kp2.baseUrl === kp.baseUrl && kp2.apiKeyMasked === kp.apiKeyMasked, JSON.stringify({ u: kp2.baseUrl, m: kp2.apiKeyMasked }));
   check("停用后不计入来源解析的启用供应商数", enabledCount() === n0 - 1, `${n0} → ${enabledCount()}`);
   const t2 = store.toggleProvider(withKey.id, true);
@@ -157,7 +151,7 @@ async function main() {
   check("旧默认来源序归一化", JSON.stringify(normalizeSourceOrder(["gateway", "custom", "degrade"])) === JSON.stringify(["custom", "gateway", "degrade"]), "");
   check("手动调过的来源序原样保留", JSON.stringify(normalizeSourceOrder(["degrade", "custom", "gateway"])) === JSON.stringify(["degrade", "custom", "gateway"]), "");
 
-  // 受控模型池（直接整池替换，屏蔽前面用例遗留数据的干扰）
+
   const rp = store.save({ name: "路由测试供应商", baseUrl: "https://route.example.com" });
   const rid = rp.id;
   const setModels = (list) => {
@@ -167,45 +161,41 @@ async function main() {
   const mk = (id, modelId, tags, priority) => ({ id, providerId: rid, modelId, displayName: modelId, enabled: true, tags, priority, reasoning: { enabled: false, effort: "minimal", customBudget: null } });
   const gwMk = (id, modelId, tags, priority) => ({ ...mk(id, modelId, tags, priority), providerId: "gw-local" });
 
-  // 来源序优先于 priority：默认序 custom 在前 → custom 的 p50 排在网关 p1 前面（旧实现全局按 priority 排，会反过来）
+
   setModels([mk("mm1", "route-mini", ["extract"], 50), mk("mm2", "route-big", ["extract"], 10), gwMk("mm3", "gw-mini", ["extract"], 1)]);
   store.memCfg.set({ "models.routing": [], "models.degrade": { enabled: true, effort: "minimal" } }, { local: true });
   const c1 = store.client.resolveCandidates("extract", {});
   check("来源序优先：custom p50 在网关 p1 前", c1.length === 3 && c1[0].model.modelId === "route-big" && c1[1].model.modelId === "route-mini" && c1[2].model.modelId === "gw-mini", JSON.stringify(c1.map((c) => `${c.source}:${c.model.modelId}:${c.model.priority}`)));
 
-  // 任务级绑定 providerId：候选限制到指定供应商
+
   store.memCfg.set({ "models.routing": [{ task: "extract", providerId: rid }] }, { local: true });
   const c2 = store.client.resolveCandidates("extract", {});
   check("任务绑定供应商后只用它的模型", c2.length === 2 && c2.every((c) => c.provider.id === rid), JSON.stringify(c2.map((c) => c.model.modelId)));
 
-  // 绑定的供应商没有带匹配标签的模型 → 用它全部启用模型兜底（指定即用）
+
   store.memCfg.set({ "models.routing": [{ task: "profile", providerId: rid }] }, { local: true });
   const c3 = store.client.resolveCandidates("profile", {});
   check("绑定供应商无匹配标签时用其全部启用模型", c3.length === 2 && c3.every((c) => c.provider.id === rid), JSON.stringify(c3.map((c) => c.model.modelId)));
 
-  // 绑定本机网关：模型池为空也能回退 resolver 给的 fallbackModel
+
   setModels([mk("mm1", "route-mini", ["extract"], 50), mk("mm2", "route-big", ["summarize"], 10)]);
   store.memCfg.set({ "models.routing": [{ task: "dedup", providerId: "gw-local" }] }, { local: true });
   const c4 = store.client.resolveCandidates("dedup", {});
   check("绑定网关且池空时回退 fallbackModel", c4.length === 1 && c4[0].model.modelId === "gpt-4o-mini" && c4[0].source === "gateway", JSON.stringify(c4.map((c) => c.model.modelId)));
 
-  // 任务绑定 modelId：置顶且压过 priority（网关池空时另有 fallback 候选垫底）
+
   setModels([mk("mm1", "route-mini", ["extract"], 50), mk("mm2", "route-big", ["extract"], 10)]);
   store.memCfg.set({ "models.routing": [{ task: "extract", modelId: "route-mini" }] }, { local: true });
   const c5 = store.client.resolveCandidates("extract", {});
   check("任务指定模型排到链首", c5.length === 3 && c5[0].model.modelId === "route-mini" && c5[2].model.modelId === "gpt-4o-mini", JSON.stringify(c5.map((c) => `${c.source}:${c.model.modelId}`)));
 
-  // 试调 preferModelId：置顶且绕过任务级供应商绑定（测试哪个模型就该真调哪个）
+
   const c6 = store.client.resolveCandidates("extract", { preferModelId: "route-big" });
   check("preferModelId 置顶", c6[0].model.modelId === "route-big", JSON.stringify(c6.map((c) => c.model.modelId)));
   store.memCfg.set({ "models.routing": [{ task: "extract", providerId: "gw-local", modelId: "route-big" }] }, { local: true });
   const c7 = store.client.resolveCandidates("extract", { preferModelId: "route-big" });
   check("preferModelId 绕过供应商绑定", c7[0].model.modelId === "route-big" && c7[0].source === "custom", JSON.stringify(c7.map((c) => `${c.model.modelId}/${c.source}`)));
 
-  // v1.25.2：指定模型/试调模型「没带该任务的标签」时也必须生效。
-  // 此前这两条路径只做置顶，而候选池早被标签过滤清空 —— 置顶无从下手，
-  // 「指定模型」就成了选了不生效的空旋钮（蒸馏这类任务照样报「无可用模型」，L2 永远没数据）。
-  // 这段单独用一个"网关不可用"的 store，排除网关 fallback 候选干扰，只看自定义来源。
   const noGw = new ProviderStore({ memCfg: cfg, service: svc, emit: () => {}, gatewayResolver: () => ({ available: false, baseUrl: "" }) });
   setModels([mk("mm1", "route-mini", ["extract"], 10)]);
   store.memCfg.set({ "models.routing": [{ task: "distill", modelId: "route-mini" }] }, { local: true });
@@ -215,7 +205,7 @@ async function main() {
   check("路由预览指定模型可用时标注 ok", noGw.routingPreview().find((r) => r.task === "distill").modelState === "ok", String(noGw.routingPreview().find((r) => r.task === "distill").modelState));
   const c8b = noGw.client.resolveCandidates("distill", { preferModelId: "route-mini" });
   check("试调指名的模型未带标签时也补进链首", c8b.length === 1 && c8b[0].model.modelId === "route-mini", JSON.stringify(c8b.map((c) => c.model.modelId)));
-  // 指定的模型已停用：不能把停用模型拉进链来跑，预览用 modelState 如实说明（否则用户只看到"绑了没反应"）
+
   setModels([{ ...mk("mm1", "route-off", ["extract"], 10), enabled: false }]);
   store.memCfg.set({ "models.routing": [{ task: "distill", modelId: "route-off" }] }, { local: true });
   const c8c = noGw.client.resolveCandidates("distill", {});
@@ -228,7 +218,7 @@ async function main() {
   const c8d = noGw.client.resolveCandidates("extract", { preferModelId: "查无此模" });
   check("试调指名不存在的模型时不污染链路", c8d.length === 1 && c8d[0].model.modelId === "route-mini", JSON.stringify(c8d.map((c) => c.model.modelId)));
 
-  // 兜底绑定：绑了才参与解析（作为最后一环）；未绑不参与且 sources() 如实显示
+
   setModels([mk("mm1", "route-mini", ["extract"], 50), mk("mm2", "route-big", ["extract"], 10), gwMk("mm3", "gw-mini", ["extract"], 1)]);
   store.memCfg.set({ "models.routing": [], "models.degrade": { enabled: true, providerId: rid, modelId: "route-big", effort: "low" } }, { local: true });
   const c8 = store.client.resolveCandidates("extract", {});
@@ -240,20 +230,20 @@ async function main() {
   check("sources() 兜底档 available 如实反映绑定", src2.sources.find((s) => s.key === "degrade").available === false, JSON.stringify(src2.sources.find((s) => s.key === "degrade")));
   check("sources() 返回 degrade 配置", typeof src2.degrade === "object" && src2.degrade.enabled === true, JSON.stringify(src2.degrade));
 
-  // 默认映射打通 supersede/consolidate：池里只有 classify/summarize 模型也能解析（网关 fallback 候选垫底不计）
+
   setModels([mk("mm1", "route-cls", ["classify"], 10), mk("mm2", "route-sum", ["summarize"], 10)]);
   const c10 = store.client.resolveCandidates("supersede", {});
   const c11 = store.client.resolveCandidates("consolidate", {});
   check("supersede 借道 classify 默认映射", c10.length === 2 && c10[0].model.modelId === "route-cls" && c10[0].source === "custom", JSON.stringify(c10.map((c) => `${c.source}:${c.model.modelId}`)));
   check("consolidate 借道 summarize 默认映射", c11.length === 2 && c11[0].model.modelId === "route-sum" && c11[0].source === "custom", JSON.stringify(c11.map((c) => `${c.source}:${c.model.modelId}`)));
 
-  // 路由预览带任务级绑定字段，tags 未显式配置时用默认映射
+
   store.memCfg.set({ "models.routing": [{ task: "extract", providerId: rid, modelId: "route-cls" }] }, { local: true });
   const pvExtract = store.routingPreview().find((r) => r.task === "extract");
   check("路由预览带 providerId/modelId", pvExtract.providerId === rid && pvExtract.modelId === "route-cls", JSON.stringify({ p: pvExtract.providerId, m: pvExtract.modelId }));
   check("路由预览未配 tags 时用默认映射", JSON.stringify(store.routingPreview().find((r) => r.task === "supersede").tags) === JSON.stringify(DEFAULT_TASK_TAGS.supersede), "");
 
-  // v1.55.2：标签空链不再卡死任务 —— 未绑定且没有带匹配标签的启用模型时，用全部启用模型兜底（候选打 fallback 标记）
+
   setModels([mk("mm1", "route-mini", ["extract"], 10)]);
   store.memCfg.set({ "models.routing": [] }, { local: true });
   const c12 = noGw.client.resolveCandidates("profile", {});

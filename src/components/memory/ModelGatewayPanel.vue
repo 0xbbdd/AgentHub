@@ -14,11 +14,7 @@
   https://github.com/0xbbdd/AgentHub
   本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
 -->
-<!-- 记忆中枢 · 模型与网关面板：来源优先级（左拖拽小卡 + 右说明与操作的双栏）+ 供应商紧凑列表
-     （名称 / 调用信息 / 模型 / 连接测试·编辑·删除·启用开关）+ 反代网关列表 + 标签降级链。
-     供应商「编辑」弹窗＝连接信息（Base URL / API 格式 / API Key / 备注）+ 模型列表：
-     每行一个模型，右侧连接测试 / 编辑 / 删除图标按钮与启用开关，编辑走二级小弹窗。
-     三级测试与真实调用结果均为弹窗；所有下拉/输入框对齐全站控件规范（f-select/f-input）。 -->
+
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { ElMessageBox } from "element-plus";
@@ -42,7 +38,7 @@ type Provider = {
   status: string; lastCheck: { at: number; ok: boolean; latencyMs?: number; models?: number } | null;
   modelCount: number; enabledModelCount: number; isGateway: boolean;
 };
-/** 模型能力预判（拉取/添加时按模型名 guessCaps 落盘；旧数据可能没有整块 caps） */
+
 type ModelCaps = { vision?: boolean; tools?: boolean; stream?: boolean; jsonMode?: boolean; contextWindow?: number };
 type Model = {
   id: string; providerId: string; modelId: string; displayName: string; enabled: boolean;
@@ -53,9 +49,9 @@ type Model = {
 type Routing = { task: string; tags: string[]; effort: string; providerId?: string; modelId?: string; modelState?: string; chain: { providerId: string; providerName: string; modelId: string; priority: number; source: string; fallback?: boolean }[]; tagFallback?: boolean };
 type Gateway = { id: string; name: string; baseUrl: string; available: boolean; urlOverride: string; modelCount: number; enabledModelCount: number; fallbackModel: string };
 type CallResult = { ok: boolean; latencyMs?: number; providerId?: string; modelId?: string; effort?: string; text?: string; message?: string; usage?: unknown };
-/** 路由表里的一条任务级绑定配置（后端 models.routing 的原始条目） */
+
 type RouteEntry = { task: string; tags?: string[]; providerId?: string; modelId?: string };
-/** 兜底降级配置（后端 models.degrade）：绑定一个专用供应商+模型 */
+
 type DegradeCfg = { enabled?: boolean; providerId?: string; modelId?: string; effort?: string };
 type SourcesState = {
   order: string[]; tagDefs: string[];
@@ -76,16 +72,16 @@ const callOpen = ref(false);
 const busy = ref("");
 const drawer = ref(false);
 const form = ref({ id: "", name: "", baseUrl: "", apiFormat: "chat_completions", apiKey: "", note: "", enabled: true, kind: "" });
-/** API Key 明文/掩码切换（编辑弹窗里的眼睛按钮） */
+
 const keyVisible = ref(false);
 const fetchResult = ref<{ id: string; list: { id: string; tags: string[]; reasoning: { enabled: boolean; effort: string } }[] } | null>(null);
-/** 模型级二级弹窗（编辑模型）：快照编辑，点保存一次性提交 */
+
 const modelOpen = ref(false);
 const modelForm = ref({
   id: "", providerId: "", modelId: "", displayName: "", enabled: true,
   effort: "minimal", customBudget: null as number | null,
   tagsText: "", priority: 10, temperature: 0.2, maxTokens: 2048,
-  // 能力预判要随保存一起回传：不传的话后端会按模型名重猜，模型行上的上下文/视觉 chip 会跟着变
+
   caps: undefined as ModelCaps | undefined,
 });
 
@@ -95,21 +91,18 @@ const FORMATS = [
   { id: "chat_completions", label: "Chat Completions", path: "POST /v1/chat/completions", desc: "OpenAI 系、绝大多数兼容端点、本机网关" },
   { id: "responses", label: "Responses", path: "POST /v1/responses", desc: "OpenAI 新接口" },
 ];
-/** 三个来源档的中文名与一句话说明（右侧解释区渲染用） */
+
 const SOURCE_META: Record<string, { name: string; desc: string }> = {
   custom: { name: "自定义供应商（自备 Key）", desc: "常在线的上游；Key 明文存本机配置，界面只显掩码" },
   gateway: { name: "本机反代网关（AgentHub，零成本）", desc: "随反代网关模块启停，未运行时自动跳过这一档" },
   degrade: { name: "全部失败 → 优雅降级", desc: "兜底档：前面全失败才启用，需在下方绑定专用供应商与模型，未绑定时不参与解析" },
 };
 const DEFAULT_ORDER = ["custom", "gateway", "degrade"];
-/** 任务级思考强度可选项：不给 custom（任务层没有预算输入，custom 只该在模型/单次调用层用） */
+
 const ROUTE_EFFORTS = ["off", "minimal", "low", "medium", "high"];
 const sourceName = (key: string) => SOURCE_META[key]?.name || key;
 const sourceDesc = (key: string) => SOURCE_META[key]?.desc || "";
 
-/* 下拉选项清单（全部走 MemSelect = 与「用量统计」同款 el-select）：
-   原先散在模板里的 <option v-for> 收在这里，选项的来源逻辑一眼可见 */
-// API 格式选项带端点路径：下拉收起后仍能对上号（详细差异见选中项下方的 desc 行）
 const formatOptions = FORMATS.map((f) => ({ value: f.id, label: `${f.label}（${f.path.replace("POST ", "")}）` }));
 const formatDesc = (id: string) => FORMATS.find((f) => f.id === id)?.desc || "";
 const effortOptions = EFFORTS.map((e) => ({ value: e, label: effortLabel(e) }));
@@ -122,9 +115,7 @@ const degradeModelOptions = computed(() => [
   { value: "", label: "绑定模型…" },
   ...modelsOf(degradeCfg.value.providerId || "").map((m) => ({ value: m.modelId, label: m.modelId })),
 ]);
-/** 路由表里某任务的「绑定供应商」选项：空值＝按来源优先级，gw-local＝本机反代网关。
-    el-select 把空串视作"没选"，会退回 placeholder —— 所以这里的 placeholder
-    必须写成同一个语义（见模板），否则用户只看到光秃秃的「全部」。 */
+
 function routeProviderOptions(r: Routing) {
   return [
     { value: "", label: "全部（按来源优先级）" },
@@ -132,7 +123,7 @@ function routeProviderOptions(r: Routing) {
     { value: "gw-local", label: "本机反代网关" },
   ];
 }
-/** 路由表里某任务的「指定模型」选项：空＝不限，其余为该任务标签下的可用模型 */
+
 function routeModelOptions(r: Routing) {
   return [
     { value: "", label: "不限（按标签+优先级）" },
@@ -140,7 +131,7 @@ function routeModelOptions(r: Routing) {
   ];
 }
 
-/** 空链的原因提示：说清是标签没人带还是模型都被停用，并给出下一步该动哪个旋钮 */
+
 function chainHint(r: Routing) {
   const hasEnabledModel = models.value.some((m) => m.enabled);
   if (!hasEnabledModel) return "模型池里没有已启用的模型 —— 先到上方「供应商」里拉取模型并启用";
@@ -148,7 +139,7 @@ function chainHint(r: Routing) {
   return `没有启用模型带「${r.tags.join(" / ")}」标签 —— 到模型池给某个模型补标签，或在本行「指定模型」里直接选一个（指定优先于标签）`;
 }
 
-/** 兜底链提示：任务现在能用（用启用模型兜底），但提醒换更强模型效果更好 */
+
 function fallbackHint(r: Routing) {
   return `没有带「${r.tags.join(" / ")}」标签的启用模型，已用池里全部启用模型兜底，任务照常执行。蒸馏/画像这类任务用更强模型效果更好：到模型池给某个模型补标签可精确指定，或在本行「指定模型」里直接选一个（指定优先于标签）。`;
 }
@@ -172,7 +163,7 @@ const HELP = {
 async function refresh() {
   await mem.loadAll();
   try {
-    // 网关走专属「反代网关」列表，不进供应商列表（mock 数据里带 gw-local，真实后端不带）
+
     providers.value = ((await api.memoryProviderList()).providers as unknown as Provider[]).filter((p) => p.id !== "gw-local");
   } catch (e) {
     ElMessage.error((e as Error).message || "读取供应商失败");
@@ -180,22 +171,22 @@ async function refresh() {
   try {
     models.value = (await api.memoryModelList()).models as unknown as Model[];
   } catch {
-    /* 忽略 */
+
   }
   try {
     routing.value = (await api.memoryLlmRouting()).routing as unknown as Routing[];
   } catch {
-    /* 忽略 */
+
   }
   try {
     sources.value = (await api.memoryLlmSources()) as unknown as SourcesState;
   } catch {
-    /* 忽略 */
+
   }
   try {
     gateways.value = (await api.memoryGatewayList()).gateways;
   } catch {
-    /* 忽略 */
+
   }
 }
 
@@ -208,7 +199,7 @@ function openDrawer(p?: Provider) {
   drawer.value = true;
 }
 
-/** 弹窗里正在编辑的供应商实体（新建时为 null）：模型列表与拉取/试调都从它取 providerId */
+
 const editingProvider = computed(() => providers.value.find((x) => x.id === form.value.id) || null);
 
 async function saveProvider() {
@@ -245,10 +236,6 @@ async function removeProvider(p: Provider) {
   }
 }
 
-/** 列表行内启用/停用（即时生效）。停用的供应商不参与任何模型调用，
- *  视觉上整行弱化 + 名称旁带「已停用」chip，避免"以为在跑其实早停了"。
- *  先乐观翻转再落盘：落在路上的时间太长时开关不能"点了没反应"；
- *  同时串行化（一次只放行一个开关动作），否则往返期间连点两下会按同一份旧状态算，第二次被吞。 */
 const toggling = ref("");
 async function toggleProvider(p: Provider) {
   if (toggling.value) return;
@@ -260,7 +247,7 @@ async function toggleProvider(p: Provider) {
     ElMessage.success(next ? `已启用「${p.name}」` : `已停用「${p.name}」：不再参与模型调用`);
     await refresh();
   } catch (e) {
-    p.enabled = !next; // 失败回滚，别把界面停在假状态
+    p.enabled = !next;
     ElMessage.error((e as Error).message || "切换失败");
   } finally {
     toggling.value = "";
@@ -311,7 +298,7 @@ async function fetchModels(p: Provider) {
 
 const addingFetched = ref(false);
 async function addFetched(list: { id: string; tags: string[]; reasoning: { enabled: boolean; effort: string } }[]) {
-  if (!fetchResult.value || addingFetched.value) return; // 防连点并发跑两遍
+  if (!fetchResult.value || addingFetched.value) return;
   addingFetched.value = true;
   const providerId = fetchResult.value.id;
   let added = 0;
@@ -401,10 +388,10 @@ async function setPriority(m: Model) {
     const r = await ElMessageBox.prompt("优先级（越小越优先，同标签内排序用）", "设置优先级", { inputValue: String(m.priority) });
     n = Number(r.value);
   } catch {
-    return; // 用户取消
+    return;
   }
   if (!Number.isFinite(n)) return;
-  // 保存失败要显式报错：此前与「用户取消」共用一个 catch，后端 ok:false 被静默吞掉
+
   try {
     await api.memoryModelSave({
       id: m.id, providerId: m.providerId, modelId: m.modelId, displayName: m.displayName,
@@ -416,8 +403,6 @@ async function setPriority(m: Model) {
   }
 }
 
-/** 打开模型级二级弹窗：快照当前模型，改完点保存一次性提交（含温度/maxTokens，
- *  否则后端 saveModel 会把未传的这两项重置回默认值） */
 function openModelEditor(m: Model) {
   modelForm.value = {
     id: m.id,
@@ -426,7 +411,7 @@ function openModelEditor(m: Model) {
     displayName: m.displayName || m.modelId,
     enabled: m.enabled,
     effort: m.reasoning.effort || "minimal",
-    // custom 档没填过预算时 UI 显示 4096，快照也要取同一个值，否则"显示 4096 却存 null"
+
     customBudget: m.reasoning.customBudget ?? (m.reasoning.effort === "custom" ? 4096 : null),
     tagsText: m.tags.join(", "),
     priority: m.priority,
@@ -439,7 +424,7 @@ function openModelEditor(m: Model) {
 
 async function saveModelEdit() {
   const f = modelForm.value;
-  // 数字字段被清空时（v-model.number 给回空串）回落到默认值，避免把 0 当"用户想要的值"写进去
+
   const numOr = (v: unknown, def: number) => (v === "" || v == null || !Number.isFinite(Number(v)) ? def : Number(v));
   busy.value = "model-save";
   try {
@@ -453,7 +438,7 @@ async function saveModelEdit() {
       priority: numOr(f.priority, 10),
       temperature: numOr(f.temperature, 0.2),
       maxTokens: numOr(f.maxTokens, 2048),
-      // 弹窗里切到 custom 却没碰预算时，UI 显示的就是 4096，落盘也取同一个值
+
       reasoning: { enabled: f.effort !== "off", effort: f.effort, customBudget: f.customBudget ?? (f.effort === "custom" ? 4096 : null) },
       caps: f.caps,
     });
@@ -467,7 +452,7 @@ async function saveModelEdit() {
   }
 }
 
-/** 批量启停（按供应商）：模型池一次拉几十个时，逐个点开关太费事 */
+
 async function batchModels(providerId: string, op: "enable" | "disable") {
   const ids = modelsOf(providerId).map((m) => m.id);
   if (!ids.length) return;
@@ -484,7 +469,7 @@ async function batchModels(providerId: string, op: "enable" | "disable") {
 }
 
 async function removeModel(m: Model) {
-  // 图标按钮比文字按钮更容易误点，删模型不可撤销，必须过一道确认
+
   try {
     await ElMessageBox.confirm(`删除模型「${m.modelId}」？只从模型池移除，不影响上游`, "删除模型", { type: "warning" });
   } catch {
@@ -509,7 +494,7 @@ async function saveOrder(order: string[]) {
   }
 }
 
-// 拖动排序：向上拖插到目标前，向下拖插到目标后（支持拖到最后一位）
+
 const dragKey = ref("");
 function onSourceDrop(target: string, after?: boolean) {
   const key = dragKey.value;
@@ -532,7 +517,7 @@ function resetOrder() {
   void saveOrder([...DEFAULT_ORDER]);
 }
 
-// ---- 任务级路由编辑：绑定网关/供应商、指定模型、任务标签、任务思考强度 ----
+
 const degradeCfg = computed<DegradeCfg>(() => sources.value.degrade || {});
 const degradeOn = computed(() => degradeCfg.value.enabled !== false);
 const degradeBound = computed(() => !!(degradeCfg.value.providerId && degradeCfg.value.modelId));
@@ -543,16 +528,12 @@ function providerNameOf(pid: string) {
   return providers.value.find((p) => p.id === pid)?.name || pid;
 }
 
-/** 指定模型下拉的候选：绑定了供应商就只列它名下启用的模型，否则列全部启用的模型 */
+
 function modelsForRoute(r: Routing) {
   const pool = r.providerId ? modelsOf(r.providerId) : models.value;
   return pool.filter((m) => m.enabled);
 }
 
-/**
- * 任务级路由统一保存口。后端 saveSources 对 routing/taskEffort 是整键替换，所以每次带全量；
- * routing 以 sources().routing 的原始条目为基底增量改（预览行的 tags 可能来自默认映射，不能直接固化）。
- */
 async function saveRouting(task: string, patch: { providerId?: string; modelId?: string; tags?: string[]; effort?: string }) {
   const routes: RouteEntry[] = (sources.value.routing || []).map((r) => ({ ...r }));
   let entry = routes.find((r) => r.task === task);
@@ -568,7 +549,7 @@ async function saveRouting(task: string, patch: { providerId?: string; modelId?:
   busy.value = `route-${task}`;
   try {
     await api.memoryLlmSourcesSave({ routing: routes, taskEffort });
-    // 先回读降级链再提示：链列显示的是实际解析结果，必须跟着这次保存一起更新
+
     await refresh();
     ElMessage.success(`「${taskLabel(task)}」路由已更新`);
   } catch (e) {
@@ -578,7 +559,7 @@ async function saveRouting(task: string, patch: { providerId?: string; modelId?:
   }
 }
 
-/** 换绑定供应商时，原指定模型若不在新供应商名下则一并清掉，避免存一个永远匹配不到的模型 */
+
 function onPinProvider(r: Routing, pid: string) {
   const patch: { providerId: string; modelId?: string } = { providerId: pid };
   const pool = pid ? modelsOf(pid) : models.value;
@@ -596,12 +577,12 @@ async function setRouteTags(r: Routing) {
     );
     value = res.value || "";
   } catch {
-    return; // 用户取消
+    return;
   }
   void saveRouting(r.task, { tags: value.split(/[,，\s]+/).filter(Boolean) });
 }
 
-/** 兜底降级配置（后端只在自定义供应商里找兜底模型，本机网关不参与兜底档） */
+
 async function saveDegrade(patch: { enabled?: boolean; providerId?: string; modelId?: string; effort?: string }) {
   const d: DegradeCfg = { ...degradeCfg.value };
   if (patch.enabled !== undefined) d.enabled = patch.enabled;
@@ -623,10 +604,10 @@ function onDegradeProvider(pid: string) {
   void saveDegrade(patch);
 }
 
-// ---- 网关详情弹窗：列表点行进详情，模型池按 providerId=gw-local 过滤 ----
+
 const gwDetail = ref<Gateway | null>(null);
 const gwUrlDraft = ref("");
-/** 网关不是落库的供应商：合成一个 Provider 形态给 fetchModels/testCall 复用（后端按 id=gw-local 特判） */
+
 const gwPseudo = computed<Provider>(() => ({
   id: gwDetail.value?.id || "gw-local",
   name: gwDetail.value?.name || "本机网关",
@@ -678,42 +659,39 @@ async function testCall(p: Provider, m?: Model) {
   }
 }
 
-/** 三级测试弹窗标题里的供应商名（测试结果快照带 providerId，名字现查） */
+
 const testProviderName = computed(() => {
   const id = testResult.value?.providerId;
   if (!id) return "";
   return providers.value.find((p) => p.id === id)?.name || "已删除的供应商";
 });
 
-/** 测试结果弹窗里的「重新测试」 */
+
 function retest() {
   const id = testResult.value?.providerId;
   const p = providers.value.find((x) => x.id === id);
   if (p) void testProvider(p);
 }
 
-/** 模板回调里丢失 v-if 窄化，格式标签统一走这里 */
+
 function formatLabelOf(p: Provider | null) {
   if (!p) return "";
   return FORMATS.find((f) => f.id === p.apiFormat)?.label || p.apiFormat;
 }
 
-/** 「重新测试」按钮显隐：捕获局部变量规避回调窄化 */
+
 const canRetest = computed(() => {
   const t = testResult.value;
   return !!t && providers.value.some((x) => x.id === t.providerId);
 });
 
-/** 模型行的能力 chips：上下文窗口与视觉能力来自 caps（拉取/添加时按模型名预判，可被能力探测刷新） */
+
 function ctxLabel(m: Model) {
   return fmtCtx(m.caps?.contextWindow);
 }
 
 const modelsOf = (providerId: string) => models.value.filter((m) => m.providerId === providerId);
 
-/** 供应商列表「模型」列的简略展示：前三个模型 id + 其余数量。
- *  computed 一次算完全部供应商——模板里每行 4 处取直值（O(1) 属性访问），
- *  不再像函数版那样每渲染每行重复 filter/map/slice/join（模型池大时整表重渲染卡顿） */
 const MODEL_BRIEF = 3;
 const briefByProvider = computed<Record<string, { shown: string[]; rest: number; all: string }>>(() => {
   const map: Record<string, { shown: string[]; rest: number; all: string }> = {};
@@ -724,7 +702,7 @@ const briefByProvider = computed<Record<string, { shown: string[]; rest: number;
   return map;
 });
 
-/** 供应商列表「调用信息」列的状态文案 */
+
 function statusText(p: Provider) {
   if (p.status === "online") return "在线";
   if (p.status === "offline") return "离线";
@@ -745,7 +723,7 @@ onMounted(refresh);
       <button class="btn btn-ghost" @click="refresh">刷新全部状态</button>
     </div>
 
-    <!-- 模型来源优先级：左侧小卡拖排序，右侧说明与操作 -->
+
     <div class="mem-card">
       <div class="mem-card-title">
         模型来源优先级
@@ -791,7 +769,7 @@ onMounted(refresh);
           </p>
         </div>
       </div>
-      <!-- 兜底降级绑定：前面所有来源都失败时最后试一次的专用供应商+模型 -->
+
       <div class="mem-row" style="margin-top: 10px; gap: 6px; flex-wrap: wrap; align-items: center">
         <span class="mem-hint" style="font-weight: 600">兜底降级</span>
         <el-tooltip content="兜底档开关" placement="top">
@@ -822,7 +800,7 @@ onMounted(refresh);
       </div>
     </div>
 
-    <!-- 自定义供应商：紧凑列表（名称 / 调用信息 / 模型 / 连接测试·编辑·删除·启用开关） -->
+
     <div class="mem-card">
       <div class="mem-card-title">
         自定义供应商
@@ -844,7 +822,7 @@ onMounted(refresh);
                 <span class="p-name">
                   <span class="mem-dot" :class="p.status === 'online' ? 'ok' : p.status === 'offline' ? 'bad' : 'warn'"></span>
                   <b>{{ p.name }}</b>
-                  <!-- 停用态必须显式标出：否则"路由里没它"会被当成配置丢了 -->
+
                   <span v-if="!p.enabled" class="mem-chip warn">已停用</span>
                 </span>
                 <small class="p-sub">{{ formatLabelOf(p) }}</small>
@@ -890,7 +868,7 @@ onMounted(refresh);
       </div>
     </div>
 
-    <!-- 反代网关列表：点行看详情（地址覆盖 + 该网关下的模型与思考强度） -->
+
     <div class="mem-card">
       <div class="mem-card-title">
         反代网关
@@ -949,7 +927,7 @@ onMounted(refresh);
                   :options="routeModelOptions(r)"
                   @change="(v: string | number) => saveRouting(r.task, { modelId: String(v) })"
                 />
-                <!-- 绑了一个用不了的模型：说清是哪种用不了，否则用户只会看到「绑了没反应」 -->
+
                 <span v-if="r.modelState && r.modelState !== 'ok'" class="mem-chip danger" style="margin-left: 6px">
                   {{ r.modelState === "missing" ? "该模型已不存在" : r.modelState === "disabled" ? "该模型已停用" : "该模型所属供应商已停用" }}，指定不生效
                 </span>
@@ -972,13 +950,13 @@ onMounted(refresh);
               <td>
                 <template v-if="r.chain.length">
                   <span v-for="(c, i) in r.chain" :key="i" class="mem-chip" :class="i === 0 ? 'accent' : ''">{{ i + 1 }}. {{ c.providerName }}/{{ c.modelId }}</span>
-                  <!-- 兜底链：任务能用，但提醒换更强模型效果更好（行内小问号给完整说明） -->
+
                   <template v-if="r.tagFallback">
                     <span class="mem-chip warn" style="margin-left: 6px">已兜底</span>
                     <MemHelp :text="fallbackHint(r)" />
                   </template>
                 </template>
-                <!-- 空链要给出路，不能只丢一句「无可用模型」：要么给模型补标签，要么在这一行直接指定模型 -->
+
                 <el-tooltip v-else :content="chainHint(r)" placement="top">
                   <span class="mem-chip warn">无可用模型：{{ chainHint(r) }}</span>
                 </el-tooltip>
@@ -990,9 +968,6 @@ onMounted(refresh);
       <div class="mem-hint" style="margin-top: 8px">链怎么看：{{ HELP.routing }}<br />上游不标准时的自动修正：<MemHelp :text="HELP.quirks" /></div>
     </div>
 
-    <!-- 供应商编辑弹窗：连接信息（Base URL / API 格式 / API Key / 备注）+ 模型列表。
-         模型行的连接测试 / 编辑 / 删除 / 开关都在行内，编辑走二级小弹窗；
-         本弹窗的字段改动统一走底部「保存」（开关也一样，避免"改了一半已生效"的混合语义）。 -->
     <MemDialog v-model:open="drawer" title="供应商" width="720px">
       <template #header>
         <div>
@@ -1024,7 +999,7 @@ onMounted(refresh);
         <div class="mem-section">
           <div class="s-title">
             API Key<MemHelp :text="HELP.key" />
-            <!-- 掩码不回填输入框（留空＝不动原 Key），但状态要看得见，否则用户以为 Key 丢了 -->
+
             <span v-if="editingProvider" class="mem-chip" :class="editingProvider.hasKey ? '' : 'warn'" style="margin-left: 6px; text-transform: none">
               {{ editingProvider.hasKey ? `已保存 ${editingProvider.apiKeyMasked}` : "未设置" }}
             </span>
@@ -1048,13 +1023,13 @@ onMounted(refresh);
           <input v-model="form.note" class="f-input" placeholder="可选" />
         </div>
 
-        <!-- 模型列表：挂在供应商 id 上，所以新建时还没有（保存后再进来配） -->
+
         <template v-if="editingProvider">
           <div class="prov-models">
             <div class="pm-head">
               <span class="pm-title">模型列表</span>
               <span class="mem-hint">{{ modelsOf(editingProvider.id).length }} 个 · {{ modelsOf(editingProvider.id).filter((m) => m.enabled).length }} 个启用</span>
-              <!-- 拉取一批模型后逐个点开关太费事，超过一个模型就给一键启停 -->
+
               <span v-if="modelsOf(editingProvider.id).length > 1" class="pm-bulk">
                 <button class="btn-link" :disabled="busy === `batch-${editingProvider.id}`" @click="batchModels(editingProvider.id, 'enable')">全部启用</button>
                 <button class="btn-link" :disabled="busy === `batch-${editingProvider.id}`" @click="batchModels(editingProvider.id, 'disable')">全部停用</button>
@@ -1068,7 +1043,7 @@ onMounted(refresh);
               </span>
             </div>
 
-            <!-- 拉取结果：逐个点击或一键全部加入模型池 -->
+
             <div v-if="fetchResult && fetchResult.id === editingProvider.id" class="pm-fetched">
               <div class="pm-fetched-head">
                 拉取到 {{ fetchResult.list.length }} 个模型，点名字加入模型池
@@ -1085,7 +1060,7 @@ onMounted(refresh);
             <div v-if="modelsOf(editingProvider.id).length" class="pm-list">
               <div v-for="m in modelsOf(editingProvider.id)" :key="m.id" class="pm-row" :class="{ 'is-off': !m.enabled }">
                 <span class="pm-name mem-mono">{{ m.modelId }}</span>
-                <!-- 自定义显示名在列表里也得看得见（与上游 id 不同时才显示，避免重复占位） -->
+
                 <span v-if="m.displayName && m.displayName !== m.modelId" class="pm-alias">{{ m.displayName }}</span>
                 <span class="pm-caps">
                   <el-tooltip v-if="ctxLabel(m)" content="上下文窗口（按模型名预判，能力探测会刷新）" placement="top">
@@ -1124,7 +1099,7 @@ onMounted(refresh);
       </template>
     </MemDialog>
 
-    <!-- 模型二级弹窗：编辑单个模型（保存时一并带上温度/maxTokens，避免被后端默认值覆盖） -->
+
     <MemDialog v-model:open="modelOpen" :title="`编辑模型 · ${modelForm.modelId}`" width="560px">
       <div class="mem-col">
         <div class="mem-section">
@@ -1182,7 +1157,7 @@ onMounted(refresh);
       </template>
     </MemDialog>
 
-    <!-- 网关详情弹窗：连接信息 + 该网关下的模型池 -->
+
     <MemDialog :open="!!gwDetail" title="网关详情" width="760px" @update:open="gwDetail = null">
       <template v-if="gwDetail" #header>
         <div>
@@ -1208,7 +1183,7 @@ onMounted(refresh);
               <div class="mem-row" style="margin-top: 10px; gap: 8px">
                 <button class="btn btn-ghost" :disabled="busy === `fetch-${gwDetail.id}` || !gwDetail.available" @click="fetchModels(gwPseudo)">拉取模型</button>
                 <button class="btn btn-ghost" :disabled="!gwDetail.available" @click="addManual(gwDetail.id)">＋ 手动添加模型</button>
-                <!-- 「真实调用一次」此前不带模型，后端必返「请指定模型」；要试调请用下方模型行的按钮 -->
+
                 <span class="mem-hint">试调用模型行上的按钮（需指定模型）</span>
               </div>
 
@@ -1278,7 +1253,7 @@ onMounted(refresh);
       </template>
     </MemDialog>
 
-    <!-- 三级连接测试结果弹窗 -->
+
     <MemDialog :open="testOpen" :title="`三级连接测试 · ${testProviderName}`" sub="① 连通 → ② 鉴权 → ③ 格式能力，第三级最关键" @update:open="testOpen = false">
       <div class="mem-col">
         <template v-if="testResult">
@@ -1310,7 +1285,7 @@ onMounted(refresh);
       </template>
     </MemDialog>
 
-    <!-- 真实调用结果弹窗 -->
+
     <MemDialog
       :open="callOpen"
       :title="callCtx ? `真实调用结果 · ${callCtx.providerName}${callCtx.modelId ? ' / ' + callCtx.modelId : ''}` : '真实调用结果'"

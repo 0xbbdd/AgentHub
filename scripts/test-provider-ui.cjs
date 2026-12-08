@@ -8,11 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 自定义提供商 · 渲染层接线闸
-//
-// 为什么单独一条闸：这一段的产物主要是「接线」——一条 IPC 命令、一张词表、一个页签。
-// 三处漂移的共同表现都不是报错而是静默：白名单漏登记 → 界面卡在加载态；档位词表漂了 →
-// 思考档位下拉与实际降级不一致；页签没进 MODULES → 页面永远进不去。类型检查抓不到任何一条。
+
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -43,7 +39,7 @@ const PROVIDER_CMDS = [
   "proxy_provider_fetch_models",
 ];
 
-// ===== ① IPC 三面一致：渲染层调用名 ⊆ preload 白名单，且每条都有主进程注册 =====
+
 console.log("① IPC 三面一致（漏一处表现为界面假死，不是报错）");
 {
   const preload = read("electron/preload.cjs");
@@ -60,12 +56,12 @@ console.log("① IPC 三面一致（漏一处表现为界面假死，不是报�
   ok(missReg.length === 0, "八条命令都在主进程注册了", missReg);
   ok(called.size === PROVIDER_CMDS.length, "渲染层没有第九条 provider 命令（新增必须同步登记两处）", [...called]);
 
-  // 装置自证：把一条不存在的命令塞进判据，必须被抓出来——否则上面几条绿得没有意义
+
   const fakeCheck = ["proxy_provider_list", "proxy_provider_zzz"].filter((c) => !allow.has(c));
   ok(fakeCheck.length === 1 && fakeCheck[0] === "proxy_provider_zzz", "漏登记的探测本身是有效的（能认出编造的命令）", fakeCheck);
 }
 
-// ===== ② 思考档位词表与后端同源（顺序也要一致：下拉按序展示） =====
+
 console.log("\n② 档位词表同源（前端写死的那张表 vs util.EFFORT_RANK）");
 {
   const view = read("src/views/proxy/ProxyProvidersView.vue");
@@ -77,7 +73,7 @@ console.log("\n② 档位词表同源（前端写死的那张表 vs util.EFFORT_
   ok(JSON.stringify(ui) !== JSON.stringify(back.slice(0, 5)), "同序判据不是恒真（截短一档必须不等）");
 }
 
-// ===== ③ 协议形态值集合与后端 KINDS 同源 =====
+
 console.log("\n③ 上游协议形态值集合（types 与 provider.cjs 必须同一份）");
 {
   const types = read("src/types/index.ts");
@@ -95,11 +91,11 @@ console.log("\n③ 上游协议形态值集合（types 与 provider.cjs 必须�
   );
 }
 
-// ===== ④ 页面可达：MODULES 页签 + App.vue 挂载三处都对得上 =====
+
 console.log("\n④ 页面可达（页签注册 + 挂载，缺一处就是进不去或白屏）");
 {
   const types = read("src/types/index.ts");
-  // 作用域切到 proxy 模块那段 pages 数组：全文正则会撞上别的模块的同名 id，切不到即判红
+
   const pm = types.match(/key:\s*"proxy",[\s\S]*?pages:\s*\[([\s\S]*?)\]/);
   ok(!!pm, "能在 MODULES 里定位到反代网关模块的 pages 数组", pm && pm[1].slice(0, 60));
   const ids = pm ? [...pm[1].matchAll(/\{\s*id:\s*"([a-z]+)"/g)].map((x) => x[1]) : [];
@@ -118,7 +114,7 @@ console.log("\n④ 页面可达（页签注册 + 挂载，缺一处就是进不�
   );
 }
 
-// ===== ⑤ Key 列表的数据源：号池视图不含提供商，照 fork 写法会拿到空表 =====
+
 console.log("\n⑤ 「Key 管理」的取数路径");
 {
   const view = read("src/views/proxy/ProxyProvidersView.vue");

@@ -8,37 +8,23 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · ZCode 领取奖励的人机校验（阿里云无痕验证码 V3 · 官方 SDK 实跑）
-//
-// 设计立场（三案评审裁决）：不实现无头自动求解（happy-dom/jsdom 指纹对抗是灰色地带，
-// 一旦被阿里风控标记即整池失效，且 2500+ 行高维护代码）。领取奖励是低频操作，
-// 走「内嵌沙箱 BrowserWindow 跑阿里云官方 SDK」：无感验证优先，8s 不过转交互式弹窗。
-// 事实基线：官方客户端 captcha 实现（initAliyunCaptcha /
-// startTracelessVerification / success(captchaVerifyParam) 流程逐行对齐）。
-//
-// 托底设计（卡顿审查 R1）：这个窗口等待的是「外部网络 + 用户操作」两类不可控事件，
-// 任何一环挂起都不能让 solveCaptcha 的 Promise 永不 settle（渲染端 busy 会随之永久卡死）：
-//   ① 页面内 SDK 脚本 15s 加载超时 —— o.alicdn.com 挂起/被劫持时按失败收口；
-//   ② 主进程 120s 总体看门狗 —— 用户放着窗口不管 / SDK 回调全丢时强制失败关窗；
-//   ③ render-process-gone / unresponsive —— 沙箱页崩溃或死循环时立刻失败。
+
 "use strict";
 const platform = require("./platform/index.cjs");
 
-// 同一时刻只允许一个验证窗（多账号连跑领取时排队，互不取消）
+
 let pending = null;
 
-/** SDK 脚本加载超时（页面内）：o.alicdn.com 网络挂起时 script.onload/onerror 可能永不触发 */
+
 const SDK_LOAD_TIMEOUT_MS = 15000;
-/** 总体看门狗（主进程）：从开窗到收参的最大时长，覆盖用户手动过码的操作时间 */
+
 const SOLVE_WATCHDOG_MS = 120000;
 
-/** 内联 <script> 插值用：JSON.stringify 不转义 /，上游 captcha 配置若含 </script>
- *  会终止脚本元素在页内执行任意 JS——`<` 统一转 \u003c（值语义不变） */
 function jsStr(v) {
   return JSON.stringify(v == null ? "" : v).replace(/</g, "\\u003c");
 }
 
-/** 验证窗页面（内联 HTML：加载阿里云官方 SDK，无感优先、超时或失败转交互式） */
+
 function captchaHtml(sceneId, region, prefix) {
   return `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><title>ZCode 人机校验</title>
 <style>
@@ -130,23 +116,16 @@ function captchaHtml(sceneId, region, prefix) {
 </script></body></html>`;
 }
 
-/**
- * 跑一次人机校验，拿 captchaVerifyParam。
- * 无论窗口内部发生什么（网络挂起/用户不管/页面崩溃），保证在 SOLVE_WATCHDOG_MS 内 settle。
- * @param {{sceneId:string, region?:string, prefix?:string}} cfg 上游 client/configs 下发的 captcha 段
- * @param {{forceShow?:boolean}} [opts]
- * @returns {Promise<{ok:true, verifyParam:string, region:string} | {ok:false, message:string}>}
- */
 function solveCaptcha(cfg, opts) {
   if (!cfg || !cfg.sceneId) return Promise.resolve({ ok: false, message: "验证码配置缺失（sceneId 为空）" });
-  // 无图形环境不假装能过人机校验：交回 needCaptcha，由调用方如实标记人工
+
   if (!platform.isElectron) {
     return Promise.resolve({ ok: false, needCaptcha: true, message: "无图形环境无法过人机校验；请在桌面版号池页手动领取（账号经号池同步过来）" });
   }
-  // electron API 只在桌面路径可达（上方守卫已拦截 headless），惰性 require 让本文件在容器内可安全加载
+
   const { BrowserWindow, ipcMain } = require("electron");
   if (pending) {
-    return pending.then(() => solveCaptcha(cfg, opts), () => solveCaptcha(cfg, opts)); // 排队：前一个结束后接着跑
+    return pending.then(() => solveCaptcha(cfg, opts), () => solveCaptcha(cfg, opts));
   }
   const forceShow = !!(opts && opts.forceShow);
   const run = new Promise((resolve) => {
@@ -168,10 +147,10 @@ function solveCaptcha(cfg, opts) {
       },
     });
     if (forceShow) {
-      try { win.focus(); } catch { /* 忽略 */ }
+      try { win.focus(); } catch {   }
     }
     let settled = false;
-    // 全部定时器统一挂在这里，done() 一处清干净，任何收口路径都不会留悬挂定时器
+
     let showTimer = null;
     let watchdog = null;
     const done = (result) => {
@@ -179,19 +158,19 @@ function solveCaptcha(cfg, opts) {
       settled = true;
       if (showTimer) clearTimeout(showTimer);
       if (watchdog) clearTimeout(watchdog);
-      try { ipcMain.removeAllListeners("zcode-captcha-submit"); ipcMain.removeAllListeners("zcode-captcha-fail"); } catch { /* 已清 */ }
-      try { if (!win.isDestroyed()) win.destroy(); } catch { /* 已关 */ }
+      try { ipcMain.removeAllListeners("zcode-captcha-submit"); ipcMain.removeAllListeners("zcode-captcha-fail"); } catch {   }
+      try { if (!win.isDestroyed()) win.destroy(); } catch {   }
       resolve(result);
     };
-    // 总体看门狗：等的是外部网络 + 用户操作，两者都不可控——超时强制失败关窗，
-    // 保证调用方（过码按钮 / 签到二段流）的 await 必然 settle
+
+
     watchdog = setTimeout(() => {
       done({ ok: false, message: `人机校验超时（${Math.round(SOLVE_WATCHDOG_MS / 1000)}s 未完成），窗口已自动关闭，请重试` });
     }, SOLVE_WATCHDOG_MS);
-    // 非强制显示时，先等 1.2s，未完成则转显示
+
     if (!forceShow) {
       showTimer = setTimeout(() => {
-        try { if (!win.isDestroyed() && !settled) { win.show(); win.focus(); } } catch { /* 已关 */ }
+        try { if (!win.isDestroyed() && !settled) { win.show(); win.focus(); } } catch {   }
       }, 1200);
     }
     ipcMain.once("zcode-captcha-submit", (_e, param) => {
@@ -202,7 +181,7 @@ function solveCaptcha(cfg, opts) {
     });
     win.on("closed", () => done({ ok: false, message: "已取消人机校验" }));
     win.webContents.on("did-fail-load", (_e, code, desc) => done({ ok: false, message: `验证页加载失败：${desc || code}` }));
-    // 沙箱页崩溃 / 死循环：立刻失败收口，不等看门狗
+
     win.webContents.on("render-process-gone", () => done({ ok: false, message: "验证页进程异常退出，请重试" }));
     win.on("unresponsive", () => done({ ok: false, message: "验证页无响应，已关闭，请重试" }));
     win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(captchaHtml(cfg.sceneId, cfg.region, cfg.prefix))}`).catch((e) => done({ ok: false, message: String((e && e.message) || e) }));

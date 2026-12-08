@@ -15,8 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 内置同义词表（无向量库的第一级语义补强，§6.8）。
-// 首次启动写入 <仓库>/index/synonyms.json，之后用户可自由编辑，模块只在该文件缺失时补种。
 "use strict";
 
 const fs = require("fs");
@@ -91,7 +89,7 @@ function ensureSynonyms(rootDir) {
     return { file, seeded: false };
   } catch {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    // tmp + rename：写一半崩了留下半个 JSON，同义词会静默失效（loadSynonyms catch 成 {}）
+
     const tmp = `${file}.tmp.${process.pid}`;
     fs.writeFileSync(tmp, JSON.stringify(BUILTIN_SYNONYMS, null, 2), "utf8");
     fs.renameSync(tmp, file);

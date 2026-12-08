@@ -8,9 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// ZCode 数据源适配器
-// 权威数据源：~/.zcode/cli/db/db.sqlite 的 model_usage 表（只读）
-// 设备标识：~/.zcode/v2/telemetry-state.json 的 deviceMid
+
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
@@ -20,21 +18,17 @@ const { homeDir } = require("./adapter-utils.cjs");
 const ID = "zcode";
 const NAME = "ZCode";
 
-/** 数据目录（默认 ~/.zcode） */
+
 function defaultDir() {
   return path.join(homeDir(), ".zcode");
 }
 
-/** 供应商 UUID → 可读名（ZCode 的 provider_id 多为裸 UUID，几乎不命中，见下方模型推断） */
+
 const PROVIDER_MAP = {
   "builtin:zai-start-plan": "智谱 GLM",
   "builtin:bigmodel-coding-plan": "智谱 GLM",
 };
 
-/**
- * 模型名 → 供应商名 推断（provider_id 为裸 UUID 时的兜底）。
- * 按模型名前缀匹配，未命中返回 null。
- */
 function providerByModel(modelId) {
   const m = String(modelId || "").toLowerCase();
   if (m.startsWith("glm") || m.includes("bigmodel") || m.includes("zhipu") || m.includes("zai-")) return "智谱 GLM";
@@ -61,7 +55,7 @@ function providerName(providerId, modelId) {
   return `未知供应商:${short}`;
 }
 
-/** 模型别名规范化：同一模型多种写法归并 */
+
 function normalizeModel(model) {
   let m = String(model).trim().toLowerCase();
   const slash = m.lastIndexOf("/");
@@ -69,12 +63,12 @@ function normalizeModel(model) {
   const colon = m.lastIndexOf(":");
   if (colon >= 0) m = m.slice(0, colon);
   m = m.replace(/[ _]/g, "-");
-  // 去掉日期/版本快照后缀：-YYYY-MM-DD（如 -2026-07-15）、-YYYYMMDD（8位）、-MMDD（如 -0731）
+
   m = m.replace(/-(?:\d{4}-\d{2}-\d{2}|\d{8}|\d{4})$/g, "");
   return m;
 }
 
-/** 时间戳兼容读取：INTEGER(ms) / REAL / TEXT(ISO 或 "%Y-%m-%d %H:%M:%S") */
+
 function valueToMs(v) {
   if (v === null || v === undefined) return null;
   if (typeof v === "number") return Math.floor(v);
@@ -83,7 +77,7 @@ function valueToMs(v) {
     if (!s) return null;
     const iso = new Date(s).getTime();
     if (!Number.isNaN(iso)) return iso;
-    // "%Y-%m-%d %H:%M:%S"（本地时间）
+
     const m = s.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/);
     if (m) {
       return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
@@ -113,10 +107,6 @@ function getDeviceId(dir) {
   }
 }
 
-/**
- * 增量抽取：读取 started_at > since 的记录。
- * 返回 camelCase 的 UsageRecord 数组（与前端结构一致）。
- */
 function extract(dir, deviceId, deviceName, since) {
   const dbFile = path.join(dir, "cli", "db", "db.sqlite");
   if (!fs.existsSync(dbFile)) {

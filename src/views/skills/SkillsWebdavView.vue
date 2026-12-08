@@ -8,9 +8,7 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 技能仓库 · WebDAV 同步：中央仓库跨设备同步运行器（从设置弹窗的 WebDAV 分类移入本模块）
-     一次同步 = 拉取远端台账、下载别人的更新、推送本机变更、合并台账回写；
-     服务器地址与模块根目录在左下角「设置 · WebDAV 同步」配置 -->
+
 <script setup lang="ts">
 import { computed, ref, watch, nextTick, onMounted, onUnmounted } from "vue";
 import {
@@ -24,7 +22,7 @@ import { useAppStore } from "../../stores/app";
 
 const app = useAppStore();
 
-// ===== 中央仓库同步运行器（多台电脑之间同步中央仓库） =====
+
 const status = ref<WebDavStatus | null>(null);
 const saveMsg = ref("");
 const logs = ref<WebDavLog[]>([]);
@@ -33,14 +31,14 @@ const reports = ref<ReportRow[]>([]);
 const activeReport = ref("");
 const reportContent = ref("");
 const lastSummary = ref("");
-const newSkills = ref(0); // 本次同步从远端拉到的新技能数，提示去同步中心分发
-const scanning = ref(false); // 未配置 WebDAV 时的本地扫描进行中
-const scanMsg = ref(""); // 本地扫描托底的结果提示
+const newSkills = ref(0);
+const scanning = ref(false);
+const scanMsg = ref("");
 
 const running = computed(() => !!status.value?.running);
 const configured = computed(() => !!status.value?.configured);
 
-// ===== 同步进度：百分比 + 步骤状态 + 简要日志 =====
+
 const pct = computed(() => {
   const st = status.value;
   if (!st) return 0;
@@ -56,7 +54,7 @@ const progressStatus = computed<"success" | "exception" | "warning" | undefined>
   return undefined;
 });
 
-// 六阶段步骤条；出错/取消时隐藏步骤条，只留异常色进度条与日志
+
 const STEPS = [
   { key: "connect", title: "连接" },
   { key: "pull", title: "拉取" },
@@ -67,14 +65,14 @@ const STEPS = [
 ];
 const stepActive = computed(() => {
   const i = STEPS.findIndex((s) => s.key === status.value?.stage);
-  return i < 0 ? 0 : i; // idle/未知阶段回 0（全部待命），不能回落到末步造成"假完成"
+  return i < 0 ? 0 : i;
 });
 const showSteps = computed(() => {
   const s = status.value?.stage;
-  return running.value || s === "done"; // idle/未配置时不显示，避免看起来像"已跑完一轮"
+  return running.value || s === "done";
 });
 
-// 运行中标签显示当前阶段名；事件广播只带 stage 不带 label，前端自己映射
+
 const runningStageLabel = computed(() => STEPS.find((s) => s.key === status.value?.stage)?.title || "同步中");
 
 const progressHint = computed(() => {
@@ -86,7 +84,7 @@ const progressHint = computed(() => {
   return st.lastSyncAt ? `上次同步 ${fmtTime(st.lastSyncAt)}` : "还没有同步过";
 });
 
-// 日志按内容着级：失败红 / 冲突黄 / 计划与完成绿
+
 function logLevel(text: string): string {
   if (/失败|错误|error/i.test(text)) return "bad";
   if (/冲突/.test(text)) return "warn";
@@ -107,29 +105,29 @@ watch(() => logs.value.length, async () => {
   logBox.value?.scrollTo({ top: logBox.value.scrollHeight });
 });
 
-// 每次进入页面都重新拉一遍状态与日志
+
 const active = computed(() => app.activeModule === "skills" && app.activePage === "webdav");
 watch(active, (v) => { if (v) loadPage(); }, { immediate: true });
 
-// 后台刷新拉不到就保留旧值，别把页面已有状态冲掉
+
 async function refreshStatus() {
   try {
     status.value = await webdavStatus();
-  } catch { /* 保留旧值 */ }
+  } catch {   }
 }
 async function refreshLogs() {
   try {
     logs.value = (await webdavLogs()) || [];
-  } catch { /* 保留旧值 */ }
+  } catch {   }
 }
 async function refreshDevices() {
   try {
     const r = await webdavDevices();
     devices.value = r?.devices || [];
-  } catch { /* 保留旧值 */ }
+  } catch {   }
 }
 
-/** 未配置 WebDAV 的托底：跑一轮本机同步（扫各工具目录收进中央库并重排挂载），点按钮仍有本地收益 */
+
 async function runLocalScan() {
   scanning.value = true;
   scanMsg.value = "";
@@ -177,7 +175,7 @@ async function openReportFile(file: string) {
   }
 }
 
-// 进入页面即整页加载：状态 / 日志 / 设备与报告
+
 async function loadPage() {
   await refreshStatus();
   await refreshLogs();
@@ -186,9 +184,6 @@ async function loadPage() {
   reports.value = all.filter((r) => r.file.startsWith("webdav-"));
 }
 
-// 同步进度走主进程广播（event:"webdav"）；运行中日志实时长出来（IPC 拉取按 300ms 节流，
-// 进度事件本身很密，每事件都全量拉日志会让页面自己变卡）；
-// 结束（done/error/cancelled running=false）时刷新全部数据
 let unsub: (() => void) | undefined;
 let lastLogsPull = 0;
 function throttledRefreshLogs() {
@@ -210,7 +205,7 @@ onMounted(() => {
     if (p.running) {
       throttledRefreshLogs();
     } else {
-      // 一轮同步结束：拉结果、日志、设备与报告
+
       refreshStatus().then(() => {
         const st = status.value;
         if (st && st.stage === "done") {
@@ -297,7 +292,7 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 设备列表 -->
+
     <div class="sk-section" v-if="devices.length">
       <h2>已注册设备</h2>
       <p class="desc">在同一 WebDAV 根目录下同步过的电脑。每台写自己的设备档案，互不覆盖。</p>
@@ -332,14 +327,14 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-/* 步骤条与进度条之间留出呼吸空间（标题文字略溢出容器，靠这个 margin 隔开） */
+
 .sync-steps { margin-bottom: 22px; }
 .run-mt { margin-top: 12px; }
 
-/* 运行中的 detail 文字给一点呼吸感 */
+
 .is-running { color: var(--accent); }
 
-/* 简要日志 */
+
 .log-head {
   display: flex;
   align-items: center;

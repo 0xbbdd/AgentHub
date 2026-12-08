@@ -8,12 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-/**
- * 紧急修复回归（1.73.2）：老库升级路径全通。
- * 模拟 1.72.1 老库（33 列、无 access_count/last_hit_at、带存量数据）→ 新代码 open
- * → upsert / recordHits / search / logRecall 全链路。
- * 用法：node tools/verify/m-upgrade.cjs
- */
+
 "use strict";
 
 const os = require("os");
@@ -33,7 +28,7 @@ function check(name, fn) {
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mupgrade-"));
 try {
-  // 1.72.1 老库：33 列 schema（无今天加的两列）+ 一条存量数据
+
   const dbFile = path.join(dir, "index", "memory.sqlite");
   fs.mkdirSync(path.join(dir, "index"), { recursive: true });
   const db = new DatabaseSync(dbFile);

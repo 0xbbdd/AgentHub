@@ -8,9 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-/**
- * 自动化测试：待确认收件箱各队列与全局一键推荐处理验证
- */
+
 "use strict";
 
 const fs = require("fs");
@@ -28,11 +26,11 @@ assert.ok(content.includes("async function batchConfirmAll()"), "应当包含 ba
 console.log("   ✓ 四个批量处理函数定义完备");
 
 console.log("2. 验证推荐动作逻辑与 API 调用对齐...");
-// 事实失效推荐: confirm
+
 assert.ok(content.includes('api.memoryReviewResolve(item.id, "confirm")'), "事实失效推荐动作必须是 confirm");
-// 项目归类推荐: assign
+
 assert.ok(content.includes('api.memoryReviewResolve(item.id, slug ? "assign" : "dismiss"'), "项目归类推荐动作必须是 assign/dismiss");
-// 记忆去重推荐: adoptNew
+
 assert.ok(content.includes('api.memoryDedupReviewResolve(item.id, "adoptNew")'), "记忆去重推荐动作必须是 adoptNew");
 console.log("   ✓ 各队列推荐动作与后端接口完全匹配");
 

@@ -8,9 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反向映射恒等映射自测（issue #145）
-// 运行：node scripts/test-reverse-alias-identity.cjs
-// 覆盖：原生模型同名/仅大小写不同必须可转发；非原生虚拟名同名仍拒绝；普通映射不受影响。
+
 "use strict";
 const adapters = require("../electron/backend/proxy/adapters.cjs");
 

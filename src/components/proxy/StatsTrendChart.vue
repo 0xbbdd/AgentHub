@@ -9,8 +9,8 @@
   ============================================================
 -->
 <script setup lang="ts">
-// 反代网关 · 用量统计：请求趋势折线（多指标切换 + 点上数值 + 玻璃悬停看板）
-// 指标由父组件持有（emit change-metric），本组件只负责渲染。
+
+
 import { onMounted, onBeforeUnmount, ref, watch, nextTick } from "vue";
 import { graphic, init, type ECharts } from "../../utils/echarts";
 import { useAppStore } from "../../stores/app";
@@ -34,12 +34,12 @@ const METRICS: { key: TrendMetric; label: string }[] = [
   { key: "latency", label: "延迟" },
 ];
 
-/** 取 :root 上的 CSS 变量（canvas 不认 var()，必须解析成实色） */
+
 function cssVar(name: string, fallback: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 }
 
-/** 数值缩写：随指标切换（成功率带 %，延迟走 ms/s） */
+
 function fmtByMetric(metric: TrendMetric, v: number): string {
   if (metric === "success") return Number(v).toFixed(1) + "%";
   if (metric === "latency") return fmtMs(Number(v));
@@ -52,7 +52,7 @@ interface SeriesDef {
   color: string;
 }
 
-/** 指标 → 序列定义（两序列时第二根用 info/warn 区分，单序列只画一根） */
+
 function seriesFor(metric: TrendMetric, points: ProxyStatsPoint[]): SeriesDef[] {
   const accent = cssVar("--accent", "#44e07f");
   const info = cssVar("--info", "#5c9dff");
@@ -85,7 +85,7 @@ function render() {
   const metric = props.metric;
   const gridColor = cssVar("--border", "rgba(15,23,42,0.08)");
   const textColor = cssVar("--text-3", "#85919f");
-  // 点少时直接在点上标数值（issue 第 2 条：x 轴每个点要能看到 y 轴数值）；点多了靠悬停
+
   const showLabel = points.length > 0 && points.length <= 20;
   const defs = seriesFor(metric, points);
 

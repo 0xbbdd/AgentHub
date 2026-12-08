@@ -8,10 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-/**
- * 记忆中枢 · 配置三档分层与推荐值合规性校验
- * 纯 Node.js，零 GUI
- */
+
 "use strict";
 
 const fs = require("fs");
@@ -41,7 +38,7 @@ function runCheck(isAssert = false) {
 
   console.log(`  统计: 总配置项数 = ${totalKeys}`);
 
-  // 1. 每项必须有 tier 属性 (basic | advanced | internal)
+
   const allowedTiers = new Set(["basic", "advanced", "internal"]);
   const missingTier = keys.filter((k) => !SCHEMA[k].tier || !allowedTiers.has(SCHEMA[k].tier));
   assertCheck(
@@ -55,14 +52,14 @@ function runCheck(isAssert = false) {
   const intKeys = keys.filter((k) => SCHEMA[k].tier === "internal");
   console.log(`  分层统计: basic(${basicKeys.length}), advanced(${advKeys.length}), internal(${intKeys.length})`);
 
-  // 2. basic 档项数控制在合理范围 (<= 20)
+
   assertCheck(
     "核心常用 basic 档项数不超过 20 项 (极简体验)",
     basicKeys.length <= 20,
     `当前 basic 项数: ${basicKeys.length}`
   );
 
-  // 3. ConfigMemorySection.vue 中废除硬编码的 ADVANCED_KEYS Set
+
   const configVuePath = path.join(ROOT, "src/components/config/ConfigMemorySection.vue");
   if (fs.existsSync(configVuePath)) {
     const vueContent = fs.readFileSync(configVuePath, "utf8");
@@ -74,9 +71,9 @@ function runCheck(isAssert = false) {
     );
   }
 
-  // 4. 关键推荐默认值检查（保护用户成本与开箱体验）
+
   if (SCHEMA["dedup.l4.enabled"]) {
-    // 语义去重耗费模型 token，开箱最推荐默认设为 false
+
     assertCheck(
       "dedup.l4.enabled (语义模型去重) 默认关闭以避免隐性消耗",
       SCHEMA["dedup.l4.enabled"].def === false,

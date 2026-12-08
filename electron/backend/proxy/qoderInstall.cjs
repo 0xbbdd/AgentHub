@@ -8,21 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · Qoder 客户端安装定位（qoder / qoder_intl 共用）
-//
-// 用户可能以多种形态安装 Qoder 客户端，resources 目录位置随之不同（全部实测于本机）：
-//   ① 默认安装：%LOCALAPPDATA%\Programs\<exeLabel>\resources
-//   ② 启动器（launcher）形态：应用本体在版本目录里，如
-//      %LOCALAPPDATA%\Qoder\Qoder Launcher\state.ini
-//        [launcher] installDir=E:\Qoder   appExecutable=.qoder-versions\0.3.3\Qoder.exe
-//      → resources = <installDir>\.qoder-versions\0.3.3\resources
-//      （state.ini 为 UTF-16LE；install.ini 是旧字段/兜底）
-//   ③ 解包直装：%LOCALAPPDATA%\<exeLabel>\resources
-//   ④ 注册表兜底（自定义安装路径、无 launcher）：Uninstall 项 DisplayIcon / InstallLocation
-//
-// 硬编码单一路径会在 launcher/自定义路径安装上失明——wasm 签名器与风控身份（runtime-info.exe）
-// 都依赖本模块，定位失败即该渠道不可调用。找到即缓存；全部失败返回 null（不缓存失败：
-// 用户装完客户端后无需重启 AgentHub）。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -31,18 +17,18 @@ const { execFileSync } = require("node:child_process");
 const { localAppData: defaultLocalAppData } = require("../platform-paths.cjs");
 const hostPlatform = require("../platform/index.cjs");
 
-/** 产品 → exeLabel（安装目录名，与 qoderAuth.PRODUCTS 共用同一份事实源） */
+
 const EXE_LABELS = { qoder: "Qoder CN", qoder_intl: "Qoder" };
-/** 产品 → 环境变量覆盖键（调试/测试用：直接指定 resources 目录） */
+
 const ENV_KEYS = { qoder: "AGENTHUB_QODER_RESOURCES", qoder_intl: "AGENTHUB_QODER_INTL_RESOURCES" };
 
-const cache = new Map(); // product -> resources 绝对路径
+const cache = new Map();
 
 function localAppData() {
   return defaultLocalAppData();
 }
 
-/** 解析启动器 ini（UTF-16LE（带 BOM）或 UTF-8 均可读）→ { installDir, appExecutable } */
+
 function readLauncherIni(file) {
   let text = "";
   try {
@@ -61,7 +47,7 @@ function readLauncherIni(file) {
   return { installDir, appExecutable: pick("appExecutable") };
 }
 
-/** 目录名是否属于该产品：CN 与 INTL 是两套并行安装，不能互相命中 */
+
 function sameProductDir(dirName, exeLabel) {
   if (!/qoder/i.test(dirName)) return false;
   const wantCn = /\bCN\b/i.test(exeLabel);
@@ -69,7 +55,7 @@ function sameProductDir(dirName, exeLabel) {
   return wantCn === isCn;
 }
 
-/** launcher 形态候选：扫 %LOCALAPPDATA% 下属于该产品的目录里的 *Launcher*（仅 Windows） */
+
 function launcherResources(exeLabel) {
   if (!hostPlatform.isWindows()) return [];
   const local = localAppData();
@@ -96,13 +82,13 @@ function launcherResources(exeLabel) {
       if (!st) continue;
       const appDir = st.appExecutable ? path.join(st.installDir, path.dirname(st.appExecutable)) : st.installDir;
       out.push(path.join(appDir, "resources"));
-      if (appDir !== st.installDir) out.push(path.join(st.installDir, "resources")); // 版本目录已清时的兜底
+      if (appDir !== st.installDir) out.push(path.join(st.installDir, "resources"));
     }
   }
   return out;
 }
 
-/** 注册表块的解析结果（一次查询两产品复用；reg.exe 单次 ~100ms，避免每个候选重复跑） */
+
 let regBlocks = null;
 function queryRegBlocks() {
   if (regBlocks) return regBlocks;
@@ -122,7 +108,7 @@ function queryRegBlocks() {
         maxBuffer: 1 << 20,
       });
     } catch {
-      continue; // 无匹配（reg 退出码 1）或平台不支持
+      continue;
     }
     for (const block of txt.split(/\r?\n\r?\n/)) {
       const name = (block.match(/DisplayName\s+REG_SZ\s+(.+)/i) || [])[1] || "";
@@ -137,12 +123,12 @@ function queryRegBlocks() {
   return blocks;
 }
 
-/** 注册表兜底：Uninstall 项的 DisplayIcon / InstallLocation（仅在前述候选全失败时调用） */
+
 function registryResources(exeLabel) {
   const wantCn = /\bCN\b/i.test(exeLabel);
   const out = [];
   for (const b of queryRegBlocks()) {
-    // Qoder CN 与 Qoder 是两套安装：DisplayName 归属要分清
+
     const isCn = /\bCN\b/i.test(b.name) || /中国/i.test(b.name);
     if (wantCn !== isCn) continue;
     if (b.loc) out.push(path.join(b.loc, "resources"));
@@ -151,7 +137,7 @@ function registryResources(exeLabel) {
   return out;
 }
 
-/** 三平台文件系统候选（纯函数，便于跨平台测试）。 */
+
 function platformCandidates(product, opts = {}) {
   const exeLabel = EXE_LABELS[product];
   if (!exeLabel) return [];
@@ -181,7 +167,7 @@ function platformCandidates(product, opts = {}) {
   return out;
 }
 
-/** 常规候选（文件系统直查，零外部进程）：环境变量覆盖 → 平台默认安装 → Windows launcher */
+
 function fastCandidates(product) {
   const exeLabel = EXE_LABELS[product];
   if (!exeLabel) return [];
@@ -193,12 +179,6 @@ function fastCandidates(product) {
   return [...new Set(out.filter(Boolean))];
 }
 
-/**
- * 注册表兜底候选。**惰性**：只在常规候选全部未命中时才调用——
- * 每次定位都跑 reg.exe（3 个根，~100ms/次）纯属浪费，且在被沙箱/安全软件禁 reg 的
- * 环境下会让整个定位链路失败（本函数注释原本就写着「仅在前述候选全失败时调用」，
- * 但调用方此前无条件执行，实现与注释不符）。
- */
 function registryCandidates(product) {
   if (!hostPlatform.isWindows()) return [];
   const exeLabel = EXE_LABELS[product];
@@ -206,7 +186,7 @@ function registryCandidates(product) {
   return [...new Set(registryResources(exeLabel).filter(Boolean))];
 }
 
-/** 在候选列表里找第一个含 app.asar.unpacked 的目录；命中即写缓存 */
+
 function firstHit(product, list) {
   for (const c of list) {
     try {
@@ -215,23 +195,19 @@ function firstHit(product, list) {
         return c;
       }
     } catch {
-      /* 单个候选异常不阻断后续 */
+
     }
   }
   return null;
 }
 
-/**
- * 定位某产品的 resources 目录（含 app.asar.unpacked 才算命中）。
- * 成功缓存；失败返回 null 且不缓存（装完客户端无需重启）。
- */
 function findResources(product) {
   const hit = cache.get(product);
   if (hit && fs.existsSync(hit)) return hit;
   return firstHit(product, fastCandidates(product)) || firstHit(product, registryCandidates(product));
 }
 
-/** 风控身份生成器（领取接口必需，见 qoderAuth.readRiskIdentity） */
+
 function runtimeInfoPath(product) {
   const res = findResources(product);
   if (!res) return "";
@@ -244,7 +220,7 @@ function runtimeInfoPath(product) {
   return path.join(dir, names[0]);
 }
 
-/** 清缓存（自测用：安装目录是探测结果，测试要能重放） */
+
 function clearCache() {
   cache.clear();
   regBlocks = null;

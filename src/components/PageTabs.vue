@@ -8,11 +8,7 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 主区顶部横条卡片：当前模块的子页面切换（条超宽时可横向滚动）。
-     右侧「配置」按钮与左侧 tab 是同一套页面切换逻辑：切到当前模块的配置页（id=config），
-     配置页内子板块的二级 tab 由配置页自己渲染，不占这里的位置。
-     页签右上角红点 = 该页有「待你处理」的东西（待裁决冲突 / 待确认裁决 / 索引不一致），
-     没有待处理项时红点自动消失，不占位置提示不需要的文字 -->
+
 <script setup lang="ts">
 import { nextTick, onMounted, ref, watch } from "vue";
 import { useAppStore } from "../stores/app";
@@ -25,16 +21,13 @@ const app = useAppStore();
 const mem = useMemoryStore();
 const scrollEl = ref<HTMLElement | null>(null);
 
-/** 页签待处理红点的唯一事实源（值＝待处理条数，0/未定义＝不显示）：
-    技能仓库的待裁决数在 app store，记忆中枢三类待处理在 memory store 的 pending（自动拉取）。
-    待确认收件箱已并入「记忆浏览」，故它的红点挂在浏览页上。 */
 function pendingCount(pageId: string): number {
   if (app.activeModule === "skills") return pageId === "dedup" ? app.conflictCount : 0;
   if (app.activeModule === "memory") return mem.pending[pageId] || 0;
   return 0;
 }
 
-// 左右边缘渐隐提示还有内容可滚；条不超宽时两端贴边、无渐隐
+
 function updateFades() {
   const el = scrollEl.value;
   if (!el) return;
@@ -42,7 +35,7 @@ function updateFades() {
   el.classList.toggle("fade-r", el.scrollLeft < el.scrollWidth - el.clientWidth - 4);
 }
 
-// 纵向滚轮转横向滚动：tab 条超宽时免按 Shift
+
 function onWheel(e: WheelEvent) {
   const el = e.currentTarget as HTMLElement;
   if (!el || el.scrollWidth <= el.clientWidth) return;
@@ -50,7 +43,7 @@ function onWheel(e: WheelEvent) {
   el.scrollLeft += e.deltaY;
 }
 
-// 切换模块后回到条头
+
 watch(
   () => app.activeModule,
   () =>
@@ -59,7 +52,7 @@ watch(
       updateFades();
     })
 );
-/** 反代模块的操作目标（本机 / 远程实例）：切换后整页重载换源——所有页面的数据必须一起换 */
+
 async function onRemoteCommand(cmd: string | number) {
   const id = String(cmd);
   if (id === "manage") {
@@ -96,8 +89,8 @@ onMounted(updateFades);
         </el-tooltip>
       </button>
     </div>
-    <!-- 反代模块的操作目标：本机 / 远程实例。远程时其它反代页也在操作远程，故放在全局可见处；
-         没配过远程实例时不出现，不占位 -->
+
+
     <el-dropdown
       v-if="app.activeModule === 'proxy' && remoteState.targets.length"
       trigger="click"
@@ -121,7 +114,7 @@ onMounted(updateFades);
         </el-dropdown-menu>
       </template>
     </el-dropdown>
-    <!-- 右侧常驻入口：普通态进配置页，配置态「完成」回到来时页面；不随 tab 条横向滚动 -->
+
     <button v-if="app.activePage === 'config'" class="tab tab-config active" @click="app.closeModuleConfig()">
       <i class="ph ph-check"></i>完成
     </button>
@@ -146,7 +139,7 @@ onMounted(updateFades);
   gap: 4px;
   padding: 6px 10px;
   overflow-x: auto;
-  /* 滚动条隐藏，横移靠滚轮 / 触摸板；可滚方向用边缘渐隐提示 */
+
   scrollbar-width: none;
 }
 .tabs-scroll::-webkit-scrollbar {
@@ -203,7 +196,7 @@ onMounted(updateFades);
   outline-offset: 2px;
 }
 
-/* 待处理红点：贴在页签右上角，只有「真的有东西等你处理」时才出现 */
+
 .tab-dot {
   position: absolute;
   top: 5px;
@@ -218,7 +211,7 @@ onMounted(updateFades);
   box-shadow: 0 0 0 2px var(--accent-dim);
 }
 
-/* 反代模块的操作目标（本机 / 远程实例）：常驻在配置入口左边，不随 tab 条滚动 */
+
 .tab-remote {
   margin: 6px 0 6px 2px;
   border-left: 1px solid var(--line);
@@ -229,7 +222,7 @@ onMounted(updateFades);
   color: var(--accent-strong);
 }
 
-/* 右侧常驻入口：不随 tab 条横向滚动，左边留一道分隔线 */
+
 .tab-config {
   flex-shrink: 0;
   margin: 6px 10px 6px 2px;

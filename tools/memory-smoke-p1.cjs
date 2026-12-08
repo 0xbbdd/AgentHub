@@ -15,9 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · P1/P2 自测：去重四层、导入引擎（干跑/幂等/游标）、模型池与协议编码、
-// 调度器节奏与预算闸门、同步清单与排除规则。
-// 用法：ELECTRON_RUN_AS_NODE=1 electron.exe tools/memory-smoke-p1.cjs
 "use strict";
 
 const fs = require("fs");
@@ -51,7 +48,7 @@ function check(name, cond, extra) {
   return false;
 }
 
-// 假模型客户端：不打网络，按任务返回固定 JSON，供任务层单测
+
 function fakeClient(responses) {
   const calls = [];
   return {
@@ -130,7 +127,7 @@ async function main() {
   const rp = readNewLines(partial, 0, () => got++, {});
   check("末行不完整时留到下一轮", got === 1, JSON.stringify({ got, consumed: rp.consumed }));
   const readAll = readNewLines(partial, rp.consumed, () => got++, {});
-  // got 是两轮累计值：第一轮 1 行 + 第二轮续读 1 行 = 2（readAll.lines 只看本轮，=1）
+
   check("补全后可读到第二行", got === 2, JSON.stringify({ got, readAll: readAll.lines }));
 
   console.log("[7] 导入引擎：Markdown 解析与干跑");
@@ -250,19 +247,19 @@ async function main() {
     await svc.writeMemory({ title: `蒸馏素材 ${i}`, body: `第 ${i} 条素材正文，用于凑够蒸馏门槛。`, type: "note", layer: "l1", project: "蒸馏项目" });
   }
   const dr = await distillTasks.runDistill({ project: "蒸馏项目" });
-  // glossary.md 的行按路径归属项目后也计入 L2 行数（knowledge + decision + 术语表行 = 3）
+
   const l2rows = svc.index.db.prepare("SELECT COUNT(*) c FROM mem WHERE layer='l2' AND project='蒸馏项目'").get().c;
   check("蒸馏写出 L2（knowledge + decision + 术语表行）", dr.updated === 2 && l2rows === 3, JSON.stringify({ r: dr, l2rows }));
   const glossaryRow = svc.index.db.prepare("SELECT title FROM mem WHERE path = ?").get("projects/蒸馏项目/l2/glossary.md");
   check("术语表标题带项目短名且归属项目", glossaryRow && glossaryRow.title === "术语表 · 蒸馏项目", JSON.stringify(glossaryRow));
   check("蒸馏把素材拼进了 prompt", distillClient.calls.some((c) => c.task === "distill" && c.prompt.includes("蒸馏素材")), "");
   check("蒸馏落盘 l2 目录的 md", svc.store.walkMemoryFiles().some((f) => f.startsWith("projects/蒸馏项目/l2/")), JSON.stringify(svc.store.walkMemoryFiles().filter((f) => f.includes("l2"))));
-  // 通用表已有的术语不再进项目表（跨文件去重只对「通用 → 项目」单向生效）
+
   distillTasks._appendGlossary(null, [{ term: "探针", meaning: "通用表词条" }]);
   distillTasks._appendGlossary("蒸馏项目", [{ term: "探针", meaning: "项目表不应重复收" }]);
   const projGlossary = fs.readFileSync(path.join(root, "projects/蒸馏项目/l2/glossary.md"), "utf8");
   check("通用表已有术语不再进项目表", !projGlossary.includes("探针"), projGlossary);
-  // 输出被 maxTokens 截断：JSON 配不平 → 一条都不写（写半成品比不写更坏），报告里要说清是截断
+
   const truncClient = {
     quirksMemo: {},
     async call() { return { text: '{"knowledge":[{"title":"被截断的半截 JSON","body":"写到这里就没了', usage: { input: 10, output: 8000 }, finishReason: "length" }; },
@@ -286,8 +283,8 @@ async function main() {
   check("刚跑过不到间隔不算到期", notDue === false);
   const dailyNotDue = scheduler._isDue("distill", 0, new Date().setHours(1, 0, 0, 0));
   check("每日任务未到点不算到期", dailyNotDue === false);
-  // v1.25.2 记账口径：手动失败不推进（否则一次失败的试跑会把当天还没到点的按天任务顶掉，蒸馏白等一天 ——
-  // 用户点了「立即执行」失败后，当晚 23:30 就不跑了），自动失败仍推进（否则失败任务每 60 秒重试一次）。
+
+
   const metaWrites = [];
   const schedStub = new MemoryScheduler({
     service: { index: { getMeta: () => "0", setMeta: (k) => metaWrites.push(k), llmUsageToday: () => ({ tokens: 0, calls: 0 }) } },
@@ -299,7 +296,7 @@ async function main() {
   check("手动执行失败不推进记账", !metaWrites.includes("mem_sched_extract"), JSON.stringify(metaWrites));
   await schedStub.runTask("extract", { auto: true });
   check("自动执行失败仍推进记账（防重试风暴）", metaWrites.includes("mem_sched_extract"), JSON.stringify(metaWrites));
-  // 「下次」显示与到期判定同口径：按天任务当天跑过后显示要跳到明天，而不是"今晚 23:30"（显示了却不会跑）
+
   const afterRunStamp = Date.now();
   const nextDaily = scheduler._nextAt("distill", afterRunStamp);
   check("按天任务当天跑过后显示的下次跳到明天", new Date(nextDaily).toDateString() !== new Date(afterRunStamp).toDateString(), new Date(nextDaily).toLocaleString("zh-CN"));
@@ -315,7 +312,7 @@ async function main() {
   check("排除索引库与回收站", shouldSkip("index/memory.sqlite") && shouldSkip(".trash/x.md") && shouldSkip("_import/cursors.json"));
   check("排除备份与本地覆盖配置", shouldSkip("config/memory.config.local.json") && shouldSkip("a.md.bak.123"));
   check("正常记忆文件参与同步", !shouldSkip("projects/p/l1/zcode/2026-09-24.md"));
-  // buildManifest 已 worker 化（返回 Promise），必须 await——同步拿到的只是 Promise 对象
+
   const manifest = await buildManifest(root);
   check("清单不含索引库", !Object.keys(manifest).some((k) => k.startsWith("index/")), JSON.stringify(Object.keys(manifest).slice(0, 5)));
   check("清单含记忆文件", Object.keys(manifest).some((k) => k.endsWith(".md")), String(Object.keys(manifest).length));

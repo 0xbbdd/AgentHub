@@ -1,13 +1,4 @@
-/**
- * 平台能力矩阵：后端与前端判断“某能力在当前平台是否可用”的唯一事实源。
- *
- * 状态含义：
- *   supported      已在目标平台实现并纳入验收
- *   compatible     已有实现，但尚未完成目标平台真机验收
- *   fallback       有产品级替代路径，行为或范围与主平台不同
- *   blocked        当前平台不可用，必须向用户解释原因
- *   not-applicable 该平台没有这个能力概念
- */
+
 "use strict";
 
 const { platformName } = require("./paths.cjs");
@@ -122,8 +113,6 @@ const SOURCES = Object.freeze({
   autoclaw: { label: "AutoClaw" },
 });
 
-// Windows 是当前参考平台；macOS/Linux 的统一默认是“代码路径存在但未完成真机验收”。
-// 个别数据源有已知硬阻塞时在 SOURCES 中单独覆盖。
 const DEFAULT_SOURCE_SUPPORT = cap("supported", "compatible", "compatible", {
   darwin: "已有跨平台路径或原生库，待真实客户端样本验收",
   linux: "已有跨平台路径或原生库，待真实客户端样本验收",
@@ -276,7 +265,7 @@ function assertPlatform(value) {
   return name;
 }
 
-/** 当前（或指定）平台的完整能力快照。 */
+
 function snapshot(opts = {}) {
   const name = assertPlatform(opts.platform || process.platform);
   const arch = opts.arch || process.arch;
@@ -351,7 +340,7 @@ function snapshot(opts = {}) {
   };
 }
 
-/** 校验实际适配器集合与能力矩阵是否一致，防止新增源/渠道漏登记。 */
+
 function audit({ sourceIds = [], channelIds = [] } = {}) {
   const problems = [];
   for (const id of sourceIds) if (!SOURCES[id]) problems.push(`用量数据源缺少能力登记：${id}`);

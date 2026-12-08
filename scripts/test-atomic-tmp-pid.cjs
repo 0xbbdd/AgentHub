@@ -8,31 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 原子写中转名自测：固定 .tmp 名在双写入者下会互相搬走对方的中转文件，统一改成 `.tmp.<pid>`
-// 运行：node scripts/test-atomic-tmp-pid.cjs
-// 全部落在临时目录里，不碰 ~/.agent_skills、不碰用户配置。
-//
-// 三段机制证据的分工（第 ①② 段是确定性交错，第 ③ 段是真双进程）：
-//   ①② 由本进程按「A 写中转 → B 写中转 → A rename → B rename」这个顺序逐步执行，不靠调度运气，
-//      把两种伤害分别钉死：固定名时 A 的中转文件在 rename 之前就被 B 覆盖掉（A 的 rename 照样成功，
-//      落盘的却是 B 的数据，A 以为自己的设置保存了）；带 pid 时各写各的、两次 rename 都成功。
-//   ③ 再上两个真进程会合后同刻 rename，证明这条顺序在跨进程下确实会发生。这段允许抖动：本机杀软
-//      给刚写完的文件留的句柄没有 FILE_SHARE_DELETE，单次 renameSync 偶发 EPERM/EBUSY 而非 ENOENT，
-//      所以判据只看「固定名时没能双双成功」「带 pid 时至少一次双双成功」，具体错误码打印出来给人看。
-//
-// 为什么这是缺陷而不是洁癖：本仓的原子写形态都是「写 tmp → rename 覆盖目标」。两个写入者
-// （dev 实例与安装版并存是官方支持的，见 main.cjs 的 AGENTHUB_ALLOW_MULTI 旁路；备份目录与
-// ~/.agent_skills、~/.Dosage_sync 都不受该旁路隔离）同刻写同一目标时，固定 tmp 名会让
-// A 的 rename 把 B 正在写的那份 .tmp 搬走：B 随后 renameSync 报 ENOENT，或者更糟——
-// B 把自己看到的“半成品”当成完整文件收走。
-//
-// 基线上的实际分布：electron/backend 下这种「写 tmp 再 rename」的原子写共 18 处，其中 8 处本来就
-// 带 pid（memory/config.cjs、memory/store.cjs、synonyms.cjs、inject.cjs 用 `.tmp.${pid}`，
-// proxy/ideswitch.cjs 两处用 `.tmp-${pid}`，raccoonAuth.cjs 用 `.agenthub-${pid}.tmp`，
-// zcodeLocal.cjs 用 `.agenthub-tmp-${pid}`），剩下 10 处用固定名——本 PR 补齐这 10 处，
-// 统一成本仓最常见的那个写法。两处清扫过滤（memory/manifest-core.cjs 的 /\.tmp(\.\d+)?$/、
-// memory/sync.cjs 的 /\.tmp\.\d+$/）本来就认这个后缀，不需要跟着改。
-// 判据只要求「中转名带 pid」，不强迫后缀形状统一：仓里已经有四种写法，都算对。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -53,20 +29,16 @@ function attempt(fn) {
   catch (e) { return { ok: false, err: String(e.code || e.message) }; }
 }
 
-/**
- * 确定性交错：两个写入者各自的 payload，按 tag 顺序写中转文件，再按 tag 顺序 rename。
- * 固定名时 tmpOf("A") === tmpOf("B")，B 的写入会覆盖 A 已写好的中转文件。
- */
 function interleaved(mode) {
   const dir = fs.mkdtempSync(path.join(TMP, `det-${mode}-`));
   const target = path.join(dir, "out.json");
   const tmpOf = (tag) => (mode === "pid" ? `${target}.tmp.${tag}` : `${target}.tmp`);
   const payload = (tag) => JSON.stringify({ tag, body: tag.repeat(2000) });
   fs.writeFileSync(tmpOf("A"), payload("A"));
-  // A 写完先确认自己的中转文件里确实是 A 的数据（后面被打动时，这个读回点就是证据）
+
   const aBefore = JSON.parse(fs.readFileSync(tmpOf("A"), "utf8")).tag;
   fs.writeFileSync(tmpOf("B"), payload("B"));
-  const aSeen = JSON.parse(fs.readFileSync(tmpOf("A"), "utf8")).tag; // 与 tmpOf("B") 同路径时读到的是 B
+  const aSeen = JSON.parse(fs.readFileSync(tmpOf("A"), "utf8")).tag;
   const ra = attempt(() => fs.renameSync(tmpOf("A"), target));
   const rb = attempt(() => fs.renameSync(tmpOf("B"), target));
   let final = null;
@@ -75,11 +47,6 @@ function interleaved(mode) {
   return { dir, target, aBefore, aSeen, ra, rb, final, stray, sameTmp: tmpOf("A") === tmpOf("B") };
 }
 
-// 子进程脚本（纯 ASCII，避免中文经命令行转码）：
-//   1) 写 tmp（大 payload，制造可观测的写入窗口）
-//   2) 立自己的 written 标记
-//   3) 等另一个进程的 written 标记出现（会合，保证两次 rename 的先后不再靠运气）
-//   4) rename tmp → target，把结果与异常写回自己的 result 文件
 const CHILD = `
 const fs = require("node:fs");
 const path = require("node:path");
@@ -110,7 +77,7 @@ function runChild(dir, tag, mode, other) {
   });
 }
 
-/** 两个子进程会合后同刻 rename：返回两份 result 与最终落盘内容 */
+
 async function race(mode) {
   const dir = fs.mkdtempSync(path.join(TMP, `${mode}-`));
   await Promise.all([runChild(dir, "A", mode, "B"), runChild(dir, "B", mode, "A")]);
@@ -123,7 +90,7 @@ async function race(mode) {
 }
 
 (async () => {
-  // ===== ① 固定中转名：确定性交错，两种伤害分别钉死 =====
+
   const det = interleaved("fixed");
   ok(det.sameTmp, `① 固定名时两个写入者的中转路径本来就是同一个（实测 tmpOf(A)===tmpOf(B) 为 ${det.sameTmp}）`);
   ok(det.aBefore === "A", `① A 写完自己的中转文件时读回的是 A（实测 ${det.aBefore}）——下面的覆盖不是装置读错路径`);
@@ -137,7 +104,7 @@ async function race(mode) {
     `① 最终落盘的是 B 的完整内容（实测 tag=${det.final && det.final.tag}）：目标文件没坏，坏的是 A 的那次写入`);
   ok(det.stray.length === 0, `① 收尾不残留中转文件（实测残留 ${JSON.stringify(det.stray)}）`);
 
-  // ===== ② 带 pid 的中转名：同一套交错必须两个写入者都不互踩 =====
+
   const detPid = interleaved("pid");
   ok(detPid.sameTmp === false, `② 带 pid 时两个中转路径不同（实测相同为 ${detPid.sameTmp}）`);
   ok(detPid.aSeen === "A",
@@ -149,10 +116,6 @@ async function race(mode) {
     `② 目标文件是某一个写入者的**完整**内容，不是两份交织的半截（实测 tag=${detPid.final && detPid.final.tag}）`);
   ok(detPid.stray.length === 0, `② 收尾不残留中转文件（实测残留 ${JSON.stringify(detPid.stray)}）`);
 
-  // ===== ③ 真双进程会合后同刻 rename：证明上面那个顺序在跨进程下确实会发生 =====
-  // 这段判据只看「能不能双双成功」，不钉具体错误码：本机杀软给刚写完的文件留的句柄没有
-  // FILE_SHARE_DELETE，单次 renameSync 偶发 EPERM/EBUSY 而非 ENOENT，钉死码会让门禁随机发红。
-  // 每次的原始结果与落盘 tag 都打印出来，ENOENT 有没有出现过由人看，不由判据猜。
   let fixedS = false, pidS = false, sawEnoent = false;
   for (let i = 0; i < 3 && !fixedS; i++) {
     const r = await race("fixed");
@@ -173,7 +136,7 @@ async function race(mode) {
   ok(pidFinalWhole, "③ 双进程带 pid 且双双成功的那次，落盘内容是完整的（不是两份交织的半截）");
   if (sawEnoent) console.log("  · 双进程固定名下实测出现过 renameSync ENOENT（中转文件被对方整个搬走）");
 
-  // ===== ④ 全仓扫描：原子写形态里不得再留固定中转名（先报命中数，零命中即判红） =====
+
   {
     const files = [];
     (function walk(d) {
@@ -188,8 +151,8 @@ async function race(mode) {
     const bad = [];
     for (const f of files) {
       const src = fs.readFileSync(f, "utf8");
-      // 只认「同一个 tmp 变量既 writeFileSync 又被 renameSync」这个形态：remotesync.cjs 的
-      // .remote-tmp 是下载目录（不是 rename 源），不该被算进来
+
+
       for (const m of src.matchAll(/const tmp = ([^;\n]+);/g)) {
         const after = src.slice(m.index, m.index + 600);
         if (/writeFileSync\(\s*tmp\b/.test(after) && /renameSync\(\s*tmp\b/.test(after)) {
@@ -202,7 +165,7 @@ async function race(mode) {
     ok(bad.length === 0, `④ 其中不带 pid 的还剩 ${bad.length} 处${bad.length ? "：" + bad.join(" ; ") : ""}`);
   }
 
-  // ===== ⑤ 这 10 处逐点钉（语句锚点切不到即判红，不让「整体看着改了」蒙过去） =====
+
   {
     const root = path.join(__dirname, "..");
     const expect = [
@@ -217,7 +180,7 @@ async function race(mode) {
       ["electron/backend/proxy/qoderAuth.cjs", "Qoder 桌面登录文件"],
       ["electron/backend/proxy/qoderSigner.cjs", "签名器缓存"],
     ];
-    // 期望的那一句用字符串拼接出来，不写正则：转义层数一多，判据自己先错
+
     const baseOf = {
       "electron/backend/config.cjs": "p", "electron/backend/hub.cjs": "p",
       "electron/backend/sync-config.cjs": "p", "electron/backend/sync.cjs": "target",
@@ -231,7 +194,7 @@ async function race(mode) {
       const want = "const tmp = `${" + baseOf[rel] + mid + "process.pid}`";
       ok(src.includes(want), `⑤ ${rel}（${label}）必须写成 ${want}`);
     }
-    // 正对照的反面：本仓原有的四处不能被这次改动弄坏
+
     for (const rel of ["electron/backend/memory/config.cjs", "electron/backend/memory/synonyms.cjs",
       "electron/backend/memory/inject.cjs", "electron/backend/memory/store.cjs"]) {
       const src = fs.readFileSync(path.join(root, rel), "utf8");
@@ -239,7 +202,7 @@ async function race(mode) {
     }
   }
 
-  try { fs.rmSync(TMP, { recursive: true, force: true }); } catch { /* 占用不影响结论 */ }
+  try { fs.rmSync(TMP, { recursive: true, force: true }); } catch {   }
   console.log(`\n${failed ? "FAIL" : "OK"} 原子写中转名自测：${pass} 项通过，${failed} 项失败`);
   process.exit(failed ? 1 : 0);
 })().catch((e) => {

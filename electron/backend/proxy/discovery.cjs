@@ -8,21 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · 凭据接入：本机软件导入（首选）→ OAuth 登录（兜底）→ 手动粘贴
-//
-// 三条渠道各自独立的登录方式（官方客户端实证口径）：
-//   trae        Trae SOLO CN：PKCE(S256) + 本地回环回调 http://127.0.0.1:<port>/authorize
-//               登录主机由官方 GetLoginGuidance 下发（失败才用 www.trae.cn 兜底），
-//               授权地址必须带 auth_from=solo / hide_saas_login / code_challenge，缺一不可
-//   workbuddy   WorkBuddy（中国区）：官方 state 轮询
-//   workbuddy_ai WorkBuddy AI（国际版）：同一套 state 轮询，换上游域
-//
-// 本机导入：
-//   WorkBuddy 读 %LOCALAPPDATA%\CodeBuddyExtension\Data\Public\auth\workbuddy*.info
-//              （中国区 workbuddy-desktop.info / 国际版 workbuddy-desktop-ai.info，
-//                凭据在 auth.accessToken；出现 $wbEncrypted 说明官方已开启加密，如实提示）
-//   Trae SOLO CN 读 %APPDATA%\<App>\User\globalStorage\storage.json，
-//              iCubeAuthInfo 是 ByteCrypto(AES-128-CBC) 信封，按官方算法离线解开取 JWT
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -31,8 +17,8 @@ const http = require("node:http");
 const crypto = require("node:crypto");
 const store = require("./store.cjs");
 const rules = require("./rules.cjs");
-// config：仅用其 encryptSecret（DPAPI 信封）给 ModelScope 的 Web 会话 Cookie 加密。
-// config.cjs 只依赖 node 内置模块（fs/os/path/crypto），不反向依赖本模块，无循环依赖风险。
+
+
 const config = require("../config.cjs");
 const util = require("./util.cjs");
 const adapters = require("./adapters.cjs");
@@ -45,11 +31,9 @@ const clineLogin = require("./cline/login.cjs");
 const { localAppData, roamingAppData } = require("../platform-paths.cjs");
 const hostPlatform = require("../platform/index.cjs");
 
-const OAUTH_PORT = 17388; // 首选回环端口；被占用时退到系统随机端口（授权地址里会带实际端口）
+const OAUTH_PORT = 17388;
 const OAUTH_TIMEOUT_MS = 180000;
 const POLL_INTERVAL_MS = 1500;
-
-// ===== 路径工具（统一走 platform-paths；Linux 同时探测 XDG data/config） =====
 
 function wbAuthCandidateDirs() {
   const suffix = path.join("CodeBuddyExtension", "Data", "Public", "auth");
@@ -61,14 +45,14 @@ function wbAuthDir() {
   for (const d of candidates) {
     try {
       if (fs.existsSync(d)) return d;
-    } catch { /* 忽略权限错误继续 */ }
+    } catch {   }
   }
   return candidates[0];
 }
 
-/** Trae 四件套的应用目录名（与官方安装目录同名；渠道只认自己那一份） */
+
 const TRAE_APP_DIRS = {
-  // 渠道 trae 代理的就是 Trae SOLO CN；同机上的 Trae / TRAE SOLO 登录态与 SOLO 接口不通用，不混入
+
   trae: ["TRAE SOLO CN", "Trae", "trae"],
   trae_cn: ["Trae CN", "Trae", "trae"],
   trae_solo_cn: ["TRAE SOLO CN", "Trae", "trae"],
@@ -82,16 +66,11 @@ function traeStoragePaths(appDirs) {
       const p = path.join(root, n, "User", "globalStorage", "storage.json");
       try {
         if (fs.existsSync(p) && !out.includes(p)) out.push(p);
-      } catch { /* 忽略单个路径异常 */ }
+      } catch {   }
     }
   }
   return out;
 }
-
-// ===== Trae ByteCrypto（storage.json 里 iCubeAuthInfo 的信封格式） =====
-// 结构：6 字节头 + 32 字节随机 key 材料 + AES-128-CBC(PKCS7) 密文；
-// 明文 = SHA512(正文) || 正文。key/iv 由 SHA512(SHA512(key材料) ‖ salt) 的前 32 字节切出，salt = A xor B。
-// 两套常量来自官方客户端内置密钥表（与上游一致），不做联网获取。
 
 const BC_HEADER_LEN = 6;
 const BC_KEY_LEN = 32;
@@ -106,7 +85,7 @@ function sha512(buf) {
   return crypto.createHash("sha512").update(buf).digest();
 }
 
-/** 解 ByteCrypto 信封；不是该格式或校验不过返回 null（交给上层走 OAuth） */
+
 function byteCryptoDecrypt(raw) {
   if (!Buffer.isBuffer(raw) || raw.length <= BC_HEADER_LEN + BC_KEY_LEN) return null;
   const header = raw.subarray(0, BC_HEADER_LEN);
@@ -131,14 +110,14 @@ function byteCryptoDecrypt(raw) {
     const decipher = crypto.createDecipheriv("aes-128-cbc", merged.subarray(0, 16), merged.subarray(16, 32));
     const out = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
     if (out.length < 64) return null;
-    if (!sha512(out.subarray(64)).equals(out.subarray(0, 64))) return null; // 摘要不符 = 密钥不对
+    if (!sha512(out.subarray(64)).equals(out.subarray(0, 64))) return null;
     return out.subarray(64);
   } catch {
     return null;
   }
 }
 
-/** 值可能是对象 / JSON 字符串 / base64(ByteCrypto)，统一还原成 JSON 值 */
+
 function parseLooseValue(value) {
   if (value == null) return null;
   if (typeof value === "object") return value;
@@ -146,7 +125,7 @@ function parseLooseValue(value) {
   if (!text) return null;
   try {
     return JSON.parse(text);
-  } catch { /* 继续按 ByteCrypto 试 */ }
+  } catch {   }
   try {
     const dec = byteCryptoDecrypt(Buffer.from(text, "base64"));
     if (!dec) return null;
@@ -156,20 +135,12 @@ function parseLooseValue(value) {
   }
 }
 
-/** 在对象里按键名正则取第一个字符串/数字值（BFS，比递归 dig 更容易命中浅层） */
+
 function pick(node, re) {
   const v = util.dig(node, re);
   return v == null ? "" : String(v);
 }
 
-// ===== 本地扫描：候选凭据 =====
-
-/**
- * 扫描 WorkBuddy 双区的本机登录态。
- * 中国区与国际版共用同一个 auth 目录，靠文件名区分：workbuddy-desktop.info = 中国区，
- * workbuddy-desktop-ai.info = 国际版；目录里还有 workbuddy-desktop.<时间>.<pid>.<uuid>.info
- * 形式的历史快照（以前登录过的别的账号），一并作为候选但不与当前登录态抢位
- */
 function scanWorkBuddy() {
   const out = [];
   const dir = wbAuthDir();
@@ -185,7 +156,7 @@ function scanWorkBuddy() {
     const isHistory = !/^workbuddy-desktop(-ai)?\.info$/i.test(f);
     {
       try {
-        // 官方登出标记：文件还在但已被标记登出，这份快照作废
+
         if (fs.existsSync(`${full}.logged-out`)) continue;
         const raw = fs.readFileSync(full, "utf8");
         const parsed = (() => {
@@ -195,7 +166,7 @@ function scanWorkBuddy() {
             return null;
           }
         })();
-        // 官方 $wbEncrypted 加密包装：先用内置保护密钥解开（5.6.x 起），解不开才如实标记 encrypted
+
         let effective = parsed;
         if (parsed && hasEncryptedWrapper(parsed)) {
           const dec = decryptWbFields(parsed);
@@ -215,7 +186,7 @@ function scanWorkBuddy() {
           token,
           refreshToken: pick(effective, /^(refreshToken|refresh_token)$/i),
           expiresAt: util.toMs(pick(effective, /^(expiresAt|expires_at|expiresAtMs)$/i)),
-          // WB 头矩阵元数据（X-Domain / X-Enterprise-Id 的真值来源）
+
           meta: {
             domain: pick(effective, /^(domain|Domain)$/i),
             enterpriseId: pick(effective, /^(enterpriseId|enterprise_id)$/i),
@@ -224,10 +195,10 @@ function scanWorkBuddy() {
           source: "scan",
           file: isHistory ? `${f}（历史快照）` : f,
         });
-      } catch { /* 单个快照坏了不影响其他 */ }
+      } catch {   }
     }
   }
-  // 同一渠道同一 uid 只留一份：当前登录态优先于历史快照
+
   const byKey = new Map();
   for (const c of out) {
     const key = `${c.channel}:${c.uid || c.file}`;
@@ -239,18 +210,13 @@ function scanWorkBuddy() {
   return [...byKey.values()];
 }
 
-/** 递归找 $wbEncrypted（官方加密包装的标记键） */
+
 function hasEncryptedWrapper(node) {
   if (!node || typeof node !== "object") return false;
   if (Object.prototype.hasOwnProperty.call(node, "$wbEncrypted")) return true;
   return Object.values(node).some((v) => (v && typeof v === "object" ? hasEncryptedWrapper(v) : false));
 }
 
-/**
- * 解开官方 $wbEncrypted 字段包装：返回一个「字段已还原为明文」的深度变换结果（原对象不动），
- * 供扫描/写回前读取凭据。保护密钥不可用时返回 null（上层按 encrypted 诚实降级）。
- * 注意：嵌套在加密字符串内部的字段不再二次还原（官方包装粒度就是整个字段值）。
- */
 function decryptWbFields(node) {
   if (!wbCrypto.protectorKey()) return null;
   const walk = (n) => {
@@ -270,7 +236,7 @@ function decryptWbFields(node) {
   return walk(node);
 }
 
-/** 从 auth 文件里取 access token：JSON 走别名递归，裸串走 "<uid>+<token>" 或直接当 token */
+
 function extractWbToken(parsed, raw) {
   const fromJson = parsed ? findTokenInJson(parsed) : "";
   if (fromJson) return normalizeWbToken(fromJson).token;
@@ -300,36 +266,32 @@ function findTokenInJson(node, depth = 0) {
   return "";
 }
 
-/** "<uid>+<token>" → 拆成两段；普通 token 原样返回 */
+
 function normalizeWbToken(raw) {
   const s = String(raw || "").trim().replace(/^Bearer\s+/i, "");
   const plus = s.indexOf("+");
   if (plus > 0 && plus < s.length - 8) {
     const head = s.slice(0, plus);
     const tail = s.slice(plus + 1);
-    // 头段是纯 uid（数字/短标识），尾段才是 token
+
     if (/^[A-Za-z0-9_-]{1,64}$/.test(head) && tail.length > 16) return { uid: head, token: tail };
   }
   return { uid: "", token: s };
 }
 
-/** 从 JWT 第二段取 sub（WorkBuddy 客户端按 uid 建目录，sub 即 uid） */
+
 function uidFromJwt(token) {
   const dec = util.jwtDecode(token);
   return dec.uid || "";
 }
 
-/**
- * 扫描 Trae 本机登录态：iCubeAuthInfo 走 ByteCrypto 解密拿 JWT，
- * iCubeServerData 的明文商业化 JSON 顺带给出积分与到期，零请求即可预览
- */
 function scanTrae() {
   const out = [];
   const channels = { trae: TRAE_APP_DIRS.trae, trae_solo_cn: TRAE_APP_DIRS.trae_solo_cn };
   const seenPaths = new Set();
   for (const [channel, dirs] of Object.entries(channels)) {
-    // throwIfNoEntry: false：existsSync 与 statSync 之间文件被删（官方客户端正在写登录态时
-    // 常见）即 ENOENT 抛错，scanAll 无兜底会让本机导入列表整页失败——缺失按 0 排后
+
+
     const mtime = (p) => {
       const st = fs.statSync(p, { throwIfNoEntry: false });
       return (st && st.mtimeMs) || 0;
@@ -352,7 +314,7 @@ function readTraeStorage(storagePath, channel) {
   } catch {
     return null;
   }
-  // provider id 可被租户替换，按前缀动态发现（icube-dc: 是设备密钥，usertag 是标签表）
+
   const authKey = Object.keys(data).find((k) => /^iCubeAuthInfo:\/\//.test(k) && !/^iCubeAuthInfo:\/\/(usertag|icube-dc)/.test(k));
   let token = "";
   let refreshToken = "";
@@ -368,16 +330,16 @@ function readTraeStorage(storagePath, channel) {
       refreshToken = pick(auth, /^(refreshtoken|refresh_token)$/i);
       uid = pick(auth, /^(userid|user_id|uid|id)$/i);
       name = pick(auth, /^(nickname|username|name|email)$/i);
-      // 官方信封键是 expiredAt（ISO 串，无 s 的 d 结尾），老版本是 expiresAt —— 两种都要认
+
       expiresAt = util.toMs(pick(auth, /^(expiredat|expiresat|tokenexpireat|expireat)$/i));
-      // 旧版把刷新令牌埋在 exchangeResponse.Result 里
+
       if (!refreshToken) {
         const ex = auth.exchangeResponse || auth.exchange_response;
         refreshToken = pick(ex, /^(refreshtoken|refresh_token)$/i);
       }
     }
   }
-  // 明文商业化 JSON：余额 / 订阅名 / 到期（离线即可预览，不必等 OAuth）
+
   let credits = 0;
   const serverKey = Object.keys(data).find((k) => /^iCubeServerData:\/\//.test(k));
   if (serverKey) {
@@ -387,7 +349,7 @@ function readTraeStorage(storagePath, channel) {
       if (!expiresAt) expiresAt = util.toMs(util.dig(sd, /expire|end_time|deadline/i));
     }
   }
-  // uid 兜底：gtm.users 首条
+
   if (!uid) {
     const users = parseLooseValue(data["icube_gtm.users"]);
     if (Array.isArray(users) && users.length) uid = String(users[0].uid || users[0].id || "");
@@ -402,22 +364,17 @@ function readTraeStorage(storagePath, channel) {
     credits,
     expiresAt,
     source: "scan",
-    // true = 检测到登录态但解不开（官方换过密钥表时的诚实降级，引导走 OAuth）
+
     encrypted: !token && hasEnvelope,
     file: `${path.basename(path.dirname(path.dirname(path.dirname(storagePath))))} · storage.json`,
   };
 }
 
-// ===== 商汤小浣熊（Raccoon AI 桌面端）本机登录态扫描 =====
-// 登录文件 ~/.box-agent/config/auth.json（明文 JSON：access_token / refresh_token / office_identity）。
-// 这是「从本机软件导入」通路的实现（ProxyAgentsView 的 local tab 走 scanAll → 这里）。
-
-/** 小浣熊本地凭据目录（~/.box-agent/config） */
 function boxAgentConfigDir() {
   return path.join(os.homedir(), ".box-agent", "config");
 }
 
-/** 扫描 ~/.box-agent/config/auth.json：读明文 JWT 与 refresh_token，office_identity 作 meta 存池 */
+
 function scanRaccoon() {
   const out = [];
   const file = path.join(boxAgentConfigDir(), "auth.json");
@@ -425,18 +382,13 @@ function scanRaccoon() {
   try {
     parsed = JSON.parse(fs.readFileSync(file, "utf8"));
   } catch {
-    return out; // 未安装 / 未登录 / 非 JSON
+    return out;
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return out;
   const token = String(parsed.access_token || "").trim();
   if (!token) return out;
   const dec = raccoonJwtPayload(token);
-  // uid 取小浣熊 JWT 的 sub（账号 ID，每账号稳定唯一 → 号池去重正确）。
-  // iss 是签发方常量（"xiaohuanxiong.com/iam"，所有账号相同）**不是**账号 ID；sid 是登录会话 ID。
-  // 口径必须与 raccoonAuth.tokenUid 完全一致：否则同一条凭据「OAuth 登录落库」与「本机扫描」
-  // 会算出两个不同 uid —— 同一账号在号池里出现两条，且 store.open() 的一次性历史纠正
-  // 会被下一次扫描重新打回域名形态（来回震荡，永远修不干净）。
-  // util.jwtDecode 只认 data.id/auth_id/sub/user_id，小浣熊顶层 sub/iss/sid/name 读不出，故本地解析。
+
   const uid = String(dec.sub || dec.uid || dec.id || dec.iss || "");
   const name = String(parsed.name || parsed.nickname || dec.name || (uid ? `账号 ${uid}` : ""));
   out.push({
@@ -445,9 +397,9 @@ function scanRaccoon() {
     name,
     token,
     refreshToken: String(parsed.refresh_token || "").trim(),
-    // 余额无到期日（积分分笔到期）；access 3h / refresh 30d，到期由刷新链路自动续
+
     expiresAt: 0,
-    // office_identity 决定是否带 X-Org-Code；sid 存下来供"被顶号"人工排查
+
     meta: { officeIdentity: String(parsed.office_identity || "").trim(), sid: String(dec.sid || "") },
     source: "scan",
     file: "auth.json",
@@ -455,7 +407,7 @@ function scanRaccoon() {
   return out;
 }
 
-/** 小浣熊 JWT payload 本地解析（不进 store，仅扫描用）：读顶层 exp/sub/iss/jti/name/sid */
+
 function raccoonJwtPayload(token) {
   try {
     const t = String(token || "").trim().replace(/^Bearer\s+/i, "");
@@ -468,25 +420,12 @@ function raccoonJwtPayload(token) {
   }
 }
 
-/**
- * Qoder 本机登录态扫描（qoder / qoder_intl 双区）。
- *
- * 凭据来源：%APPDATA%\com.qoder[.cn].app.stable\
- *   ├─ auth.v1.dat  v10 信封（AES-256-GCM），密钥在 Local State 的 os_crypt.encrypted_key
- *   │               （剥 "DPAPI" 魔数后 CryptUnprotectData CurrentUser）——需与客户端同一 Windows 用户
- *   └─ ~/.qoder{,-cn}/.auth/machine_id  设备标识（签名与续期都要用，必须随账号落库）
- *
- * 与 WB 扫描的差异：
- *   · 无 .logged-out 标记、无历史快照——只有当前一份凭据（多账号采集靠分时登录）
- *   · 解密失败多为「AgentHub 与客户端不同 Windows 用户」，如实回报而非静默跳过
- *   · 渠道启用门：未启用的区不产出候选（对齐 store.QODER_INTL_ENABLED）
- */
 function scanQoder() {
   const out = [];
   for (const product of Object.keys(qoderAuth.PRODUCTS)) {
-    // 渠道启用门：暂停的区不产出候选（避免导入后无法签名的死账号）
+
     if (!store.CHANNELS.some((c) => c.id === product)) continue;
-    // 关闭的渠道不产出候选（上游启闭：探测/导入对它一律不可见）
+
     if (!adapters.channelOn(product)) continue;
     const paths = qoderAuth.pathsOf(product);
     if (!paths || !fs.existsSync(paths.authFile)) continue;
@@ -500,13 +439,13 @@ function scanQoder() {
         token: c.token,
         refreshToken: c.refreshToken,
         expiresAt: c.expiresAt || undefined,
-        // machineId 必须随账号入 meta：签名（QoderContext）与续期（deviceToken/refresh）都要用
+
         meta: { machineId: c.machineId || "", product },
         source: "scan",
         file: `auth.v1.dat（${qoderAuth.PRODUCTS[product].label}）`,
       });
     } catch (e) {
-      // 如实回报解密失败原因（常见：与客户端不同 Windows 用户 / 未登录）
+
       out.push({
         channel: product,
         uid: "",
@@ -522,33 +461,25 @@ function scanQoder() {
   return out;
 }
 
-/** CatPaw 本机登录态扫描：读 ~/.meituan-catpaw/auth.json（桌面端登录态）。
- *
- *  与其它渠道的不同：CatPaw 的凭证是会话 Cookie 值（X-Passport-Token）+ 独立 user-uid 头，
- *  且客户端重新登录会改写这个文件。导入时**同时把 token 落库**（号池按 hasToken 判可用性），
- *  并打 meta.desktop 标记 —— 转发时优先实时读文件（客户端换号/续期自动跟着走），
- *  文件读不到才回落库里那份（客户端未安装 / 临时不可读时仍可用）。 */
 function scanCatpaw() {
   const out = [];
-  // 关闭的渠道不产出候选（上游启闭：探测/导入对它一律不可见，与 qoder 扫描同口径）
+
   if (!adapters.channelOn("catpaw")) return out;
   let login = null;
   try {
     login = require("./catpaw/credentials.cjs").readDesktopLogin();
   } catch {
-    return out; // 未安装 / 未登录 / 登录态文件不可读
+    return out;
   }
   out.push({
     channel: "catpaw",
-    // uid 兜底 loginName（与 readDesktopLogin 的 uid: uid || loginName 同口径）：
-    // auth.json 只有 loginName 时落库 uid 为空，token 路径与桌面路径的凭证身份
-    // 口径不一致会让 reconcileIdentity 误判 identity-changed 作废全部会话
+
     uid: String(login.uid || login.loginName || ""),
     name: String(login.loginName || (login.uid ? `账号 ${login.uid}` : "")),
     token: login.token,
     refreshToken: "",
     expiresAt: 0,
-    // desktop 标记：转发时优先实时读该文件（见 catpaw/credentials.cjs 的来源顺序）
+
     meta: { desktop: true },
     source: "scan",
     file: `~/.meituan-catpaw/auth.json（登录态尾号 ${login.tokenTail}）`,
@@ -556,13 +487,13 @@ function scanCatpaw() {
   return out;
 }
 
-/** 全量扫描（本机全渠道候选） */
+
 function scanAll(channel) {
   const all = [...scanTrae(), ...scanWorkBuddy(), ...scanRaccoon(), ...scanZcode(), ...scanQoder(), ...scanCatpaw(), ...scanAutoclaw(), ...scanCline()];
   return channel ? all.filter((candidate) => candidate.channel === channel) : all;
 }
 
-/** AutoClaw 本机登录态扫描：新版两个官方目录按地区归属；旧版共享来源仍同时产出双区候选。 */
+
 function scanAutoclaw() {
   const out = [];
   const channels = ["autoclaw", ...(store.AUTOCLAW_INTL_ENABLED ? ["autoclaw_intl"] : [])]
@@ -572,7 +503,7 @@ function scanAutoclaw() {
   let logins;
   try { logins = credentials.readDesktopLogins(); }
   catch (e) {
-    // 兜底：readDesktopLogins 已逐地区吞错，走到这里说明是更外层的意外失败
+
     const reason = String((e && e.message) || e).slice(0, 90);
     return channels.map((channel) => ({ channel, uid: "", name: "", token: "", refreshToken: "", source: "scan", encrypted: true, file: `AutoClaw 登录态：${reason}` }));
   }
@@ -592,14 +523,12 @@ function scanAutoclaw() {
       file: `%APPDATA%/${login.source}`,
     });
   };
-  // 新版目录名本身就是地区信号，不能再复制到另一地区。
+
   add("autoclaw", logins.autoclaw);
   add("autoclaw_intl", logins.autoclaw_intl);
-  // 旧布局没有地区信息，保留历史行为：每个启用渠道各一条候选。
+
   if (logins.legacy) for (const channel of channels) add(channel, logins.legacy);
-  // 读失败按地区如实出行（常见：与客户端不同 Windows 用户 / Local State 缺失）。
-  // 只在对应地区**没有**成功候选时才出，避免好账号被同一地区的错误行盖住；
-  // 旧布局是两区共用来源，读失败对每个尚无候选的渠道都算数。
+
   for (const [product, channel] of [["autoclaw", "autoclaw"], ["autoclaw_intl", "autoclaw_intl"]]) {
     if (!channels.includes(channel) || out.some((c) => c.channel === channel)) continue;
     const reason = errors[product] || errors.legacy;
@@ -608,19 +537,13 @@ function scanAutoclaw() {
   return out;
 }
 
-// ===== Cline 本机登录态扫描 =====
-// 读 ~/.cline/data/settings/providers.json → providers.cline.settings.auth（accessToken 带
-// workos: 前缀 / expiresAt 毫秒 / accountId 是 usr-...）。
-// 两个池（cline_free / cline_pass）**共用同一份客户端登录态**：不猜池——
-// 对两个渠道各产出一份候选，用户在哪个渠道下点导入就得到哪一家的账号（与 AutoClaw 双区
-// 「两地共用一个登录态文件」同口径；池由渠道身份决定，客户端登录态本身不属于任何一个池）。
 function scanCline() {
   const out = [];
   const channels = ["cline_free", "cline_pass"].filter((ch) => store.CHANNELS.some((c) => c.id === ch) && adapters.channelOn(ch));
   if (!channels.length) return out;
   const r = clineCredentials.readDesktopProviders();
   if (!r.ok) {
-    // 没装 / 没登录（silent）不出候选；登录态在但读不了如实出行让用户看到原因（与 AutoClaw 同口径）
+
     if (!r.silent) {
       for (const ch of channels) {
         out.push({ channel: ch, uid: "", name: "", token: "", refreshToken: "", source: "scan", encrypted: true, file: `Cline 登录态：${r.reason}` });
@@ -645,19 +568,12 @@ function scanCline() {
   return out;
 }
 
-// ===== ZCode 本机登录态扫描 =====
-// 两个来源：① ~/.zcode/v2/credentials.json（当前 live 登录态，enc:v1 全键解密）
-//           ② ~/.zcode/v2/account-profiles/profiles.json（官方多账号档案：
-//              每档案 cred_file 解密拿 oauth 键，provider_api_keys 明文直接给对话凭据）
-// uid 口径：coding-plan 键名里的 account uuid > zcodejwt payload user_id > 档案 user_id。
-
-/** 凭据集 → 扫描候选（token 不回显，proxy_scan 出口已脱敏，导入时按候选标识回读） */
 function zcodeCandidateFrom(parsed, extra) {
   const record = zcodeLocal.accountRecord(parsed, extra);
   return {
     channel: "zcode",
     ...record,
-    expiresAt: 0, // zcodejwt 无 exp；coding-plan key 长期有效
+    expiresAt: 0,
     source: "scan",
     file: (extra && extra.file) || "credentials.json",
   };
@@ -666,7 +582,7 @@ function zcodeCandidateFrom(parsed, extra) {
 function scanZcode() {
   const out = [];
   const seen = new Set();
-  // ① 当前 live 登录态
+
   const live = zcodeLocal.readLive();
   if (live) {
     if (live.jwt || live.codingPlanKeys.length) {
@@ -676,11 +592,11 @@ function scanZcode() {
         if (c.uid) seen.add(c.uid);
       }
     } else if (Object.keys(live.raw || {}).length) {
-      // 文件存在但主凭据一个都解不开：官方可能换了密钥派生式，诚实降级引导 OAuth
+
       out.push({ channel: "zcode", uid: "", name: "", token: "", refreshToken: "", source: "scan", encrypted: true, file: "credentials.json" });
     }
   }
-  // ② 官方多账号档案（每档案一份凭据快照 + 明文 provider_api_keys）
+
   for (const prof of zcodeLocal.readProfiles()) {
     const cred = prof.cred;
     if (!cred) continue;
@@ -696,32 +612,22 @@ function scanZcode() {
       file: `account-profiles/${prof.file || prof.profileId}`,
     });
     if (!c.uid && !c.token && !c.refreshToken) continue;
-    if (c.uid && seen.has(c.uid)) continue; // live 已占位的 uid 不重复出候选
+    if (c.uid && seen.has(c.uid)) continue;
     if (c.uid) seen.add(c.uid);
     out.push(c);
   }
   return out;
 }
 
-/**
- * 本机 agent 客户端「当前登录态」速查：渠道 → { uid, name }。
- * 与 scanAll 的差异：只要「正在登录的那一份」，历史快照（WorkBuddy 带时间戳文件）与
- * 多账号档案（ZCode account-profiles）都不算——号池列表用它给账号打「本机登录」徽标。
- *   trae        mtime 最新的 storage.json（iCubeAuthInfo 里的 uid）
- *   workbuddy   workbuddy-desktop.info（非历史快照）
- *   workbuddy_ai workbuddy-desktop-ai.info
- *   raccoon     ~/.box-agent/config/auth.json（JWT iss）
- *   zcode       ~/.zcode/v2/credentials.json（live 登录态）
- */
 function currentLocalLogins() {
   const out = {};
   try {
-    // traeStoragePaths 已按 mtime 倒序，第一份即本机最近一次使用的登录态
+
     const hit = traeStoragePaths(TRAE_APP_DIRS.trae)
       .map((p) => readTraeStorage(p, "trae"))
       .find((c) => c && !c.encrypted && c.uid);
     if (hit) out.trae = { uid: hit.uid, name: hit.name || "" };
-  } catch { /* 单渠道探测失败不影响其他 */ }
+  } catch {   }
   try {
     for (const c of scanWorkBuddy()) {
       if (c.encrypted || !c.uid) continue;
@@ -729,11 +635,11 @@ function currentLocalLogins() {
       if (/（历史快照）/.test(c.file || "")) continue;
       out[c.channel] = { uid: c.uid, name: c.name || "" };
     }
-  } catch { /* 同上 */ }
+  } catch {   }
   try {
     const r = scanRaccoon()[0];
     if (r && r.uid) out.raccoon = { uid: r.uid, name: r.name || "" };
-  } catch { /* 同上 */ }
+  } catch {   }
   try {
     const live = zcodeLocal.readLive();
     if (live) {
@@ -741,14 +647,14 @@ function currentLocalLogins() {
       const uid = String(rec.uid || zcodeLocal.uidFromJwt(live.jwt) || "");
       if (uid) out.zcode = { uid, name: String(rec.name || "") };
     }
-  } catch { /* 同上 */ }
+  } catch {   }
   try {
     const login = require("./catpaw/credentials.cjs").readDesktopLogin();
     if (login.uid) out.catpaw = { uid: login.uid, name: String(login.loginName || "") };
-  } catch { /* 同上 */ }
+  } catch {   }
   try {
-    // 新版两个官方目录各自带地区标记，按地区点亮徽标；旧布局无地区信息，两键同值
-    //（徽标只是「本机有登录态」的提示）。
+
+
     const logins = require("./autoclaw/credentials.cjs").readDesktopLogins();
     for (const [channel, login] of [["autoclaw", logins.autoclaw], ["autoclaw_intl", logins.autoclaw_intl]]) {
       if (login && login.ok && login.uid) out[channel] = { uid: login.uid, name: String(login.name || login.email || "") };
@@ -758,9 +664,9 @@ function currentLocalLogins() {
       out.autoclaw = { uid: logins.legacy.uid, name };
       if (store.AUTOCLAW_INTL_ENABLED) out.autoclaw_intl = { uid: logins.legacy.uid, name };
     }
-  } catch { /* 同上 */ }
+  } catch {   }
   try {
-    // Cline 两池同样是「一个客户端登录态」：两键同值（池由渠道身份决定）
+
     const r = clineCredentials.readDesktopProviders();
     if (r.ok) {
       const uid = r.auth.accountId || clineCredentials.accountIdFromJwt(r.auth.accessToken);
@@ -770,17 +676,15 @@ function currentLocalLogins() {
         out.cline_pass = { uid, name };
       }
     }
-  } catch { /* 同上 */ }
+  } catch {   }
   return out;
 }
 
-/** 导入扫描结果入池：同渠道同 uid 已存在则更新凭据（刷新 token），否则新建 */
+
 function importCandidate(candidate, channelOverride) {
   const channel = channelOverride || candidate.channel;
   if (!candidate.token && !candidate.refreshToken) {
-    // 各渠道的"解不开"含义不同，提示要能指向真正可执行的下一步。
-    // Qoder：原因（冒号后的部分）+ 指引（同一 Windows 用户）都给——只给技术原因用户无从下手，
-    // 只给指引又会丢掉上游的真实失败信息（例如 os_crypt 前缀异常）。
+
     const isQoder = channel === "qoder" || channel === "qoder_intl";
     if (candidate.encrypted && isQoder) {
       const reason = String(candidate.file || "").split("：").slice(1).join("：").trim();
@@ -806,11 +710,7 @@ function importCandidate(candidate, channelOverride) {
       token: candidate.token,
       refreshToken: candidate.refreshToken || undefined,
       expiresAt: candidate.expiresAt || undefined,
-      // 设备标识一律「旧值优先」：machineId 是**该账号登录时**客户端生成并落盘的，
-      // 而读取端（~/.qoder{,-cn}/.auth/machine_id）永远只能读到「当前登录的那个账号」的。
-      // 重新导入别的账号时若直接覆盖，两个账号会共用同一个设备标识——上游按设备去重时，
-      // 第二个账号永远领不到（issue #118：多账号只有一个能签到）。
-      // raccoon 的 deviceId 早就是这么处理的，qoder 这边漏了
+
       meta: { ...curMeta, ...meta, deviceId: curMeta.deviceId || meta.deviceId, machineId: curMeta.machineId || meta.machineId },
       status: "online",
       coolUntil: 0,
@@ -834,19 +734,12 @@ function importCandidate(candidate, channelOverride) {
   return { id, updated: false };
 }
 
-// ===== OAuth 会话（同一时刻只允许一个） =====
-
-let oauthSession = null; // { mode, channel, state, verifier, server?, timer, done, ... }
+let oauthSession = null;
 
 function traeCfg() {
   return rules.get("headers.json").trae || {};
 }
 
-/** 账号级稳定设备指纹：复用 adapters.deviceIds 的派生算法（逐字节取模 + 连续零扰动，
- *  熵高于本文件原先的"去字母取前 15 位"写法——后者把 SHA-256 的 hex 去字母后有效随机位
- *  被压缩，且相邻重复数字进一步拉低熵；设备指纹是风控识别关键，弱随机会增加多账号被
- *  上游判为同设备的概率）。seed 形态与 adapters 的 `agenthub:device:{seed}` 命名空间错开，
- *  避免与对话请求侧撞出同一 deviceId */
 function deviceFingerprint(seed) {
   const { deviceIds } = require("./adapters.cjs");
   return deviceIds({ id: `discovery:${seed}` });
@@ -857,7 +750,7 @@ function pkcePair() {
   return { verifier, challenge: crypto.createHash("sha256").update(verifier).digest("base64url") };
 }
 
-/** 从 GetLoginGuidance 响应里取登录主机（字段名各版本不一，宽容取） */
+
 function extractLoginHost(data) {
   const hit = util.dig(data, /^(loginhost|login_host|loginurl|login_url|host)$/i);
   if (!hit) return "";
@@ -871,10 +764,6 @@ function extractLoginHost(data) {
   }
 }
 
-/**
- * 官方登录主机下发：POST GetLoginGuidance（CN 三个域依次试），拿不到就用配置里的兜底域。
- * 写死 www.trae.cn 是不够的——不同账号/区域会下发不同的登录域，用错了就是"授权页打不开/登不上"
- */
 async function requestLoginGuidance() {
   const c = traeCfg();
   const urls = Array.isArray(c.loginGuidanceUrls) && c.loginGuidanceUrls.length
@@ -896,11 +785,6 @@ async function requestLoginGuidance() {
   return c.loginHost || "https://www.trae.cn";
 }
 
-/**
- * 构造授权地址：必须与官方 IDE 同参。
- * auth_from=solo + hide_saas_login 决定落到 SOLO 登录页；缺 code_challenge 会走不了 PKCE；
- * 少 login_channel / plugin_version / 设备字段则被风控当成非官方客户端。
- */
 function buildTraeAuthUrl(host, opts) {
   const c = traeCfg();
   const url = new URL("/authorization", host);
@@ -913,7 +797,7 @@ function buildTraeAuthUrl(host, opts) {
   q.set("client_id", c.clientId || "en1oxy7wnw8j9n");
   q.set("redirect", "0");
   q.set("login_trace_id", opts.traceId);
-  q.set("state", opts.state); // 官方页若原样回传即可强校验（不回传时走 trace_id/回环兜底）
+  q.set("state", opts.state);
   q.set("auth_callback_url", opts.callbackUrl);
   q.set("machine_id", opts.machineId);
   q.set("device_id", opts.deviceId);
@@ -931,9 +815,6 @@ function buildTraeAuthUrl(host, opts) {
   return url.toString();
 }
 
-/** 回调页外壳：自包含单页（无外部资源），tone=ok/err/wait 决定图标与主色。
- *  响应头 charset 由 server 入口统一设置，页面内再放规范 <meta charset> 双保险——
- *  旧版只写无引号 meta 且无响应头，中文环境浏览器按 GBK 解码 UTF-8 字节出乱码 */
 const oauthPageShell = (tone, title, detail, extraBodyHtml = "") => `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AgentHub 登录</title><style>
 *{box-sizing:border-box}
 body{font-family:system-ui,'Microsoft YaHei UI','PingFang SC',sans-serif;background:radial-gradient(1100px 560px at 50% -12%,rgba(68,224,127,.07),transparent 60%),#0b0d0f;color:#dfe5ea;display:grid;place-items:center;min-height:100vh;margin:0;-webkit-font-smoothing:antialiased}
@@ -955,9 +836,7 @@ const ERR_PAGE = (text) => {
   const m = s.match(/^(登录失败|授权失败)[：:]/);
   return oauthPageShell("err", m ? m[1] : "登录失败", m ? s.slice(m[0].length) : s);
 };
-// 官方授权页登录前会先空参探测回调地址可达性，回 200 挂起页并继续等待。
-// 脚本把 fragment 里的参数（#refreshToken=…）转成 query 后自动重载——官方某些回流形态把参数放在 hash 里，
-// hash 不会发给服务器，只能靠页面脚本回捞（callback_pending_html 同款）
+
 const PENDING_PAGE = oauthPageShell(
   "wait",
   "正在等待授权结果…",
@@ -965,9 +844,6 @@ const PENDING_PAGE = oauthPageShell(
   `<script>(function(){if(window.location.hash&&window.location.hash.length>1){var hash=window.location.hash.slice(1);window.location.replace(window.location.origin+window.location.pathname+'?'+hash);return;}document.getElementById('hint').textContent='未检测到授权参数：请回到官方授权页完成登录；若已登录仍停在本页，请复制地址栏整段链接粘回应用。';})();</script>`
 );
 
-/** 响应写完的回调里再收尾会话：finishOAuth→server.close() 若与 res.end 同步连续执行，
- *  Windows 上响应可能尚未送达就被 RST，浏览器看到的是 ERR_CONNECTION_RESET 而不是提示页。
- *  res 缺省（手动粘贴回调兜底）时直接收尾。所有回环 OAuth 渠道共用（Trae/ModelScope）。 */
 function endPageThenFinish(res, code, html, result) {
   if (!res) {
     finishOAuth(result);
@@ -977,13 +853,13 @@ function endPageThenFinish(res, code, html, result) {
   res.end(html, () => finishOAuth(result));
 }
 
-/** 回环服务：绑定首选端口，占用则退到系统随机端口（授权地址里带的是实际端口，不写死） */
+
 function listenLoopback(server) {
   return new Promise((resolve, reject) => {
     const onError = (e) => {
       server.removeListener("listening", onListening);
       if (e && e.code === "EADDRINUSE") {
-        // 首选端口被占：换随机端口再试一次（第二次仍失败才算错）
+
         server.once("error", reject);
         server.listen(0, "127.0.0.1");
         return;
@@ -1000,14 +876,6 @@ function listenLoopback(server) {
   });
 }
 
-/**
- * 回调校验（实测：官方页不回传我们自定义的 state，只回 refreshToken/userInfo/userJwt，
- * 还可能带官方自己的 login_trace_id）。校验只挡明确的外来请求：
- * ① 带 state → 必须与本次会话一致（state 是我们自定义的，官方永不回传，回传了却不一致=外来请求）；
- * ② login_trace_id 不一致 → 只告警继续处理（官方可能自行改写），不拦截；
- * ③ 都没有 → 回环地址只在本机可达，凭据参数齐全即接受。
- * 校验不通过只拒绝本次请求，不结束会话（本地探测/误打端口不能杀掉正在等待的登录）
- */
 function validateTraeCallback(q, session) {
   const state = q.get("state");
   if (state != null && state !== "") {
@@ -1015,8 +883,8 @@ function validateTraeCallback(q, session) {
       return { ok: false, message: "state 校验不通过（非本次发起的授权会话）" };
     }
   }
-  // ②/③ 口径：login_trace_id 官方可能自行改写（只告警不拦截），回环地址仅本机可达，
-  // 携带凭据即放行——但 traceId 对不上时留一条告警日志，出问题时留得查
+
+
   const traceId = q.get("login_trace_id") || q.get("loginTraceID");
   if (traceId != null && traceId !== "" && session.traceId && traceId !== session.traceId) {
     console.warn(`[trae-oauth] login_trace_id 与本次会话不一致（${String(traceId).slice(0, 8)}…），告警放行`);
@@ -1024,19 +892,19 @@ function validateTraeCallback(q, session) {
   return { ok: true };
 }
 
-/** 解回调里 URL 编码的 JSON 参数（userInfo / userJwt / authCodeInfo），parse_json_param */
+
 function parseJsonParam(raw) {
   if (!raw) return null;
   for (const val of [raw, decodeURIComponent(raw)]) {
     try {
       const obj = JSON.parse(val);
       if (obj && typeof obj === "object") return obj;
-    } catch { /* 继续 */ }
+    } catch {   }
   }
   return null;
 }
 
-/** authCodeInfo（URL 编码 JSON）里挖授权码，extract_auth_code_from_auth_code_info */
+
 function authCodeFromInfo(raw) {
   const info = parseJsonParam(raw);
   if (!info) return "";
@@ -1044,14 +912,12 @@ function authCodeFromInfo(raw) {
   return v ? String(v) : "";
 }
 
-/** 回调参数 → 账号凭据：优先 accessToken，其次 userJwt.Token / refreshToken 换 token，最后 authCode（含 authCodeInfo）换 token。
- *  回调里的 loginHost 优先作为换令牌上游（用回调 host 选 ExchangeToken 域） */
 async function resolveTraeCredentials(q, session) {
   let accessToken = String(q.get("accessToken") || "").replace(/^Cloud-IDE-JWT\s+/i, "");
   let refreshToken = q.get("refreshToken") || "";
   const userInfo = parseJsonParam(q.get("userInfo"));
   const userJwt = parseJsonParam(q.get("userJwt"));
-  // 官方回调用 URL 编码的 JSON 承载 userInfo（UserID/ScreenName/TenantID）与 userJwt（Token/RefreshToken）
+
   if (!refreshToken && userJwt) refreshToken = String(userJwt.RefreshToken || userJwt.refreshToken || userJwt.refresh_token || "");
   if (!accessToken && userJwt) accessToken = String(userJwt.Token || userJwt.token || userJwt.access_token || "").replace(/^Cloud-IDE-JWT\s+/i, "");
   const authCode = q.get("authCode") || q.get("code") || authCodeFromInfo(q.get("authCodeInfo") || q.get("auth_code_info"));
@@ -1077,7 +943,7 @@ async function resolveTraeCredentials(q, session) {
   throw new Error(lastErr || "回调未携带凭据（accessToken / refreshToken / authCode 都没有）");
 }
 
-/** 回调给的登录主机 → API origin（换令牌候选域的头一个） */
+
 function cbOrigin(host) {
   let s = String(host || "").trim();
   if (!s) return "";
@@ -1089,7 +955,7 @@ function cbOrigin(host) {
   }
 }
 
-/** 授权码换令牌：CN 走 /trae/api/v3/oauth/ExchangeToken + PKCE code_verifier + DeviceInfo；回调带的 loginHost 优先 */
+
 async function exchangeTraeAuthCode(authCode, sessionOrVerifier, cbHost) {
   const c = traeCfg();
   const session = typeof sessionOrVerifier === "object" && sessionOrVerifier !== null ? sessionOrVerifier : {};
@@ -1097,7 +963,7 @@ async function exchangeTraeAuthCode(authCode, sessionOrVerifier, cbHost) {
   const deviceId = session.deviceId || deviceFingerprint("trae:oauth").deviceId;
   const machineId = session.machineId || deviceFingerprint("trae:oauth").machineId;
 
-  // 生成符合 EC P-256 (prime256v1) SPKI PEM 标准的设备公钥（与官方客户端同款）
+
   let devicePublicKey = "";
   try {
     const pair = crypto.generateKeyPairSync("ec", {
@@ -1105,7 +971,7 @@ async function exchangeTraeAuthCode(authCode, sessionOrVerifier, cbHost) {
       publicKeyEncoding: { type: "spki", format: "pem" },
     });
     devicePublicKey = pair.publicKey;
-  } catch { /* 容错 */ }
+  } catch {   }
 
   const deviceInfo = {
     DeviceID: deviceId,
@@ -1170,8 +1036,6 @@ async function exchangeTraeAuthCode(authCode, sessionOrVerifier, cbHost) {
   return { ok: false, message: lastMsg };
 }
 
-/** 落库：同渠道同 uid 已存在则更新凭据（重复登录/回调重放不产生重复行）。
- *  extra（回调 userInfo 解析出的 uid/昵称/租户）优先于网络查询，省一次 GetUserInfo */
 async function saveTraeAccount(accessToken, refreshToken, channel, extra) {
   const adapter = adapters.get("trae");
   const cbUid = String((extra && extra.uid) || "");
@@ -1180,8 +1044,8 @@ async function saveTraeAccount(accessToken, refreshToken, channel, extra) {
     ? { uid: cbUid, name: cbName }
     : await adapter.userInfo(accessToken).catch(() => ({ uid: util.jwtDecode(accessToken).uid, name: "" }));
   const uid = String(info.uid || util.jwtDecode(accessToken).uid || cbUid || "");
-  // uid 缺失一律拒绝落库（与 Lobster/ModelScope 同款防线）：空 uid 让去重查找恒不命中，
-  // 同账号重复登录反复新增行，credit_first 排序也会把它当独立号
+
+
   if (!uid) throw new Error("未能解析账号身份（uid），已拒绝入池");
   const existing = uid ? store.listAccounts(channel).find((a) => a.uid === uid) : null;
   if (existing) {
@@ -1200,21 +1064,11 @@ async function saveTraeAccount(accessToken, refreshToken, channel, extra) {
   return { id, uid };
 }
 
-// ===== 商汤小浣熊：内嵌授权窗截获深链回调（授权码不经过官方客户端） =====
-// 官方登录的收尾是深链回调 office-raccoon://auth/callback?code=xxx（一次性授权码）。
-// 在系统浏览器里打开授权页时，这个深链会被操作系统交给本机的官方客户端（或让用户手动选择），
-// 授权码被官方客户端消费掉 → AgentHub 既拿不到回调、粘贴同一段 URL 换码还会回 200035
-// （授权码不存在/已消费），这就是「oauth 登录收不到回调」的根因。
-// 因此这里改为：授权页在 AgentHub 自己的内嵌授权窗里打开，窗口层拦截一切 office-raccoon://
-// 跳转、就地提取授权码（不进系统浏览器、不惊动官方客户端）→ 换 token 入池。
-// 其余渠道本就不经过深链：trae 回环 HTTP / workbuddy·zcode 服务端轮询，回调天然只到 AgentHub。
-// 手动粘贴深链 URL 保留为兜底（窗口被关、页面形态变化时用），复用 oauthSession.submit。
-
 function raccoonCfg() {
   return rules.get("headers.json").raccoon || {};
 }
 
-/** 授权码换 token：POST /auth/v1/login_with_authorization_code（会话1 §1.1） */
+
 async function exchangeRaccoonAuthCode(code) {
   const c = raccoonCfg();
   const r = await adapters
@@ -1243,7 +1097,7 @@ async function exchangeRaccoonAuthCode(code) {
   };
 }
 
-/** 绑定可信设备：POST /auth/v1/devices_current_bind（杜绝 200811 device_bind_required） */
+
 async function bindRaccoonDevice(token, deviceId) {
   if (!token || !deviceId) return { ok: false };
   const c = raccoonCfg();
@@ -1273,14 +1127,14 @@ async function bindRaccoonDevice(token, deviceId) {
   return { ok: !!(r && r.ok), data: r && r.data };
 }
 
-/** 小浣熊 OAuth：内嵌授权窗 + 深链截获（主操作）；手动粘贴深链 URL（兜底） */
+
 async function beginRaccoonOAuth(channel, onDone, helpers) {
   const state = crypto.randomBytes(16).toString("hex");
   const c = raccoonCfg();
   const authUrl = `${String(c.authPageBase || "https://xiaohuanxiong.com").replace(/\/+$/, "")}/code/authorize?login_source=desktop&appname=${encodeURIComponent(c.authAppName || "办公小浣熊客户端")}`;
   const openWindow = helpers && helpers.openAuthWindow;
 
-  /** 授权码 → 兑换凭据 → 落库（深链截获与手动粘贴共用；opts.keepSession 时提取失败不杀会话，允许重粘） */
+
   const redeem = async (rawCode, opts) => {
     const code = String(rawCode || "").trim();
     if (!code) {
@@ -1294,11 +1148,9 @@ async function beginRaccoonOAuth(channel, onDone, helpers) {
         finishOAuth({ ok: false, message: cred.message });
         return { ok: false, message: cred.message };
       }
-      // uid 从 access_token 的 sub 解（账号 ID；iss 是签发方常量），office_identity 入 meta
+
       const uid = raccoonAuth.tokenUid(cred.token) || "";
-      // 二次判别：历史版本把 iss 常量当 uid 存过库，那些行 uid 全是同一个域名 ⇒ 只按 uid 判等会把
-      // 新号误判成「已存在」而只更新不新增。officeIdentity 是本账号真正身份，用它区分；
-      // 两边都为空时退回按 uid 判等（老数据行为不变）。
+
       const sameAccount = (a) => {
         if (!a || String(a.uid || "") !== String(uid)) return false;
         const oldOi = String((a.meta && a.meta.officeIdentity) || "");
@@ -1309,7 +1161,7 @@ async function beginRaccoonOAuth(channel, onDone, helpers) {
       const seed = crypto.createHash("sha256").update(`agenthub:raccoon:${uid || "anon"}`).digest("hex");
       const deviceId = `${seed.slice(0, 8)}-${seed.slice(8, 12)}-4${seed.slice(13, 16)}-a${seed.slice(17, 20)}-${seed.slice(20, 32)}`;
 
-      // 官方可信设备绑定：将该 deviceId 注册绑定为该账号的可信设备，彻底杜绝切号或客户端心跳报 200811 device_bind_required
+
       await bindRaccoonDevice(cred.token, deviceId).catch(() => {});
       if (existing) {
         const curMeta = readAccountMeta(existing.id);
@@ -1349,7 +1201,7 @@ async function beginRaccoonOAuth(channel, onDone, helpers) {
     onDone,
     timer: setTimeout(() => finishOAuth({ ok: false, message: "登录超时（3 分钟）" }), OAUTH_TIMEOUT_MS),
     closeWindow: null,
-    // 手动兜底：整段粘贴 office-raccoon://auth/callback?code=xxx 深链
+
     submit: async (rawInput) => {
       if (!oauthSession || oauthSession.channel !== channel) return { ok: false, message: "当前没有进行中的登录" };
       const q = parseCallbackInput(rawInput);
@@ -1360,7 +1212,7 @@ async function beginRaccoonOAuth(channel, onDone, helpers) {
   };
   oauthSession = session;
 
-  // 深链 → 授权码（两处截获点共用）：office-raccoon://auth/callback?code=…
+
   const redeemDeeplink = (deepUrl) => {
     const q = parseCallbackInput(deepUrl);
     const code = q && (q.get("code") || q.get("authCode") || q.get("authorization_code"));
@@ -1372,7 +1224,7 @@ async function beginRaccoonOAuth(channel, onDone, helpers) {
       title: "商汤小浣熊 · 官方授权登录",
       url: authUrl,
       onCaptured: redeemDeeplink,
-      // 用户关窗 = 放弃本次登录（已完成兑换的会话在最后一步收尾，不会走到这里）
+
       onClosed: () => {
         if (oauthSession === session) finishOAuth({ ok: false, message: "已关闭授权窗口，登录未完成" });
       },
@@ -1384,27 +1236,17 @@ async function beginRaccoonOAuth(channel, onDone, helpers) {
     }
     session.closeWindow = opened.close || null;
     session.attachCancel = () => {
-      try { if (session.closeWindow) session.closeWindow(); } catch { /* 已关 */ }
+      try { if (session.closeWindow) session.closeWindow(); } catch {   }
     };
   }
   return { ok: true, mode: "window" };
 }
 
-// ===== ZCode：服务端中介 CLI 轮询登录（无回环端口） =====
-// 流程（复刻官方 3.12.3 startOAuthWithPolling，zcode-api src/auth/oauth.ts 实证）：
-//   ① 本机生成 32B hex poll_token，POST /oauth/cli/init {provider} 换 {flow_id, authorize_url}
-//   ② 授权地址拼「桌面中转页」参数（zai 用 redirect_uri / bigmodel 用 redirect），浏览器完成授权
-//   ③ GET /oauth/cli/poll/{flow_id} 按服务端下发的间隔轮询，ready 得
-//      {token(zcodejwt), user, {provider}:{access_token,refresh_token}}
-//   ④ 落库后后台跑激活链：business login 触发服务端初始化 billing plan →
-//      轮询 plans 就绪 → 解析 coding-plan API key（getCustomerInfo → api_keys find-or-create → copy 取 secret）
-// 手动兜底：粘贴 zcode://zai-auth/callback?code=… 深链，走 /oauth/token 授权码兑换。
-
 function zcodeCfg() {
   return rules.get("headers.json").zcode || {};
 }
 
-/** ZCode 控制面公共头（控制面带 X-Device-Mid；与 adapters.zcodeCtlHeaders 同构，独立一份防循环依赖） */
+
 function zcodeCtlHeaders(c, bearerToken) {
   const ver = c.appVersion || "4.1.10";
   const h = {
@@ -1429,7 +1271,7 @@ function zcodeCtlHeaders(c, bearerToken) {
   return h;
 }
 
-/** 桌面中转页参数：官方客户端在 authorize_url 上拼的 zcode:// 弹跳地址（授权完成服务端落标记，poll 才翻 ready） */
+
 function zcodeInterstitial(c) {
   const u = new URL("/app/oauth/login", c.refererOrigin || "https://zcode.z.ai");
   u.searchParams.set("redirect", "zcode://oauth/callback");
@@ -1437,26 +1279,6 @@ function zcodeInterstitial(c) {
   return u.toString();
 }
 
-/**
- * Qoder 登录（PKCE 设备码轮询）—— 逆向自客户端 startDeviceFlow()，已实测端点。
- *
- * 与其它渠道的形态差异：
- *   · 不需要回环端口，也不靠 state 轮询换 accessToken——它**直接轮询出完整凭据对**
- *     { token, refresh_token }（即 dt-/drt-），一步到位，比 WB/ZCode 都简单。
- *   · 授权页是 Qoder 官方登录页，用 oauth_callback 参数携带 PKCE 回调地址。
- *
- * 流程（客户端同款）：
- *   ① verifier = 64 位随机；challenge = base64url(sha256(verifier))
- *   ② 打开 {authBase}/users/sign-in?biz_variant=qoder&oauth_callback=<selectAccounts URL>
- *      selectAccounts URL = {authBase}/device/selectAccounts?challenge=&challenge_method=S256
- *                           &nonce=&machine_id=&client_id=
- *   ③ 轮询 GET {openApi}/api/v1/deviceToken/poll?nonce=&verifier=&challenge_method=S256
- *      · 404 = 用户还没完成登录（客户端同款分支）→ 继续等
- *      · 200 且含 { token, refresh_token } → 成功
- *
- * machine_id 是签名与续期都要用的，必须在此时就取到并落库：
- * 客户端用 native 模块生成；这里复用 qoderAuth 的读取/生成逻辑（同源同口径）。
- */
 async function beginQoderOAuth(channel, onDone) {
   const c = qoderAuth.PRODUCTS[channel] || qoderAuth.PRODUCTS.qoder;
   const authBase = String(c.authBase || "https://qoder.cn").replace(/\/+$/, "");
@@ -1491,7 +1313,7 @@ async function beginQoderOAuth(channel, onDone) {
     onDone,
     server: null,
     timer: null,
-    intervalMs: 1000, // 客户端常量 V6 = 1000ms
+    intervalMs: 1000,
     deadline: Date.now() + OAUTH_TIMEOUT_MS,
   };
 
@@ -1506,12 +1328,9 @@ async function beginQoderOAuth(channel, onDone) {
       .httpJson(pollUrl.toString(), { method: "GET", headers: { Accept: "application/json" } })
       .catch(() => null);
 
-    // 会话一致性守卫（对齐 Cline 版）：await 在途期间用户可能已取消并另发登录
-    // （oauthSession 被替换）——旧 tick 的结果必须丢弃。不守卫的话 finishOAuth 取的是
-    // **当前全局**会话，会把新登录连同其 timer 一起终结、并把旧结果经新会话的 onDone 回给前端
     if (oauthSession !== session) return;
 
-    // 404 = 尚未完成登录（客户端同款：继续轮询）。网络错误/5xx 也继续等，由 deadline 兜底。
+
     if (r && r.ok && r.data && typeof r.data.token === "string" && typeof r.data.refresh_token === "string") {
       try {
         const saved = await saveQoderAccount(channel, {
@@ -1519,7 +1338,7 @@ async function beginQoderOAuth(channel, onDone) {
           refreshToken: r.data.refresh_token,
           machineId,
         });
-        // saveQoderAccount 也是网络 await：恢复后同样先确认会话未被取消/替换，再收尾
+
         if (oauthSession !== session) return;
         finishOAuth({ ok: true, id: saved.id, uid: saved.uid });
       } catch (e) {
@@ -1527,7 +1346,7 @@ async function beginQoderOAuth(channel, onDone) {
       }
       return;
     }
-    // 明确的终局错误（非 404/408/429 的 4xx）才中止，其余继续等
+
     if (r && r.status >= 400 && r.status < 500 && r.status !== 404 && r.status !== 408 && r.status !== 429) {
       finishOAuth({ ok: false, message: `登录轮询失败（HTTP ${r.status}）` });
       return;
@@ -1539,23 +1358,16 @@ async function beginQoderOAuth(channel, onDone) {
   return { ok: true, url: loginUrl.toString(), mode: "poll" };
 }
 
-// ===== Cline：WorkOS 设备授权登录（RFC 8628，无本地回调端口）=====
-// 与 Qoder 同为 poll 模式（beginOAuth 返回 { url } 由编排层开系统浏览器，本函数只轮询），
-// 差异：① 上游返回 user_code，用户可在任意设备输码——不需要回调地址、不起回环服务器；
-// ② 拿到 WorkOS 令牌后还要经 /auth/register 换 Cline 自己的会话令牌（不能省）。
 async function beginClineOAuth(channel, onDone) {
   const c = (rules.get("headers.json") || {}).cline || {};
   const start = await clineLogin.startDeviceAuth(c, adapters.httpJson);
   if (!start.ok) return { ok: false, message: start.message };
-  // startDeviceAuth 是网络 await：在途期间用户可能已另发登录并占位了 oauthSession
-  // （beginOAuth 入口的判空守卫挡不住这扇窗口——本流程占位前 oauthSession 一直是 null）。
-  // 此时不覆盖新会话：否则新会话的 timer 孤儿化（tick 首拍 state 不匹配即退出、deadline
-  // 兜底永不生效）、onDone 永不触发，前端该渠道卡死在「登录中」
+
   if (oauthSession) return { ok: false, message: "已有进行中的登录，请先完成或取消" };
   const deviceCode = start.deviceCode;
   const intervalMs = Math.max(2000, Number(start.intervalMs) || 5000);
-  // 会话超时对齐上游设备码有效期（实测 expires_in:300 = 5 分钟）：通用渠道的 3 分钟偏紧，
-  // 用户确认稍慢就会在本机侧先超时、白等一次；不低于通用值，防上游返回异常小值
+
+
   const timeoutMs = Math.max(OAUTH_TIMEOUT_MS, (Number(start.expiresIn) || 300) * 1000);
   oauthSession = {
     mode: "device",
@@ -1576,14 +1388,12 @@ async function beginClineOAuth(channel, onDone) {
       return;
     }
     const r = await clineLogin.pollDeviceToken(c, deviceCode, adapters.httpJson);
-    // 会话一致性守卫：await 在途期间用户可能已取消并另发登录（oauthSession 被替换）——
-    // 旧 tick 的结果必须丢弃。不守卫的话 finishOAuth 取的是**当前全局**会话，会把新登录
-    // 连同其 timer 一起终结、并把旧结果经新会话的 onDone 回给前端（单会话机制被破坏）
+
     if (oauthSession !== session) return;
     if (r.kind === "confirmed") {
-      // 第四步：WorkOS 令牌 → Cline 会话令牌（换来的带 workos: 前缀 + accountId，才能打 LLM 端点）
+
       const reg = await clineLogin.registerSession(c, r.accessToken, r.refreshToken, adapters.httpJson);
-      // registerSession 也是网络 await：恢复后同样先确认会话未被取消/替换，再落库与收尾
+
       if (oauthSession !== session) return;
       if (!reg.ok) {
         finishOAuth({ ok: false, message: reg.message });
@@ -1601,12 +1411,12 @@ async function beginClineOAuth(channel, onDone) {
       finishOAuth({ ok: false, message: r.message });
       return;
     }
-    // slow_down：按 RFC 8628 拉长间隔（上限 30s）；pending 维持原间隔
+
     if (r.kind === "slowDown") session.intervalMs = Math.min(session.intervalMs + 2000, 30000);
     if (oauthSession && oauthSession.state === deviceCode) session.timer = setTimeout(tick, session.intervalMs);
   };
   oauthSession.timer = setTimeout(tick, intervalMs);
-  // 授权页开系统浏览器（编排层消费 r.url）；把用户码一并回传，前端可显示「输码」形态
+
   return {
     ok: true,
     url: start.verificationUriComplete || start.verificationUri,
@@ -1615,8 +1425,6 @@ async function beginClineOAuth(channel, onDone) {
   };
 }
 
-/** Cline OAuth 结果落库：uid = JWT 的 external_id（usr-...，余额路径也是它）；
- *  两个池各有一条独立记录（同 uid 不同 channel），按 channel 查重。 */
 function saveClineAccount(channel, sess) {
   const token = String(sess.accessToken || "").trim();
   if (!token) throw new Error("登录结果缺少 accessToken");
@@ -1651,16 +1459,6 @@ function saveClineAccount(channel, sess) {
   return { id, uid, updated: false };
 }
 
-/**
- * Qoder OAuth 结果落库。
- * 与扫描导入共用同一套字段口径（meta.machineId 必需；expires_at 落 token 到期）。
- *
- * 两处必须做对（实测踩出来的）：
- *   · uid/name 需拉一次 /api/v1/userinfo——OAuth 轮询只回凭据，不含用户资料；
- *   · 轮询响应**不含到期时间**，故紧接着调一次 refresh 换取 expires_at /
- *     refresh_token_expires_at（顺便验证这对凭据当场可用；refresh 是轮换制，
- *     返回的即最新一代，直接落库）。
- */
 async function saveQoderAccount(channel, cred) {
   const c = qoderAuth.PRODUCTS[channel] || qoderAuth.PRODUCTS.qoder;
   let user = {};
@@ -1670,17 +1468,13 @@ async function saveQoderAccount(channel, cred) {
       headers: { Authorization: `Bearer ${cred.token}`, Accept: "application/json", "User-Agent": "Qoder" },
     });
     if (r && r.ok && r.data) user = r.data.user || r.data.data || r.data;
-  } catch { /* userinfo 拿不到不阻断登录：uid 缺失时下面兜底 */ }
+  } catch {   }
   const uid = String(user.id || user.user_id || user.uid || "").trim();
   if (!uid) throw new Error("登录成功但取不到账号 uid（userinfo 不可用），请改用「从本机软件导入」");
   const name = String(user.name || user.nickname || user.email || "").trim();
-  // userinfo 实测字段：{id, name, username, avatar, source}——**没有独立的 email 字段**，
-  // 邮箱是塞在 name 里的（如 "user@example.com"）。故 name 含 @ 时同时当作邮箱记录，
-  // 与其它渠道的 meta.email 口径保持一致（UI 会优先显示邮箱）。
+
   const email = String(user.email || (name.includes("@") ? name : ""));
 
-  // 用 refresh 换取到期时间（轮询响应没有这两个字段）。
-  // 失败不阻断登录：没有到期时间的账号仍可用，只是临期预刷新与 PoolSync 仲裁少了依据。
   let token = cred.token;
   let refreshToken = cred.refreshToken;
   let expiresAt = 0;
@@ -1693,7 +1487,7 @@ async function saveQoderAccount(channel, cred) {
       expiresAt = rr.expiresAt || 0;
       refreshTokenExpiresAt = rr.refreshTokenExpiresAt || 0;
     }
-  } catch { /* 拿不到到期时间不影响入池 */ }
+  } catch {   }
 
   const existing = store.listAccounts(channel).find((a) => a.uid === uid);
   const meta = { machineId: cred.machineId, product: channel, email, avatar: String(user.avatar || "") };
@@ -1703,9 +1497,7 @@ async function saveQoderAccount(channel, cred) {
       token,
       refreshToken,
       expiresAt: expiresAt || undefined,
-      // machineId 旧值优先：同 importCandidate 的注释（issue #118）——重新登录/续期时
-      // 当前机器上读到的是「正在登录的那个账号」的 machine_id，直接覆盖会把同渠道
-      // 其它账号的设备标识一起改掉，多账号从此共用一个身份
+
       meta: { ...oldMeta, ...meta, machineId: oldMeta.machineId || meta.machineId },
       status: "online",
       coolUntil: 0,
@@ -1767,7 +1559,7 @@ async function beginZcodeOAuth(channel, onDone) {
     onDone,
     timer: null,
     deadline: Math.min(Date.now() + OAUTH_TIMEOUT_MS, expiresAt || Date.now() + OAUTH_TIMEOUT_MS),
-    // 手动兜底：粘贴 zcode:// 深链回调（授权码换 token）
+
     submit: async (rawInput) => {
       const text = String(rawInput || "").trim();
       const m = /[?&]code=([^&#]+)/.exec(text);
@@ -1809,7 +1601,7 @@ function pollZcodeToken() {
         headers: zcodeCtlHeaders(c, session.pollToken),
       })
       .catch(() => null);
-    // 网络错误/5xx/408/429 按 pending 继续等；4xx 其余与信封 code 非 0 是终局错误
+
     if (r && r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429) {
       finishOAuth({ ok: false, message: `登录轮询失败（HTTP ${r.status}）` });
       return;
@@ -1854,7 +1646,7 @@ function pollZcodeToken() {
   session.timer = setTimeout(tick, session.intervalMs);
 }
 
-/** 授权码兑换（手动粘贴 zcode:// 深链的兜底路径） */
+
 async function exchangeZcodeAuthCode(code, state) {
   const c = zcodeCfg();
   const provider = String(c.oauthProvider || "zai");
@@ -1882,7 +1674,7 @@ async function exchangeZcodeAuthCode(code, state) {
   return { ok: false, message: (r.data && (r.data.message || r.data.msg)) || r.message || `授权码兑换失败 HTTP ${r.status || 0}` };
 }
 
-/** OAuth 凭据落库（同 uid 更新既有行），并后台激活 coding-plan */
+
 async function saveZcodeAccount(channel, cred) {
   const uid = String(cred.user.user_id || cred.user.uid || "") || zcodeLocal.uidFromJwt(cred.jwt);
   const email = String(cred.user.email || "");
@@ -1906,7 +1698,7 @@ async function saveZcodeAccount(channel, cred) {
   let id;
   let updated = false;
   if (existing) {
-    // 合并 meta：保留旧 meta 里可能存在的 relayPassHash、历史画像与专属 deviceMid
+
     const oldMeta = readAccountMeta(existing.id);
     const existingCodingPlanKeys = (oldMeta.sw && oldMeta.sw.codingPlanKeys) ? oldMeta.sw.codingPlanKeys : "";
     const merged = {
@@ -1934,7 +1726,7 @@ async function saveZcodeAccount(channel, cred) {
       meta,
     });
   }
-  // 后台激活链：business login 初始化 billing plan → 解析 coding-plan API key（失败不阻塞账号可用性）
+
   activateZcodeAccount(id, { accessToken: cred.accessToken, jwt: cred.jwt, provider: cred.provider }).catch(() => {});
   return { id, uid, updated };
 }
@@ -1949,20 +1741,13 @@ function readAccountMeta(id) {
   }
 }
 
-/**
- * 登录后激活链（官方客户端 oauth + resolver 实证）：
- * 新账号必须补 POST z/login 触发服务端初始化 billing plan，否则额度查询/claim 全为空；
- * 然后经 getCustomerInfo → 默认机构/默认项目 → find-or-create「zcode-api-key」→ copy 取 secret
- * 解析出 coding-plan 凭据（{apiKey}.{secret}），写入 refresh_enc 与 meta.sw.codingPlanKeys。
- * 全程后台执行，任何一步失败只标 meta.codingPlanResolved=false（start-plan 通道仍可用）。
- */
 async function activateZcodeAccount(accountId, cred) {
   const c = zcodeCfg();
   const mark = (patch) => {
     const meta = readAccountMeta(accountId);
     store.updateAccount(accountId, { meta: { ...meta, ...patch } });
   };
-  // ① business login（0/3/10s 三次重试；服务端初始化是异步的）
+
   for (const delay of [0, 3000, 10000]) {
     if (delay) await new Promise((r) => setTimeout(r, delay));
     const r = await adapters
@@ -1977,9 +1762,9 @@ async function activateZcodeAccount(accountId, cred) {
       cred.bizToken = String(bizToken);
       break;
     }
-    if (r && r.data && (r.data.code === 0 || r.data.code === 200 || r.data.success === true)) break; // 成功但无 token：plan 初始化已触发
+    if (r && r.data && (r.data.code === 0 || r.data.code === 200 || r.data.success === true)) break;
   }
-  // ② 等 billing plans 就绪（1/3/6/15/30/60s 渐进轮询）
+
   const qs = `app_version=${encodeURIComponent(c.appVersion)}&platform=${encodeURIComponent(c.platform)}`;
   let plansReady = false;
   for (const delay of [1000, 3000, 6000, 15000, 30000, 60000]) {
@@ -1993,7 +1778,7 @@ async function activateZcodeAccount(accountId, cred) {
       break;
     }
   }
-  // ③ coding-plan API key 解析链（bizToken 必需；bigmodel 路直接用 accessToken 作 authorization）
+
   if (!cred.bizToken && cred.provider === "zai") {
     mark({ codingPlanResolved: false, codingPlanError: "business login 未取到 bizToken" });
     return;
@@ -2025,7 +1810,7 @@ async function activateZcodeAccount(accountId, cred) {
       const list = unwrap(await adapters.httpJson(keysUrl, { method: "GET", headers: bizHeaders }));
       const found = (Array.isArray(list) ? list : []).find((k) => k && k.name === "zcode-api-key" && typeof k.apiKey === "string" && k.apiKey);
       if (found) apiKey = found.apiKey;
-    } catch { /* 列表失败走创建 */ }
+    } catch {   }
     if (!apiKey) {
       const created = unwrap(await adapters.httpJson(keysUrl, { method: "POST", headers: bizHeaders, body: JSON.stringify({ name: "zcode-api-key" }) }));
       if (typeof created.apiKey !== "string" || !created.apiKey) throw new Error("API key 创建返回缺 apiKey 字段");
@@ -2051,7 +1836,7 @@ async function activateZcodeAccount(accountId, cred) {
   }
 }
 
-/** Trae SOLO CN：PKCE + 本地回环回调 */
+
 async function beginTraeOAuth(channel, onDone) {
   const state = crypto.randomBytes(16).toString("hex");
   const traceId = util.uuid();
@@ -2075,7 +1860,7 @@ async function beginTraeOAuth(channel, onDone) {
       if (res) res.end(ERR_PAGE("登录会话已结束，请返回应用重新发起"));
       return;
     }
-    // 官方页主动报错（error / error_code）：明确失败，结束会话
+
     const errParam = q.get("error") || q.get("error_code") || q.get("errorCode") || q.get("err");
     if (errParam) {
       const desc = q.get("error_description") || q.get("error_desc") || q.get("errorDescription") || q.get("message") || "";
@@ -2090,13 +1875,11 @@ async function beginTraeOAuth(channel, onDone) {
     }
     const hasCred = ["accessToken", "access_token", "refreshToken", "refresh_token", "userJwt", "user_jwt", "UserJwt", "userInfo", "user_info", "authCode", "auth_code", "authCodeInfo", "auth_code_info", "code", "token"].some((k) => q.get(k));
     if (!hasCred) {
-      // 官方授权页在用户登录前会先空参探测回调地址可达性（实测）：
-      // 回 200 挂起页继续等待，绝不能按失败处理——老实现在这里报错并结束会话，
-      // 登录完成后真正的回调打进来时服务器已经关了，「登录后无法回调」就是这么来的
+
       if (res) res.end(PENDING_PAGE);
       return { ok: true, pending: true };
     }
-    // 校验只挡明确的外来请求；不通过只拒绝本次请求、不结束会话
+
     const v = validateTraeCallback(q, session);
     if (!v.ok) {
       if (res) {
@@ -2147,7 +1930,7 @@ async function beginTraeOAuth(channel, onDone) {
     callbackUrl,
     onDone,
     timer: setTimeout(() => finishOAuth({ ok: false, message: "登录超时（3 分钟）" }), OAUTH_TIMEOUT_MS),
-    // 手动粘贴回调地址的入口（浏览器没跳到回环地址时的兜底，同款）
+
     submit: async (rawInput) => {
       if (!oauthSession) return { ok: false, message: "当前没有进行中的登录" };
       const q = parseCallbackInput(rawInput);
@@ -2160,8 +1943,6 @@ async function beginTraeOAuth(channel, onDone) {
   return { ok: true, url, mode: "loopback", port, host };
 }
 
-/** 解析用户粘贴的回调内容：完整 URL / 裸查询串 / 裸 path?query / hash 形态（#refreshToken=…）。
-    必须至少带一个凭据字段才算解析成功 —— 否则整段 URL 会被当成一个参数名，静默解析出空值 */
 function parseCallbackInput(raw) {
   const text = String(raw || "").trim();
   if (!text) return null;
@@ -2174,19 +1955,17 @@ function parseCallbackInput(raw) {
     const u = new URL(text);
     const fromSearch = fromQuery(u.search);
     if (fromSearch) return fromSearch;
-    // 官方部分回流形态把参数放在 #hash 里（挂起页脚本会把 hash 转成 query 再回打）
+
     const fromHash = fromQuery(u.hash.replace(/^#/, ""));
     if (fromHash) return fromHash;
     return null;
-  } catch { /* 不是完整 URL，继续按裸串解析 */ }
+  } catch {   }
   const qIdx = text.indexOf("?");
   const q = qIdx >= 0 ? fromQuery(text.slice(qIdx + 1)) : null;
   if (q) return q;
   const hIdx = text.indexOf("#");
   return hIdx >= 0 ? fromQuery(text.slice(hIdx + 1)) : null;
 }
-
-// ===== WorkBuddy 双区：官方 state 轮询登录 =====
 
 function wbPluginBase(channel) {
   const c = rules.get("headers.json")[channel] || {};
@@ -2217,10 +1996,6 @@ function wbHeaders(channel, extra) {
   };
 }
 
-/**
- * WorkBuddy 登录：向官方插件端点申请 state 与授权页地址，用户浏览器完成登录后，
- * 本进程按 state 轮询换 token（设备码式，无需回环端口，天然跨网络可用）
- */
 async function beginWorkBuddyOAuth(channel, onDone) {
   const base = wbPluginBase(channel);
   if (!base) return { ok: false, message: `渠道 ${channel} 未配置上游域，无法发起登录` };
@@ -2248,16 +2023,16 @@ async function beginWorkBuddyOAuth(channel, onDone) {
     server: null,
     onDone,
     timer: null,
-    // 轮询模式的定时器一直在重置，必须用绝对截止时间判超时，否则会无限轮询下去
+
     deadline: Date.now() + OAUTH_TIMEOUT_MS,
-    // poll 模式没有回调地址可粘贴，给个明确提示而不是静默失败
+
     submit: async () => ({ ok: false, message: "WorkBuddy 登录无需粘贴回调地址，请在浏览器完成授权后回到本窗口等待" }),
   };
   pollWorkBuddyToken(base, channel, state);
   return { ok: true, url, mode: "poll" };
 }
 
-/** 授权页追加客户端版本与登录会话 id（官方桌面客户端恒带这两个参数） */
+
 function decorateWorkBuddyAuthUrl(authUrl, channel, sessionId) {
   const c = rules.get("headers.json")[channel] || {};
   if (!c.clientVersion) return authUrl;
@@ -2273,7 +2048,7 @@ function decorateWorkBuddyAuthUrl(authUrl, channel, sessionId) {
 
 function pollWorkBuddyToken(base, channel, state) {
   const tick = async () => {
-    if (!oauthSession || oauthSession.state !== state) return; // 已取消或已结束
+    if (!oauthSession || oauthSession.state !== state) return;
     if (oauthSession.deadline && Date.now() > oauthSession.deadline) {
       finishOAuth({ ok: false, message: "登录超时（3 分钟）" });
       return;
@@ -2311,7 +2086,7 @@ function tokenExpiry(d) {
   return secs > 0 ? Date.now() + secs * 1000 : 0;
 }
 
-/** 换到 token 后补齐账号信息（uid / 昵称 / 企业），并落库 */
+
 async function saveWorkBuddyAccount(channel, base, state, cred) {
   const info = await fetchWorkBuddyAccount(base, channel, state, cred.token).catch(() => null);
   const uid = String((info && info.uid) || uidFromJwt(cred.token) || "");
@@ -2362,8 +2137,6 @@ async function fetchWorkBuddyAccount(base, channel, state, token) {
   };
 }
 
-// ===== 会话收尾 =====
-
 function finishOAuth(result) {
   const session = oauthSession;
   if (!session) return;
@@ -2372,49 +2145,29 @@ function finishOAuth(result) {
   if (session.server) {
     try {
       session.server.close();
-    } catch { /* 已关 */ }
+    } catch {   }
   }
-  // 收尾副作用（如小浣熊授权窗：登录结束一律关窗，无论成功/失败/超时）
+
   if (typeof session.attachCancel === "function") {
-    try { session.attachCancel(result); } catch { /* 收尾异常不吞掉登录结果 */ }
+    try { session.attachCancel(result); } catch {   }
   }
   try {
     session.onDone(result);
-  } catch { /* 回调里的异常不吞掉登录结果 */ }
+  } catch {   }
 }
 
-// ===== LobsterAI（网易有道龙虾）：官方回环 OAuth（无需安装客户端） =====
-// 官方登录页形态：{portal}/portal#/login?source=electron&redirect_uri=http://127.0.0.1:<port>/auth/callback&state=<state>
-// 登录成功 → 前端导航到 redirect_uri 并带 ?code=…&state=… → 本进程用 code 调
-// POST /api/auth/exchange 换 accessToken/refreshToken（实测协议，登录工具同款）。
-// 因为回调地址就是本机回环、授权码由 AgentHub 自己消费，所以不依赖官方客户端在场。
-
-/** LobsterAI 配置（headers.json.lobster） */
 function lobsterCfg() {
   return rules.get("headers.json").lobster || {};
 }
 
-/**
- * 解析 LobsterAI 账号 uid（按优先级，**绝不使用 yid**）。
- *
- * 实测字段形态（2026-10-05）：
- *   user.userId = "100001"（数字 uid，权威）
- *   user.yid    = "urs-phoneyd.<hash>@163.com"（邮箱标识，**不是 uid**）
- *   JWT payload = { sub: "100001", ... }（兜底来源）
- *
- * 为什么单独抽函数：uid 是号池去重（同 uid 复用行）与 credit_first 排序的依据。
- * 早期实现把 yid 也列进候选，userId 缺失时会退化成邮箱字符串——同一账号被判成
- * 不同号、反复登录生成重复行，且排序把邮箱当余额主体。宁可为空（上层拒绝落库），
- * 也不能拿语义错误的字段顶替。
- */
 function resolveLobsterUid(user, token) {
   const u = user || {};
   const cand = [u.userId, u.id, u.uid];
   for (const v of cand) {
     const s = v == null ? "" : String(v).trim();
-    if (s && /^\d+$/.test(s)) return s; // uid 实测恒为纯数字
+    if (s && /^\d+$/.test(s)) return s;
   }
-  // 非数字候选（个别形态可能给非数字 id）也接受，但排除邮箱形态的 yid
+
   for (const v of cand) {
     const s = v == null ? "" : String(v).trim();
     if (s && !s.includes("@")) return s;
@@ -2424,22 +2177,10 @@ function resolveLobsterUid(user, token) {
   return fromJwt && !fromJwt.includes("@") ? fromJwt : "";
 }
 
-/**
- * 已签发 state 宽限表：state → { sess, at }
- *
- * 为什么需要：回环 OAuth 的会话有超时（3 分钟），但**用户在浏览器里完成登录的时间不可控**。
- * 会话超时关闭后，浏览器才带着 ?code=…&state=… 回调回来 —— 旧实现因「当前无会话」或
- * 「state 与当前会话不符」直接丢弃，而那个授权码其实**仍然有效**（实测：回调晚到数分钟后
- * 仍能成功 exchange），于是用户看到「登录失败」却白跑一趟，只能重来。
- *
- * 安全边界不变：只接受**本进程生成过的** state（128 位随机，不可猜），故 CSRF 防护仍然成立；
- * 宽限表只是把「必须正在进行的会话」放宽为「近期由我们发起过的会话」。
- * 成功兑换后立即删除该 state（配合授权码本身的一次性语义，双重防重放）。
- */
 const lobsterIssuedStates = new Map();
 const LOBSTER_STATE_TTL_MS = 30 * 60 * 1000;
 
-/** 记录本次签发的 state（带 TTL 清理，防长期运行后 Map 无限增长） */
+
 function rememberLobsterState(state, sess) {
   const now = Date.now();
   for (const [k, v] of lobsterIssuedStates) {
@@ -2448,7 +2189,7 @@ function rememberLobsterState(state, sess) {
   lobsterIssuedStates.set(String(state), { sess, at: now });
 }
 
-/** 按 state 取回会话上下文（当前活动会话优先，其次宽限表） */
+
 function resolveLobsterSession(state) {
   const s = String(state || "");
   if (!s) return null;
@@ -2464,8 +2205,6 @@ function resolveLobsterSession(state) {
   return { sess: hit.sess, live: false };
 }
 
-/**
- * 授权码换令牌：POST /api/auth/exchange（body 带 keyfrom 载荷，无需 Bearer） */
 async function exchangeLobsterAuthCode(code, sess) {
   const c = lobsterCfg();
   const body = JSON.stringify({
@@ -2489,14 +2228,12 @@ async function exchangeLobsterAuthCode(code, sess) {
   const code0 = Number((r.data && r.data.code) ?? (r.ok ? 0 : -1));
   const d = (r.data && (r.data.data || r.data)) || null;
   const token = d && (d.accessToken || d.access_token);
-  // token 必须是**非空字符串**：String(undefined) 会得到字面量 "undefined"（truthy），
-  // 能穿过 `&& token` 判定并被当作有效凭据落库（实测踩到：空凭据入池、uid 全空）
+
+
   if (r.ok && code0 === 0 && typeof token === "string" && token.trim()) {
     const user = (d && d.user) || {};
     const expiresIn = Number(d.expiresIn || d.expires_in) || 0;
-    // uid 口径（按优先级，**绝不用 yid**）：user.userId（数字 uid）> user.id > JWT sub/uid。
-    // yid 实测是 "urs-phoneyd.<hash>@163.com" 形态的**邮箱标识**，不是 uid——
-    // 拿它当 uid 会污染号池去重与排序（同一账号被判成不同号、反复登录生成重复行）。
+
     const uid = resolveLobsterUid(user, token);
     return {
       ok: true,
@@ -2506,8 +2243,8 @@ async function exchangeLobsterAuthCode(code, sess) {
       uid,
       name: String(user.nickname || user.name || ""),
       youdaoUserId: String(user.userId || ""),
-      // exchange 响应自带 quota（实测含 freeCreditsRemaining / freeCreditsUsed）——顺手带回，
-      // 调用方可选用于首屏余额，省一次查询
+
+
       quota: (d && d.quota) || null,
     };
   }
@@ -2517,13 +2254,9 @@ async function exchangeLobsterAuthCode(code, sess) {
   };
 }
 
-/** 落库：同渠道同 uid 已存在则更新凭据（重复登录/回调重放不产生重复行）。
- *  meta 存 uuid/keyfrom（刷新令牌时服务端要求回传），缺失会导致 refresh 被拒 */
 function saveLobsterAccount(ex, sess) {
   const uid = String(ex.uid || "").trim();
-  // uid 缺失一律拒绝落库：空 uid 会让去重查找（find(a => a.uid === uid)）恒不命中，
-  // 同一账号反复登录生成重复行；credit_first 排序也会把空 uid 当独立号参与调度。
-  // 实测踩到过：授权码被重复消费时 exchange 返回 200 但 user 为空，脏记录就这样进了号池。
+
   if (!uid) return { ok: false, message: "授权码换取成功但未能解析账号 uid，已拒绝入池（请重新登录）" };
   const existing = store.listAccounts("lobster").find((a) => a.uid === uid);
   const meta = {
@@ -2557,11 +2290,6 @@ function saveLobsterAccount(ex, sess) {
   return { ok: true, id, uid };
 }
 
-/**
- * LobsterAI 回环 OAuth：起本地回调服务器，把官方登录页交给系统浏览器打开，
- * 登录完成后回调 http://127.0.0.1:<port>/auth/callback?code=…&state=…，就地换令牌入池。
- * 与 Trae 流程同构（都走 listenLoopback + 回环 HTTP 回调），差别只在换令牌的端点与 body。
- */
 async function beginLobsterOAuth(channel, onDone) {
   const c = lobsterCfg();
   const state = crypto.randomBytes(16).toString("hex");
@@ -2582,7 +2310,7 @@ async function beginLobsterOAuth(channel, onDone) {
 
   const handleLobsterCallback = async (q, res) => {
     const session = oauthSession;
-    // 官方页主动报错（优先判定，与会话是否还在无关）
+
     const errParam = q.get("error") || q.get("error_code") || q.get("errorCode");
     if (errParam) {
       const desc = q.get("error_description") || q.get("message") || "";
@@ -2594,12 +2322,12 @@ async function beginLobsterOAuth(channel, onDone) {
       finishOAuth({ ok: false, message: msg });
       return;
     }
-    // state 解析：**当前活动会话优先，其次已签发宽限表**。
-    // 放宽的原因见 lobsterIssuedStates 注释（会话超时后回调才到，授权码仍然有效）。
+
+
     const gotState = q.get("state");
     const resolved = resolveLobsterSession(gotState);
     if (!resolved) {
-      // state 缺失或不认识：既非本次活动、也不在宽限表内 → 按外来请求拒绝（CSRF 防护）
+
       const msg = gotState
         ? "state 校验不通过（非本应用发起的授权回调，或已超过 30 分钟宽限期）"
         : "回调缺少 state 参数，拒绝处理（无法确认是本应用发起的授权）";
@@ -2612,7 +2340,7 @@ async function beginLobsterOAuth(channel, onDone) {
     const sess = resolved.sess;
     const code = q.get("code") || q.get("authCode") || q.get("auth_code");
     if (!code) {
-      // 登录前官方可能先空参探测回调可达性：挂起等待，绝不能按失败处理
+
       if (res) res.end(PENDING_PAGE);
       return;
     }
@@ -2620,15 +2348,13 @@ async function beginLobsterOAuth(channel, onDone) {
       const ex = await exchangeLobsterAuthCode(code, sess);
       if (!ex.ok) throw new Error(ex.message);
       const r = saveLobsterAccount(ex, sess);
-      // saveLobsterAccount 在 uid 解析失败时返回 ok:false（不落脏记录）——如实回报，
-      // 不能当成成功（否则用户看到「登录成功」而号池里什么都没有）
+
+
       if (!r.ok) throw new Error(r.message);
-      // 兑换成功即作废该 state（配合授权码一次性语义，双重防重放）
+
       if (gotState) lobsterIssuedStates.delete(String(gotState));
       if (res) res.end(OK_PAGE("登录成功，已加入 LobsterAI 号池，可关闭本页"));
-      // 晚到的回调（宽限表命中 = 原会话已超时/结束）：onDone 消费者已不存在，
-      // 只落库不再通知——入口捕获的全局 oauthSession 可能是**另一渠道正在进行中**
-      // 的新登录，把旧回调的成功结果经它回给前端会串结果
+
       if (resolved.live) finishOAuth({ ok: true, id: r.id, uid: r.uid });
     } catch (e) {
       const msg = String((e && e.message) || e);
@@ -2645,11 +2371,9 @@ async function beginLobsterOAuth(channel, onDone) {
   }
   const callbackUrl = `http://127.0.0.1:${port}/auth/callback`;
   const portal = String(c.loginPortal || "https://lobsterai.youdao.com").replace(/\/+$/, "");
-  // 官方门户登录页：redirect_uri 必须是本机回环地址，否则官方拒绝
+
   const url = `${portal}/portal#/login?source=electron&redirect_uri=${encodeURIComponent(callbackUrl)}&state=${state}`;
 
-  // 登记本次签发的 state：会话超时后回调才到时，仍能凭此认出「这是我们发起的授权」
-  // 并完成兑换（否则授权码白费、用户得重来）。安全边界见 lobsterIssuedStates 注释。
   rememberLobsterState(state, sess);
 
   oauthSession = {
@@ -2661,8 +2385,8 @@ async function beginLobsterOAuth(channel, onDone) {
     callbackUrl,
     onDone,
     timer: setTimeout(() => finishOAuth({ ok: false, message: "登录超时（3 分钟）" }), OAUTH_TIMEOUT_MS),
-    // 手动粘贴回调地址兜底（浏览器没跳回回环地址、或会话已超时后想补交回调时用）。
-    // 不再要求「必须有进行中的会话」——state 若在宽限表内，晚到的回调同样能兑换。
+
+
     submit: async (rawInput) => {
       const q = parseCallbackInput(rawInput);
       if (!q) return { ok: false, message: "无法解析回调地址：请整段复制浏览器地址栏内容（需包含 code 与 state）" };
@@ -2678,30 +2402,11 @@ async function beginLobsterOAuth(channel, onDone) {
   return { ok: true, url, mode: "loopback", port, host: portal };
 }
 
-/**
- * ===== ModelScope（魔搭）OAuth 2.0 + OIDC =====
- *
- * 与其它渠道的本质差异：**没有客户端**，且官方提供完整的 OAuth 2.0 + OIDC
- * （元数据 /.well-known/openid-configuration 实测 200）。凭据链设计为双轨：
- *
- *   主路径 OAuth：动态注册（RFC 7591）拿 client_id/secret → 回环回调换 access/refresh
- *   兜底路径   ：用户自建 ms- 访问令牌（粘贴入池，见 saveModelScopeAccount）
- *
- * 实测关键约束（2026-10-06，全部真实调用验证）：
- *   ① POST /oauth/register 只需 {client_name, redirect_uris} 即返回 client_id/client_secret，
- *      **无需鉴权** → 可全自动注册，用户零操作（只需在授权页点一次「授权」）
- *   ② access_token 前缀 `ms_oauth`、475 字符、expires_in=2592000（30 天）
- *   ③ refresh_token **一次性轮换**：续期成功返回新 refresh，旧的再用得 invalid_grant
- *      → 续期后必须立即持久化新 refresh（否则下次续期失败）
- *   ④ OAuth 错误以 **HTTP 200 + body.error** 返回（invalid_grant / invalid_client 等）
- *      → 判成败必须查 body.error，绝不能只看 HTTP 状态码
- *   ⑤ scope 含 api-inference 时，OAuth token 可直接调 api-inference 与 magicubes（实测均 200）
- */
 function modelscopeCfg() {
   return rules.get("headers.json").modelscope || {};
 }
 
-/** 动态注册互联应用（RFC 7591）。返回 {ok, clientId, clientSecret, message} */
+
 async function registerModelScopeApp(redirectUri, name) {
   const c = modelscopeCfg();
   const body = JSON.stringify({
@@ -2723,11 +2428,6 @@ async function registerModelScopeApp(redirectUri, name) {
   return { ok: true, clientId: String(r.data.client_id), clientSecret: String(r.data.client_secret) };
 }
 
-/**
- * 授权码换令牌（POST /oauth/token，client_secret_post）。
- * ⚠ 上游 OAuth 错误以 **HTTP 200 + body.error** 返回——必须查 body.error，
- *   只看状态码会把 invalid_grant 误判为成功（本实现初版即踩此坑）。
- */
 async function exchangeModelScopeCode(code, sess) {
   const c = modelscopeCfg();
   const form = new URLSearchParams({
@@ -2743,14 +2443,14 @@ async function exchangeModelScopeCode(code, sess) {
     body: form,
   }).catch((e) => ({ ok: false, status: 0, data: null, message: String((e && e.message) || e) }));
   const d = r.data || {};
-  // 先查 body.error（OAuth 规范：错误体带 error / error_description）
+
   if (d.error) {
     return { ok: false, message: `换取令牌被拒：${d.error}${d.error_description ? "（" + d.error_description + "）" : ""}` };
   }
   if (!r.ok || !d.access_token) {
     return { ok: false, message: `换取令牌失败：HTTP ${r.status || 0}${r.message ? " " + r.message : ""}` };
   }
-  // 取身份：OAuth 场景用 userinfo.sub（最稳）；username 作展示名
+
   const ui = await adapters.httpJson(c.oauthUserinfoUrl, {
     method: "GET",
     headers: { authorization: `Bearer ${d.access_token}`, accept: "application/json", "user-agent": c.userAgent || "AgentHub" },
@@ -2768,7 +2468,7 @@ async function exchangeModelScopeCode(code, sess) {
   };
 }
 
-/** 令牌续期（refresh_token grant）。⚠ 一次性轮换：成功后必须把新 refresh 落库 */
+
 async function refreshModelScopeToken(clientId, clientSecret, refreshToken) {
   const c = modelscopeCfg();
   const form = new URLSearchParams({
@@ -2788,35 +2488,24 @@ async function refreshModelScopeToken(clientId, clientSecret, refreshToken) {
   return {
     ok: true,
     token: String(d.access_token),
-    // 轮换：新 refresh 可能缺省（部分实现复用旧的）——缺省时保留原值
+
     refreshToken: String(d.refresh_token || refreshToken),
     rotated: !!(d.refresh_token && d.refresh_token !== refreshToken),
     expiresAt: d.expires_in ? Date.now() + Number(d.expires_in) * 1000 : 0,
   };
 }
 
-/**
- * ModelScope 账号落库（双轨：OAuth 与粘贴令牌共用）。
- * @param {object} ex  {uid, token, refreshToken, expiresAt, name, scope, cookie}
- * @param {object} sess 会话信息（OAuth 时带 clientId/clientSecret；粘贴时为 null）
- * @param {string} source "oauth" | "paste"
- *
- * Cookie 落库说明：点赞与 daily_active 只在 Web 会话(Cookie)下生效，
- * 故 Cookie 与 OAuth 令牌**并存**（不是替代）。值经 config.encryptSecret（DPAPI）加密后
- * 存在 meta.msCookie，读取时由 store.accountSecrets 解密透传。
- * 更新已有账号时，若本次未采到 Cookie 则**保留原值**，不把已有的会话抹掉。
- */
 function saveModelScopeAccount(ex, sess, source) {
   const uid = String((ex && ex.uid) || "").trim();
-  // uid 缺失一律拒绝落库（与 LobsterAI 同款防线）：空 uid 会让去重查找恒不命中，
-  // 同账号反复登录生成重复行，credit_first 排序也会把它当独立号
+
+
   if (!uid) return { ok: false, message: "未能解析账号身份（uid），已拒绝入池" };
   const token = String((ex && ex.token) || "").trim();
   if (!token) return { ok: false, message: "凭据为空，已拒绝入池" };
   const cookie = String((ex && ex.cookie) || "").trim();
   const meta = {
-    // clientSecret 走 DPAPI 加密（msCookie 同款）：updateAccount 的 stripSensitiveMeta
-    // 会剥明文 secret 键，重复登录走更新路径时续期链会静默断裂
+
+
     ...(sess && sess.clientId
       ? { oauthClientId: sess.clientId, oauthClientSecret: sess.clientSecret ? config.encryptSecret(sess.clientSecret) : "" }
       : {}),
@@ -2827,7 +2516,7 @@ function saveModelScopeAccount(ex, sess, source) {
   if (cookie) meta.msCookie = config.encryptSecret(cookie);
   const existing = store.listAccounts("modelscope").find((a) => a.uid === uid);
   if (existing) {
-    // 未采到新 Cookie 时保留旧的（避免一次失败的采集把可用会话清空）
+
     const nextMeta = { ...(existing.meta || {}), ...meta };
     if (!cookie && existing.meta && existing.meta.msCookie) nextMeta.msCookie = existing.meta.msCookie;
     if (cookie) nextMeta.cookieAt = Date.now();
@@ -2856,12 +2545,12 @@ function saveModelScopeAccount(ex, sess, source) {
   return { ok: true, id, uid, updated: false, hasCookie: !!cookie };
 }
 
-/** 粘贴 ms- 访问令牌入池：先校验令牌有效（users/me），再取 uid（username）落库 */
+
 async function importModelScopeToken(token) {
   const c = modelscopeCfg();
   const tk = String(token || "").trim();
   if (!tk) return { ok: false, message: "令牌为空" };
-  // 令牌形态校验：OAuth 令牌（ms_oauth…）不应走粘贴路径（缺 client 信息无法续期）
+
   if (tk.startsWith(String(c.oauthTokenPrefix || "ms_oauth"))) {
     return { ok: false, message: "这是 OAuth 访问令牌，请改用「OAuth 登录」（粘贴路径需 ms- 开头的访问令牌）" };
   }
@@ -2883,7 +2572,7 @@ async function importModelScopeToken(token) {
   const d = r.data.data || r.data;
   const uid = String(d.username || d.userName || "").trim();
   if (!uid) return { ok: false, message: "令牌有效但未能取到用户名，无法作为号池标识（已拒绝入池）" };
-  // 余额探针：顺带发现「未绑定阿里云」这一推理前置门槛（如实提示，不阻断入池）
+
   let warn = "";
   const bal = await adapters.httpJson(`${base}${c.balancePath}`, {
     method: "GET",
@@ -2900,32 +2589,16 @@ async function importModelScopeToken(token) {
   return { ok: true, id: saved.id, uid, updated: saved.updated, message: warn ? "令牌有效，已入池" + warn : "令牌有效，已入池" };
 }
 
-/**
- * ModelScope OAuth：动态注册互联应用 → 回环服务器 → **应用内授权窗**（顺带采集 Web 会话 Cookie）
- * → 回调换 OAuth 令牌 → 落库（OAuth 令牌 + Cookie 双凭据）。
- *
- * 为什么用应用内窗口而不是系统浏览器（与其它渠道的关键差异）：
- *   魔搭把端点分成两族且**严格互斥**（实测穷尽四条路径）：
- *     「OAuth 可用族」推理 /v1/chat + 魔粒 /openapi/v1/*
- *     「仅 Cookie/ms- 可用族」点赞 /api/v1/mcpServers/* + 令牌管理 /api/v1/users/tokens*
- *   且 ms- 令牌能点赞但不触发 daily_active（实测注释：只有 Web 会话才触发日活）。
- *   ⇒ **Cookie 是唯一同时覆盖「点赞」与「日活」的凭据**。
- *   授权窗用独立 partition，登录后 Cookie 就在该 partition 的 jar 里——直接读走即可，
- *   用户仍然只需点一次「授权」，体验与其它渠道一致。
- *
- * 无窗口能力时（helpers.openAuthWindow 缺失）自动降级为系统浏览器 + 回环回调：
- * 仍能拿到 OAuth 令牌（推理可用），只是缺 Cookie（点赞/日活不可用，签到会如实提示）。
- */
 async function beginModelScopeOAuth(channel, onDone, helpers) {
   const c = modelscopeCfg();
   const state = crypto.randomBytes(16).toString("hex");
   const openWindow = helpers && helpers.openAuthWindow;
-  // 采到的 Cookie（授权窗回调后填入；无窗口时为 ""）
+
   let capturedCookie = "";
   let authWin = null;
   const server = http.createServer((req, res) => {
-    // 回调页是完整 HTML（含中文）：显式带 charset 响应头，与页面内 <meta charset> 双保险，
-    // 防中文环境浏览器按 GBK 解码 UTF-8 字节出乱码（Trae 回环同款修复）
+
+
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     const u = new URL(req.url || "/", "http://127.0.0.1");
     if (u.pathname !== "/oauth/callback" && u.pathname !== "/auth/callback") {
@@ -2937,7 +2610,7 @@ async function beginModelScopeOAuth(channel, onDone, helpers) {
   });
 
   const handleCallback = async (q, res) => {
-    // 官方页主动报错（优先判定）
+
     const errParam = q.get("error") || q.get("error_code");
     if (errParam) {
       const desc = q.get("error_description") || q.get("message") || "";
@@ -2945,7 +2618,7 @@ async function beginModelScopeOAuth(channel, onDone, helpers) {
       endPageThenFinish(res, 400, ERR_PAGE(msg), { ok: false, message: msg });
       return;
     }
-    // CSRF：state 必须与本次会话一致
+
     const gotState = q.get("state");
     const session = oauthSession;
     if (!session || !gotState || String(gotState) !== String(session.state)) {
@@ -2955,15 +2628,15 @@ async function beginModelScopeOAuth(channel, onDone, helpers) {
     }
     const code = q.get("code");
     if (!code) {
-      // 登录前官方可能先空参探测回调可达性：挂起等待，不能按失败处理
+
       if (res) res.end(PENDING_PAGE);
       return;
     }
     try {
       const ex = await exchangeModelScopeCode(code, session.sess);
       if (!ex.ok) throw new Error(ex.message);
-      // 采 Cookie（此刻授权窗会话已建立）：失败不阻断入池——OAuth 令牌已足以推理，
-      // 只是点赞/日活不可用；checkin 会据此如实提示用户重新授权
+
+
       if (!capturedCookie && authWin && typeof authWin.collectCookie === "function") {
         capturedCookie = await authWin.collectCookie(c.cookieDomains || ["modelscope.cn"]).catch(() => "");
       }
@@ -2984,10 +2657,10 @@ async function beginModelScopeOAuth(channel, onDone, helpers) {
     return { ok: false, message: `回环端口监听失败：${(e && e.message) || e}` };
   }
   const callbackUrl = `http://127.0.0.1:${port}/oauth/callback`;
-  // 动态注册（RFC 7591）：只需 client_name + redirect_uris
+
   const reg = await registerModelScopeApp(callbackUrl, "AgentHub");
   if (!reg.ok) {
-    try { server.close(); } catch { /* */ }
+    try { server.close(); } catch {   }
     return { ok: false, message: reg.message };
   }
   const url = `${c.oauthAuthorizeUrl}?response_type=code&client_id=${encodeURIComponent(reg.clientId)}` +
@@ -3010,27 +2683,27 @@ async function beginModelScopeOAuth(channel, onDone, helpers) {
     },
   };
 
-  // 优先应用内窗口（能采 Cookie）；无该能力则回退系统浏览器
+
   if (typeof openWindow === "function") {
     const opened = openWindow({
       title: "ModelScope（魔搭）· 官方授权登录",
       url,
-      // ModelScope 走回环回调，不需要深链捕获；onCaptured 仅为接口一致性
+
       onCaptured: () => {},
       onClosed: () => {
         if (oauthSession && oauthSession.channel === channel) finishOAuth({ ok: false, message: "已关闭授权窗口，登录未完成" });
       },
     });
     if (!opened || opened.ok === false) {
-      try { server.close(); } catch { /* */ }
+      try { server.close(); } catch {   }
       const msg = (opened && opened.message) || "授权窗口创建失败";
       return { ok: false, message: msg };
     }
     authWin = opened;
     oauthSession.closeWindow = opened.close || null;
     oauthSession.attachCancel = () => {
-      try { if (opened.close) opened.close(); } catch { /* 已关 */ }
-      try { server.close(); } catch { /* 已关 */ }
+      try { if (opened.close) opened.close(); } catch {   }
+      try { server.close(); } catch {   }
     };
     return { ok: true, mode: "window", host: "www.modelscope.cn" };
   }
@@ -3038,14 +2711,11 @@ async function beginModelScopeOAuth(channel, onDone, helpers) {
   return { ok: true, url, mode: "loopback", port, host: "www.modelscope.cn" };
 }
 
-// ===== AutoClaw 登录：国内版手机验证码（IPC 两跳直调）+ 国际版回环 OAuth =====
-
-/** AutoClaw 配置（headers.json.autoclaw / autoclaw_intl） */
 function autoclawCfg(channel) {
   return (rules.get("headers.json") || {})[channel] || {};
 }
 
-/** AutoClaw 登录结果落库（SMS / OAuth 共用）：uid 优先取协议返回，缺了从 JWT 解。 */
+
 async function saveAutoclawAccount(channel, cred, deviceId) {
   const autoclawLogin = require("./autoclaw/login.cjs");
   const credentials = require("./autoclaw/credentials.cjs");
@@ -3053,7 +2723,7 @@ async function saveAutoclawAccount(channel, cred, deviceId) {
   const token = String(cred.token || "");
   const uid = String(cred.userId || credentials.uidFromToken(token) || "").trim();
   if (!uid) throw new Error("登录成功但取不到账号 uid（token 不是 JWT 且上游未返回 user_id），请重试");
-  // best-effort 邮箱回填（user-profile；拿不到不阻断）
+
   const email = await autoclawLogin.fetchUserEmail({ cfg: c, httpJson: adapters.httpJson, token, deviceId }).catch(() => "");
   const name = String(cred.userName || cred.name || email || (cred.phoneTail ? `手机 ${cred.phoneTail}` : "")).trim();
   const expiresAt = (() => {
@@ -3087,13 +2757,6 @@ async function saveAutoclawAccount(channel, cred, deviceId) {
   return { id, uid, updated: false };
 }
 
-/**
- * AutoClaw 国际版 OAuth（Zai / Google）：回环监听 + 三跳协议。
- * 与 lobster 回环模式的关键差异：回调地址**必须**落在 z.ai 给官方客户端登记的
- * 四个 loopback 端口之一（localhost + /auth/callback-<vendor>，127.0.0.1 与其它端口
- * 一律 Redirect URI not registered），故逐个试端口而非首选+随机兜底。
- * 前置：前端已跑完阿里云滑块（captchaVerifyParam 由 IPC 传入），验证码阶段不占本会话。
- */
 const AUTOCLAW_CALLBACK_PORTS = [18432, 19654, 19723, 53699];
 
 async function beginAutoClawOauth(channel, onDone, opts) {
@@ -3105,18 +2768,13 @@ async function beginAutoClawOauth(channel, onDone, opts) {
     return { ok: false, message: "缺少风控验证参数，请先完成滑块验证再发起登录" };
   }
 
-  // 窗口期守卫（审查加固）：server.listen 在本函数首个 await 之前就已生效，而 started /
-  // handleCallback 要等 oauthStart 返回后才就绪。若此刻有请求到达（上一轮残留页预取、
-  // 手动刷新旧回调页），直接进 handleCallback 会踩 const 的 TDZ（ReferenceError），
-  // 该异常在 HTTP 回调栈内抛出、逃逸出 .catch → 未捕获异常 → 主进程退出。
-  // 故在回调入口挡掉「尚未就绪」的请求，并把 handleCallback 提升为函数声明消除 TDZ。
   let started = null;
   const server = http.createServer((req, res) => {
     if (!started) {
-      try { res.statusCode = 503; res.end("initializing"); } catch { /* 连接已断 */ }
+      try { res.statusCode = 503; res.end("initializing"); } catch {   }
       return;
     }
-    Promise.resolve().then(() => handleCallback(req, res)).catch(() => { /* 回调处理异常已在内部落页 */ });
+    Promise.resolve().then(() => handleCallback(req, res)).catch(() => {   });
   });
   let port = 0;
   for (const p of AUTOCLAW_CALLBACK_PORTS) {
@@ -3133,18 +2791,13 @@ async function beginAutoClawOauth(channel, onDone, opts) {
   const deviceId = autoclawLogin.newDeviceId();
   const navigateUri = `http://localhost:${port}${autoclawLogin.oauthPaths(c, vendor).callback}`;
 
-  // 会话必须在任何 await 之前挂上（审查加固）：server 此刻已 listen，若等 oauthStart 返回才赋值，
-  // 窗口期内 cancelOAuth() 看不到这个 server（不关连接、无超时收尾），beginOAuth 顶部的
-  // 「已有进行中的登录」守卫也失效 → 回环 server 泄漏 / 双 server 并存。
   oauthSession = {
     mode: "loopback",
     channel,
     server,
     onDone,
     timer: setTimeout(() => finishOAuth({ ok: false, message: "登录超时（3 分钟），请重新发起" }), OAUTH_TIMEOUT_MS),
-    // 浏览器没跳回回环地址时的兜底：整段粘贴回调地址（与 lobster 同款 submit 语义）。
-    // 必须如实返回 handleCallback 的结果——原先无条件 ok:true 会在路径校验失败时「假成功」，
-    // 用户以为已登录而会话其实悬挂到超时。
+
     submit: async (rawInput) => {
       if (!started) return { ok: false, message: "授权页尚未就绪，请稍候再试" };
       const q = parseCallbackInput(rawInput);
@@ -3157,21 +2810,21 @@ async function beginAutoClawOauth(channel, onDone, opts) {
 
   started = await autoclawLogin.oauthStart({ cfg: c, httpJson: adapters.httpJson, vendor, captchaVerifyParam, navigateUri, deviceId });
   if (!started.ok) {
-    // 统一收尾：关 server + 清 timer + 清会话（原先只 close server，靠会话尚未赋值「恰好」没泄漏 timer）
+
     finishOAuth({ ok: false, message: started.message });
     return { ok: false, message: started.message };
   }
-  // 会话可能在 await 期间被取消/超时收尾（finishOAuth 已关 server）：本次发起已作废，
-  // 不能再返回 url，否则前端会打开一个注定失败的授权页
+
+
   if (!oauthSession || oauthSession.server !== server) {
     return { ok: false, message: "登录已取消或超时，请重新发起" };
   }
 
   async function handleCallback(req, res, opts) {
-    const writeRes = (fn) => { if (res) { try { fn(); } catch { /* 连接已断 */ } } };
+    const writeRes = (fn) => { if (res) { try { fn(); } catch {   } } };
     const u = new URL(req.url || "/", "http://localhost");
-    // submit 兜底路径只有查询串（无 pathname 可校验），显式跳过路径校验；真实 HTTP 回调仍严格校验，
-    // 否则「粘贴回调地址」必然被判 404（`new URL("?code=..").pathname === "/"`）而静默失败
+
+
     const viaSubmit = !!(opts && opts.viaSubmit);
     if (!viaSubmit && u.pathname !== started.callbackPath) {
       writeRes(() => { res.statusCode = 404; res.end("not found"); });
@@ -3186,11 +2839,9 @@ async function beginAutoClawOauth(channel, onDone, opts) {
       return { ok: false, message: msg };
     }
     const code = q.get("code");
-    if (!code) { writeRes(() => res.end(PENDING_PAGE)); return { ok: false, message: "回调地址缺少 code 参数（授权码）" }; } // 官方页登录前可能空参探测回调可达性
+    if (!code) { writeRes(() => res.end(PENDING_PAGE)); return { ok: false, message: "回调地址缺少 code 参数（授权码）" }; }
     const state = q.get("state") || "";
-    // ⚠ 本渠道无本机 state 锚点：授权地址（oauth_url）由上游生成，oauthStart 不下发
-    // state、回调也无法与本机比对（Trae/ModelScope/Lobster 是本机生成 state 才能强校验）。
-    // CSRF 面靠「回环端口 + 一次性授权码」兜底，与原型一致，勿仿照其他渠道强校验。
+
     try {
       const ex = await autoclawLogin.oauthExchange({ cfg: c, httpJson: adapters.httpJson, vendor, deviceId, code, state, navigateUri });
       if (!ex.ok) throw new Error(ex.message);
@@ -3209,10 +2860,6 @@ async function beginAutoClawOauth(channel, onDone, opts) {
   return { ok: true, url: started.oauthUrl, mode: "loopback", port };
 }
 
-/**
- * 开始 OAuth：按渠道选流程
- * @returns {Promise<{ok:boolean,url?:string,message?:string,mode?:string}>} url 由主进程 shell.openExternal 打开
- */
 async function beginOAuth(channel, onDone, helpers, opts) {
   const ch = String(channel || "trae");
   if (oauthSession) throw new Error("已有进行中的登录，请先完成或取消");
@@ -3223,21 +2870,21 @@ async function beginOAuth(channel, onDone, helpers, opts) {
   if (ch === "trae") return beginTraeOAuth(ch, onDone);
   if (ch === "zcode") return beginZcodeOAuth(ch, onDone);
   if (ch === "qoder" || ch === "qoder_intl") return beginQoderOAuth(ch, onDone);
-  // Cline 双池：WorkOS 设备授权（显示用户码 + 浏览器确认，无本地回调端口，少一处失败面）
+
   if (ch === "cline_free" || ch === "cline_pass") return beginClineOAuth(ch, onDone);
-  // Accio 双区：OAuth 2.0 授权码 + PKCE（S256），回环回调（见 beginAccioOAuth）
+
   if (ch === "accio" || ch === "accio_cn") return beginAccioOAuth(ch, onDone);
-  // CodeArts：OAuth + PKCE（SHA-256）+ DPoP，回环回调（见 beginCodeArtsOAuth）
+
   if (ch === "codearts") return beginCodeArtsOAuth(ch, onDone);
-  // AutoClaw 国际版：前端先跑完阿里云滑块（captchaVerifyParam 经 IPC 传入）再进本流程
+
   if (ch === "autoclaw_intl") return beginAutoClawOauth(ch, onDone, opts);
-  // AutoClaw 国内版：官方主登录是手机验证码（IPC 两跳直调，不走 oauthSession）；
-  // 落到 WorkBuddy 兜底会拉起错误的登录页（渠道串味），必须显式挡住
+
+
   if (ch === "autoclaw") {
     throw new Error("AutoClaw 国内版不支持网页登录：请用「手机验证码登录」或「从本机软件导入」");
   }
-  // 没有 OAuth 流程的渠道（CatPaw：凭据是桌面端会话 Cookie 值）必须显式挡住——
-  // 落到下面的 WorkBuddy 兜底会拉起**错误的**登录页并轮询它的端点（渠道串味）
+
+
   if (ch === "catpaw") {
     throw new Error("CatPaw 不支持 OAuth 登录：请先在 CatPaw 客户端登录，再用「从本机软件导入」读取登录态（或粘贴登录态 JSON）");
   }
@@ -3247,19 +2894,6 @@ async function beginOAuth(channel, onDone, helpers, opts) {
   return beginWorkBuddyOAuth(ch, onDone);
 }
 
-/**
- * LobsterAI 回调补交（**不要求存在活动会话**）。
- *
- * 与 beginLobsterOAuth 内的 submit 的区别：那条路径绑定在活动会话上，会话超时即失效；
- * 本函数只依赖 state 宽限表，供「用户登录很慢、回调在会话关闭后才拿到」的场景补交。
- * 安全边界相同：state 必须是本进程生成过的（128 位随机 + 30 分钟 TTL）。
- *
- * 注意：本路径**不经过 beginOAuth 的 onDone**，故编排层（index.cjs）需要在拿到 ok:true
- * 后自行补跑「刷新余额 + 自动签到」，否则新入池账号会停在 credits=0 / creditsAt=0，
- * 被 credit_first 策略误判为最末位（实测踩到）。
- *
- * @returns {Promise<{ok:boolean,message?:string,uid?:string,id?:string}>}
- */
 async function submitLobsterCallback(input) {
   const q = parseCallbackInput(input);
   if (!q) return { ok: false, message: "无法解析回调地址：请整段复制浏览器地址栏内容（需包含 code 与 state）" };
@@ -3275,15 +2909,15 @@ async function submitLobsterCallback(input) {
   if (!ex.ok) return { ok: false, message: ex.message };
   const r = saveLobsterAccount(ex, resolved.sess);
   if (!r.ok) return { ok: false, message: r.message };
-  // 兑换成功即作废该 state（配合授权码一次性语义，双重防重放）
+
   lobsterIssuedStates.delete(String(state));
   return { ok: true, uid: r.uid, id: r.id, message: "已补交回调，账号已入池" };
 }
 
-/** 手动提交回调地址（浏览器没跳回回环地址时的兜底路径） */
+
 async function submitCallbackUrl(input, channel) {
   const session = oauthSession;
-  // LobsterAI 特例：允许无活动会话时凭 state 宽限表补交（会话超时后回调才到的场景）
+
   if (!session) {
     if (String(channel || "") === "lobster") return submitLobsterCallback(input);
     return { ok: false, message: "当前没有进行中的登录" };
@@ -3301,24 +2935,17 @@ function cancelOAuth() {
   if (session.server) {
     try {
       session.server.close();
-    } catch { /* 已关 */ }
+    } catch {   }
   }
   if (typeof session.attachCancel === "function") {
-    try { session.attachCancel({ ok: false, cancelled: true }); } catch { /* 已关 */ }
+    try { session.attachCancel({ ok: false, cancelled: true }); } catch {   }
   }
   return true;
 }
 
-// ===== Accio 双区：OAuth 2.0 授权码 + PKCE（S256），回环回调 =====
-//
-// 授权页在 {loginBase}/login（国际版 www.accio.com / 国内版 www.accio-ai.com），回调把
-// ?code=…&state=… 拼到 return_url 跳回本机 loopback。state + code_verifier 双闸在 accio/oauth.cjs
-// 的 pending 表（内存态、不落盘）。token 不走 Authorization 头（Accio 特有）。
-
-// 回调路径由发起方随授权请求带上（登录页只把 code/state 拼回来），故可用别家不会撞的名字
 const ACCIO_CALLBACK_PATH = "/auth/callback-accio";
 
-/** 落库：同渠道同 uid 已存在则更新凭据；uid 缺失时退回凭证指纹，保证同一串凭证重复添加命中同一条 */
+
 function saveAccioAccount(channel, ex) {
   const token = String(ex.token || "").trim();
   if (!token) return { ok: false, message: "登录结果缺少 accessToken" };
@@ -3356,7 +2983,7 @@ async function beginAccioOAuth(channel, onDone) {
   if (!accioAdapter || typeof accioAdapter.beginOAuth !== "function") {
     return { ok: false, message: `渠道 ${channel} 未实现 OAuth 登录` };
   }
-  // 浏览器回调与「手动粘贴回调地址」两条入口共用这一步：换码 + 落库
+
   const settle = async (input) => {
     const r = await accioAdapter.submitCallbackUrl(input);
     const saved = saveAccioAccount(channel, r);
@@ -3377,7 +3004,7 @@ async function beginAccioOAuth(channel, onDone) {
       endPageThenFinish(res, 400, ERR_PAGE(`登录失败：${msg}`), { ok: false, message: msg });
       return;
     }
-    // 授权页在用户登录前会空参探测回调地址可达性：回挂起页继续等，按失败收尾会把这一轮登录提前作废
+
     if (!u.searchParams.get("code")) {
       res.end(PENDING_PAGE);
       return;
@@ -3398,9 +3025,9 @@ async function beginAccioOAuth(channel, onDone) {
   } catch (e) {
     return { ok: false, message: `回环端口监听失败：${(e && e.message) || e}` };
   }
-  // redirectUri 必须与授权时逐字相同（oauth.cjs 跟着 pending 原样回传）
+
   const returnUrl = `http://127.0.0.1:${port}${ACCIO_CALLBACK_PATH}`;
-  const begun = await accioAdapter.beginOAuth(returnUrl); // { authUrl, state }
+  const begun = await accioAdapter.beginOAuth(returnUrl);
   oauthSession = {
     mode: "loopback",
     channel,
@@ -3421,18 +3048,6 @@ async function beginAccioOAuth(channel, onDone) {
   return { ok: true, url: begun.authUrl, mode: "loopback" };
 }
 
-// ===== CodeArts：OAuth + PKCE（SHA-256）+ DPoP，回环回调 =====
-//
-// 与 Accio 同构（都走 listenLoopback + 回环回调），差别在：授权页是 portal 拼的
-// 127.0.0.1:<port>/oauth/callback（路径我们不能改）；challenge 方法名是 SHA-256（不是 S256）；
-// 换码与续期都要 DPoP proof + 当初登录的 code_verifier + DPoP 私钥（凭据是一整块）。
-
-// portal 的两次回调：第一趟只带 secret + redirect（要求 307 跳到它给的地址，不跳就没有第二趟），
-// 第二趟才带 code；路径与参数名都由它定（路径见 codearts/oauth.cjs 的 CALLBACK_PATH）。
-
-/** 回调要求的跳转目的地来自免鉴权路由的查询参数：不校验等于把网关做成开放重定向
- *  （还挂着华为云登录这一跳的品牌信任）。按解析后的 host 判定，字符串前缀能被
- *  `huaweicloud.com.evil.tld` 这类写法骗过。 */
 function trustedCodeArtsRedirect(raw) {
   try {
     const u = new URL(String(raw || ""));
@@ -3443,10 +3058,6 @@ function trustedCodeArtsRedirect(raw) {
   }
 }
 
-/** 落库：凭据是**一整块**（AK/SK/STS + refresh_token + DPoP 私钥与 PKCE verifier），
- *  少一半就续不回来。store 只有 token/refreshToken 两个加密列，故整块 JSON 走 token 列
- *  （与 zcode 同款处置：列本身由 store 加密落盘），refresh_token 另存 refresh 列，
- *  供号池同步按通用键搬运。 */
 function saveCodeArtsAccount(cred, context) {
   const accessKeyId = String((cred && cred.accessKeyId) || "").trim();
   if (!accessKeyId) return { ok: false, message: "登录结果缺少 accessKeyId" };
@@ -3494,20 +3105,20 @@ function saveCodeArtsAccount(cred, context) {
 async function beginCodeArtsOAuth(channel, onDone) {
   const codeartsDpop = require("./codearts/dpop.cjs");
   const codeartsOauth = require("./codearts/oauth.cjs");
-  // 登录发起时生成 DPoP 密钥对 + PKCE verifier（凭据是一整块，少一半就是死的）
+
   const dpopKeyPair = codeartsDpop.generateKeyPair();
   const codeVerifier = crypto.randomBytes(32).toString("base64url");
   const codeChallenge = crypto.createHash("sha256").update(codeVerifier).digest("base64url");
   const state = crypto.randomBytes(16).toString("hex");
   const context = { dpop_key_pair: dpopKeyPair, code_verifier: codeVerifier };
 
-  // 换码 + 落库：浏览器回调与「手动粘贴回调地址」两条入口共用
+
   const settle = async (params) => {
     const code = String(params.get("code") || "").trim();
     const gotState = String(params.get("state") || "").trim();
     if (!code) return { ok: false, message: "回调没有携带授权码" };
-    // portal 实测可能只带回 code、不带任何配对信息；同时只允许一轮登录在进行，
-    // 故 state 缺省时按当前这一轮换码，带了就必须逐字对上（否则是别人的回调打进来）
+
+
     if (gotState && gotState !== state) return { ok: false, message: "state 校验不通过（非本应用发起的授权回调）" };
     const cred = await codeartsOauth.exchangeAuthorizationCode(code, redirectUri, context);
     const saved = saveCodeArtsAccount(
@@ -3536,7 +3147,7 @@ async function beginCodeArtsOAuth(channel, onDone) {
       return;
     }
     const handle = (params) => {
-      // 第一趟：portal 只带 secret + redirect，要求原样跳出去——不跳，链路停在半路，永远等不到 code
+
       if (!params.get("code") && params.get("secret")) {
         const redirect = String(params.get("redirect") || "").trim();
         if (!redirect) {
@@ -3565,7 +3176,7 @@ async function beginCodeArtsOAuth(channel, onDone) {
         });
     };
     if (req.method === "POST") {
-      // 某些链路上游把 code 放在表单体里送回来，只收 GET 会在那种链路上永远等不到码
+
       let body = "";
       req.on("data", (chunk) => {
         body += chunk;
@@ -3612,10 +3223,6 @@ async function beginCodeArtsOAuth(channel, onDone) {
   return { ok: true, url: authUrl, mode: "loopback" };
 }
 
-// ===== Loomy（讯飞）：手机验证码登录（IPC 两跳直调，不走 oauthSession）=====
-//
-// 发码返回 msgid 由前端随登录请求带回（网关不替用户保存这个中间态）；验码成功拿到 session
-// （14 天、无续期接口）。短信登录不走 oauthSession（与 AutoClaw 国内版同口径）。
 async function loomySendCode(phone) {
   const loomyLogin = require("./loomy/login.cjs");
   return loomyLogin.sendCode(phone);
@@ -3659,10 +3266,10 @@ module.exports = {
   submitCallbackUrl,
   submitLobsterCallback,
   resolveLobsterUid,
-  // AutoClaw：扫描/落库供自测与 SMS IPC 直调
+
   scanAutoclaw,
   saveAutoclawAccount,
-  // ModelScope（魔搭）：OAuth 主路径 + 粘贴令牌兜底 + 续期
+
   beginModelScopeOAuth,
   registerModelScopeApp,
   exchangeModelScopeCode,
@@ -3670,11 +3277,11 @@ module.exports = {
   saveModelScopeAccount,
   importModelScopeToken,
   cancelOAuth,
-  // Accio 双区：OAuth 登录（begin 由 beginOAuth 分派）+ 落库
+
   saveAccioAccount,
-  // CodeArts：OAuth 登录（begin 由 beginOAuth 分派）+ 落库
+
   saveCodeArtsAccount,
-  // Loomy（讯飞）：手机验证码登录两跳（IPC 直调，不走 oauthSession）
+
   loomySendCode,
   loomyLoginWithCode,
   bindRaccoonDevice,

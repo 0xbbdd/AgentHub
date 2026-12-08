@@ -8,22 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · CodeArts OAuth 令牌端点：授权码换凭据、refresh token 续凭据
-//
-// 两次调用（首登与续期）打同一个端点、同一个 client_id，差别只在 grant_type 与 body 里那几个字段；
-// 更要紧的是两次都要出示 DPoP proof 与 PKCE verifier —— 这正是「长期那一半」（OAuthContext：
-// dpop 密钥对 + code_verifier）必须在手的原因。
-//
-// 请求形状三条都不能省：
-//   * Content-Type: application/x-www-form-urlencoded，body 是表单不是 JSON；
-//   * DPoP: <proof>，proof 的 htm / htu 必须与本次请求逐字一致；
-//   * client_id = vscode-codebot，code_verifier = 首次登录生成的那个。
-//
-// 续期为什么也要 verifier：上游把 refresh_token 绑在「当初那次授权的 PKCE 上下文」上，
-// 只带 refresh token 会被拒，所以迁移凭据时少搬一半就是死的。
-//
-// 错误体里可能回显我们发过去的东西（refresh_token / PKCE verifier），这个端点的错误会一路冒到
-// 客户端与日志，所以出站错误体先过一遍脱敏（把这次真的发出去的值逐个盖掉）。
+
 "use strict";
 
 const dpop = require("./dpop.cjs");
@@ -33,7 +18,7 @@ const CLIENT_ID = "vscode-codebot";
 const TOKEN_URL = "https://sts.cn-north-4.myhuaweicloud.com/v1/oauth2/tokens";
 const WEB_LOGIN_BASE = "https://codearts.huaweicloud.com";
 const CALLBACK_PATH = "/oauth/callback";
-// portal 只认这一种 challenge 方法名（不是 OAuth 标准的 S256）
+
 const PKCE_METHOD = "SHA-256";
 const REQUEST_TIMEOUT_MS = 30000;
 
@@ -41,18 +26,18 @@ function formEncode(value) {
   return encodeURIComponent(String(value)).replace(/%20/g, "+");
 }
 
-// 上游错误体 → 人话（截断后原样带上便于排障；先脱敏再透出）
+
 async function tokenErrorDetail(resp, secrets) {
   const text = await resp.text().catch(() => "");
   let detail = text.slice(0, 300);
   try {
     const payload = JSON.parse(text);
     detail = String((payload && (payload.error_description || payload.error || payload.message)) || detail);
-  } catch { /* 非 JSON（HTML 错误页）原样截断 */ }
+  } catch {   }
   return redact.redactValues(detail, secrets || [], false);
 }
 
-// 解析令牌响应（credentials 是嵌套的一段，别拉平了读）；缺 refresh token 的凭据收下来就是死路，直接拒
+
 async function parseTokenResponse(resp, context, previousRefreshToken) {
   if (!resp.ok) {
     const detail = await tokenErrorDetail(resp, [previousRefreshToken, context && context.code_verifier].filter(Boolean));
@@ -77,7 +62,7 @@ async function parseTokenResponse(resp, context, previousRefreshToken) {
   };
 }
 
-// 打一次令牌端点并按上游回复组装凭据（两个 grant 共用）
+
 async function tokenRequest(formFields, context, previousRefreshToken, fetchImpl) {
   if (!context || !context.dpop_key_pair) {
     throw Object.assign(new Error("CodeArts 凭据缺少 OAuth 上下文（DPoP 密钥），请重新登录"), { status: 400 });
@@ -104,7 +89,7 @@ async function tokenRequest(formFields, context, previousRefreshToken, fetchImpl
   return parseTokenResponse(resp, context, previousRefreshToken);
 }
 
-// 用授权码换凭据（网页登录的最后一步）
+
 async function exchangeAuthorizationCode(code, redirectUri, context, fetchImpl) {
   const form = [
     ["client_id", CLIENT_ID],
@@ -118,7 +103,7 @@ async function exchangeAuthorizationCode(code, redirectUri, context, fetchImpl) 
   return cred;
 }
 
-// 用 refresh token 换一套新的临时 AK/SK/STS；身份从旧凭据继承（续期响应不带身份）
+
 async function refreshCredential(existing, fetchImpl) {
   const context = existing && existing.oauth_context;
   if (!context) {
@@ -144,7 +129,7 @@ async function refreshCredential(existing, fetchImpl) {
   };
 }
 
-// 授权页地址：portal 只认我们给的 port，回调路径由它自己拼成 127.0.0.1:<port>/oauth/callback
+
 function buildAuthorizeUrl(port, state, challenge, extraQuery) {
   const q = new URLSearchParams({
     client_id: CLIENT_ID,
@@ -158,7 +143,7 @@ function buildAuthorizeUrl(port, state, challenge, extraQuery) {
   return `${WEB_LOGIN_BASE}/login?${q.toString()}`;
 }
 
-// 从 refresh token 的 JWT 载荷里解身份（domain/user/name），比多打一次 caller-identity 便宜
+
 function identityFromRefreshToken(refreshToken) {
   try {
     const parts = String(refreshToken || "").split(".");

@@ -1,7 +1,4 @@
-/**
- * 桌面会话事实与跨平台降级策略。
- * Linux 需要区分 X11/Wayland；Wayland 的全局快捷键必须启用 GlobalShortcutsPortal。
- */
+
 "use strict";
 
 const { platformName } = require("./paths.cjs");
@@ -26,7 +23,7 @@ function session(opts = {}) {
   };
 }
 
-/** Electron 必须在 ready 前追加该 switch；Wayland 无 portal 时 globalShortcut 会静默不可用。 */
+
 function enableWaylandGlobalShortcuts(app, opts = {}) {
   const info = session(opts);
   if (!info.isWayland) return false;

@@ -1,4 +1,4 @@
-// 汇总三平台构建 artifact：合并 macOS 双架构更新清单、生成 SHA256SUMS 并校验更新引用。
+
 "use strict";
 
 const crypto = require("node:crypto");
@@ -18,7 +18,7 @@ function sha512Base64(file) {
   return crypto.createHash("sha512").update(fs.readFileSync(file)).digest("base64");
 }
 
-/** electron-updater 清单完整性：文件存在、size/sha512 匹配，blockmap 存在时校验大小。 */
+
 function verifyManifestAssets(dest, doc, name = "manifest") {
   for (const item of Array.isArray(doc.files) ? doc.files : []) {
     const targetName = safeBase(item.url);
@@ -112,7 +112,7 @@ function assemble(src, dest, opts = {}) {
 
   for (const file of sourceFiles) {
     const name = path.basename(file);
-    if (name.endsWith(".blockmap")) continue; // 与主包一起复制，避免重复处理
+    if (name.endsWith(".blockmap")) continue;
     if (MANIFESTS.includes(name)) {
       const doc = yaml.load(fs.readFileSync(file, "utf8"));
       if (!doc || typeof doc !== "object") throw new Error(`${name} 解析失败：${file}`);
@@ -133,7 +133,7 @@ function assemble(src, dest, opts = {}) {
     copied.set(name, digest);
   }
 
-  // blockmap 与同名主包一起复制，但不参与清单主文件选择。
+
   for (const file of sourceFiles) {
     const name = path.basename(file);
     if (!name.endsWith(".blockmap")) continue;

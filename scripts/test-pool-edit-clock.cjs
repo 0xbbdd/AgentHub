@@ -8,20 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 号池同步「用户编辑时钟」自测：改名/备注不再被活动时钟（updated_at）判负
-// 运行：node scripts/test-pool-edit-clock.cjs
-// 只碰 AGENTHUB_DATA_DIR 指向的临时目录（config.cjs 的自测沙箱钩子），不联网、不碰真实数据
-//
-// 缺陷回顾（本文件 ③④⑤⑧ 各钉一条，改动前必红）：
-//   store.updateAccount 无条件把 accounts.updated_at 写成当下，而每次代理请求扣减（server.cjs）
-//   与每 30min 的额度刷新（credits.cjs）都调它 ⇒ updated_at 量的是「这台机器多忙」，不是
-//   「谁最后改了这个名字/备注」。name 与 note 的 LWW 原来都比它，于是：
-//     ① 高频机的陈旧名字会反向覆盖低频机的新改名（③）；
-//     ② 真改名的那台反而推不出去（④，与①互为正反）；
-//     ③ 「删掉备注」这个动作传不到对端（⑤，原判据要求 remoteNote 非空）；
-//     ④ 采纳远端凭据时 meta 整份合并，会把远端的编辑时钟继承过来（⑧）。
-//   修法：name/note 各带一条用户编辑时钟（meta.renamedAt / meta.noteAt），比较用它，
-//   快照里没这条时（存量数据）退回原 updatedAt 口径。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -44,7 +31,7 @@ function ok(cond, name) {
 const DAY = 86400000;
 const now = Date.now();
 
-/** 本机账号：活动时钟（updatedAt）与 name/note 的编辑时钟分开给，才演得出「活动新、编辑旧」 */
+
 function localAccount({ uid, name, updatedAt, meta }) {
   return store.addAccount({
     channel: "trae", uid, name, token: "tk-same", refreshToken: "", source: "paste",
@@ -53,7 +40,7 @@ function localAccount({ uid, name, updatedAt, meta }) {
 }
 function row(id) { return store.listAccounts().find((a) => a.id === id); }
 
-/** 远端快照行。凭据默认与本机相同 ⇒ 不触发凭据分支，这条测的就只剩 name/note */
+
 function remoteAccount({ uid, name, updatedAt, renamedAt, note, noteAt, token = "tk-same" }) {
   const meta = {};
   if (renamedAt !== undefined) meta.renamedAt = renamedAt;
@@ -66,7 +53,7 @@ function remoteAccount({ uid, name, updatedAt, renamedAt, note, noteAt, token = 
 }
 const snapOf = (accounts) => ({ format: "agenthub-pool@1", deviceId: "dev-b", accounts });
 
-// ===== ① store：改名的编辑时钟 =====
+
 {
   const id = localAccount({ uid: "u-clock", name: "旧名", updatedAt: now - 10 * DAY });
   const tBefore = Date.now();
@@ -75,7 +62,7 @@ const snapOf = (accounts) => ({ format: "agenthub-pool@1", deviceId: "dev-b", ac
   ok(m.renamedAt >= tBefore && m.renamedAt <= Date.now(), "① 改名落 meta.renamedAt＝当下（此前只写 name 列，编辑时刻无处可查）");
 
   const first = m.renamedAt;
-  store.updateAccount(id, { name: "新名" }); // 同名重写
+  store.updateAccount(id, { name: "新名" });
   ok(row(id).meta.renamedAt === first, "① 同名重写不推进编辑时钟（否则两侧拿同一个值互相追赶、每轮白写）");
 
   store.updateAccount(id, { name: "外部给的时刻", renamedAt: 123 });
@@ -86,14 +73,12 @@ const snapOf = (accounts) => ({ format: "agenthub-pool@1", deviceId: "dev-b", ac
   store.updateAccount(id, { credits: 5, creditsAt: now });
   const after = row(id);
   ok(after.meta.renamedAt === before.meta.renamedAt, "① 只改额度不得推进编辑时钟");
-  // updated_at 被写成「调用当下」：判据用 >= 而不是 >。这两步在同一毫秒内跑完时
-  // Date.now() 相等，严格大于会随机器快慢随机判红（约 1/4 概率）。「两条尺不是一条」
-  // 由后半段承担：编辑时钟此刻还是上面写进去的 123，活动时钟是当下，两者必然分开。
+
   ok(after.updatedAt >= tCall && after.updatedAt > after.meta.renamedAt,
     "① 而 updated_at 确实被这次额度刷新推进到当下（两条尺不是一条，③④ 的前提）");
 }
 
-// ===== ② store：备注的时钟与清除语义 =====
+
 {
   const id = localAccount({ uid: "u-note", name: "备注号", updatedAt: now - 10 * DAY });
   store.noteAccount(id, "第一段备注");
@@ -103,8 +88,6 @@ const snapOf = (accounts) => ({ format: "agenthub-pool@1", deviceId: "dev-b", ac
   store.noteAccount(id, "第一段备注");
   ok(row(id).meta.noteAt === m1.noteAt, "② 内容没变不推进时钟（同值重发会让每轮同步都白写一次）");
 
-  // 清除前先把时钟按回 1 秒前再比：这两步可能落在同一毫秒，noteAt 相等时
-  // 「清除推进了时钟」与「清除沿用了旧值」分不开，严格大于会随机判红
   store.updateAccount(id, { meta: { ...row(id).meta, noteAt: now - 1000 } });
   const beforeClear = row(id).meta.noteAt;
   store.noteAccount(id, "");
@@ -114,12 +97,12 @@ const snapOf = (accounts) => ({ format: "agenthub-pool@1", deviceId: "dev-b", ac
   ok(row(id).note === "", "② accountView 读回空串（渲染层不需要知道键在不在）");
 }
 
-// ===== ③ 核心回归：对端只是跑过流量，不得把本机改名还原 =====
+
 {
   const T_RENAME = now - 2 * DAY;
   const id = localAccount({ uid: "u-keep", name: "我改过的名字", updatedAt: T_RENAME, meta: { renamedAt: T_RENAME } });
   const r = poolsync.mergeSnapshot(snapOf([
-    // 对端：名字是它自己的旧名（30 天前那次编辑），但刚刷过额度 ⇒ updatedAt 是当下
+
     remoteAccount({ uid: "u-keep", name: "对端的旧名", updatedAt: now, renamedAt: now - 30 * DAY }),
   ]));
   ok(row(id).name === "我改过的名字", "③ 对端的流量时间戳不得覆盖本机改名（改动前这一条必红：updated_at 新者胜）");
@@ -127,12 +110,12 @@ const snapOf = (accounts) => ({ format: "agenthub-pool@1", deviceId: "dev-b", ac
   ok(row(id).meta.renamedAt === T_RENAME, "③ 本机改名时刻保持原值（没被远端 30 天前那次编辑顶掉）");
 }
 
-// ===== ④ 正反两向：远端编辑确实更晚 ⇒ 必须采纳，并把时钟追平 =====
+
 {
   const T_REMOTE_EDIT = now - 1 * DAY;
   const id = localAccount({ uid: "u-push", name: "本机旧名", updatedAt: now, meta: { renamedAt: now - 9 * DAY } });
   const snap = snapOf([
-    // 对端改名更早发生在本机之后（1 天前），但它这台机不忙 ⇒ updatedAt 反而更旧
+
     remoteAccount({ uid: "u-push", name: "远端新名", updatedAt: now - 5 * DAY, renamedAt: T_REMOTE_EDIT }),
   ]);
   const r = poolsync.mergeSnapshot(snap);
@@ -142,7 +125,7 @@ const snapOf = (accounts) => ({ format: "agenthub-pool@1", deviceId: "dev-b", ac
   ok(r2.updated === 0, "④ 追平后同一份快照再跑一轮不该重发（不追平就每轮都白写一次）");
 }
 
-// ===== ⑤ 备注清除要能传播 =====
+
 {
   const id = localAccount({ uid: "u-clear", name: "清除号", updatedAt: now, meta: { note: "要删掉的备注", noteAt: now - 1 * DAY } });
   poolsync.mergeSnapshot(snapOf([
@@ -153,7 +136,7 @@ const snapOf = (accounts) => ({ format: "agenthub-pool@1", deviceId: "dev-b", ac
   ok(m.noteAt === now, "⑤ 采纳后时钟追平远端那次清除");
 }
 
-// ===== ⑥ 备注同值不重发 =====
+
 {
   const T = now - 3 * DAY;
   const id = localAccount({ uid: "u-same", name: "同值号", updatedAt: now - 30 * DAY, meta: { note: "两边一样的备注", noteAt: T } });
@@ -163,7 +146,7 @@ const snapOf = (accounts) => ({ format: "agenthub-pool@1", deviceId: "dev-b", ac
   ok(r.updated === 0, "⑥ 备注内容相同即视为已一致，不因两侧时间戳互相追赶而反复重写");
 }
 
-// ===== ⑦ 存量兼容：快照里没有编辑时钟时，退回改动前的口径 =====
+
 {
   const id = localAccount({ uid: "u-legacy", name: "本机名", updatedAt: now - 40 * DAY });
   poolsync.mergeSnapshot(snapOf([remoteAccount({ uid: "u-legacy", name: "远端名", updatedAt: now })]));
@@ -174,13 +157,13 @@ const snapOf = (accounts) => ({ format: "agenthub-pool@1", deviceId: "dev-b", ac
   ok(row(id2).name === "本机名", "⑦ 反向也一样：本机 updatedAt 更新 ⇒ 仍不采纳");
 }
 
-// ===== ⑧ 凭据采纳不得把本机编辑时钟换成远端的 =====
+
 {
   const T_NAME = now - 3 * DAY;
   const T_NOTE = now - 4 * DAY;
   const id = localAccount({ uid: "u-cred", name: "本机名", updatedAt: now - 10 * DAY, meta: { renamedAt: T_NAME, note: "本机备注", noteAt: T_NOTE } });
   poolsync.mergeSnapshot(snapOf([
-    // 凭据确实不同且远端 updatedAt 更新 ⇒ 走采纳分支；远端 meta 里带一对更早的编辑时钟
+
     remoteAccount({
       uid: "u-cred", name: "远端名", token: "tk-other", updatedAt: now,
       renamedAt: now - 30 * DAY, note: "远端备注", noteAt: now - 30 * DAY,
@@ -194,7 +177,7 @@ const snapOf = (accounts) => ({ format: "agenthub-pool@1", deviceId: "dev-b", ac
   ok(store.accountSecrets(store.getAccount(id)).token === "tk-other", "⑧ 凭据本身照常采纳（本 PR 只收窄编辑时钟的继承）");
 }
 
-// ===== ⑨ 接线钉：判据落到代码构造，且只看目标函数体（注释里提字段名不算命中） =====
+
 {
   const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8");
   const ps = read("electron/backend/proxy/poolsync.cjs");
@@ -220,7 +203,7 @@ const snapOf = (accounts) => ({ format: "agenthub-pool@1", deviceId: "dev-b", ac
 }
 
 store.close();
-try { fs.rmSync(TMP, { recursive: true, force: true }); } catch { /* 临时目录被占用不影响结论 */ }
+try { fs.rmSync(TMP, { recursive: true, force: true }); } catch {   }
 
 console.log(`\n${failed ? "FAIL" : "OK"} 号池编辑时钟自测：${pass} 项通过，${failed} 项失败`);
 process.exit(failed ? 1 : 0);

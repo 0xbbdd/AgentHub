@@ -9,8 +9,8 @@
   ============================================================
 -->
 <script setup lang="ts">
-// 反代网关 · 用量统计：通用环形图（Token 构成 / 请求状态共用）
-// 中心数值用 HTML 覆盖层画——echarts 的 graphic/title 组件没注册，也省一次按需注册的包体积。
+
+
 import { onMounted, onBeforeUnmount, ref, watch, nextTick, computed } from "vue";
 import { init, type ECharts } from "../../utils/echarts";
 import { useAppStore } from "../../stores/app";
@@ -18,13 +18,13 @@ import { glassTooltip } from "../../utils/chart-tooltip";
 import { fmtInt, fmtK } from "../../views/proxy/format";
 
 const props = defineProps<{
-  /** 数据项；color 缺省时按 palette 顺序取 */
+
   data: { name: string; value: number; color?: string }[];
-  /** CSS 变量名序列（如 ["--accent","--info"]），组件内解析成实色 */
+
   palette?: string[];
   centerLabel?: string;
   centerValue?: string;
-  /** 数值展示口径：int = 千分位；token = K/M 缩写 */
+
   unit?: "int" | "token";
 }>();
 
@@ -39,7 +39,7 @@ function cssVar(name: string, fallback: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 }
 
-/** 每项解析出实色：显式 color 优先，否则按调色板轮转（依赖 ui.isDark 保证明暗切换即时重读 CSS 变量） */
+
 const items = computed(() => {
   void ui.isDark;
   return (props.data || []).map((d, i) => {

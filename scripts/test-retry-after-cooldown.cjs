@@ -8,15 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 429 冷却「墙钟/时长」口径回归自测：Retry-After 必须换算成绝对时刻再进 resetMs
-// 运行：node scripts/test-retry-after-cooldown.cjs
-// 只 require 纯函数，不启服务、不碰网络/磁盘
-//
-// 背景：classifyUpstream 曾把 parseRateResetMs（返回墙钟时刻）与 e.retryAfterMs
-// （parseRetryAfterHeaders 返回的剩余时长）混装进同一个 resetMs，而消费端
-// applyCool → pool.coolAccountMs(accId, until) 把它当绝对时刻用：
-// coolUntil = Math.max(resetMs, now+1s)。Retry-After: 7200 → resetMs=7200000
-// → Math.max 兜成 7200000（1970 年，早已过去）→ 2 小时冷却实际只有 1 秒，墙钟对齐失效。
+
 "use strict";
 const { classifyUpstream } = require("../electron/backend/proxy/server.cjs");
 
@@ -36,7 +28,7 @@ async function main() {
     ok(cls.kind === "rate" && cls.resetMs > 0, `归类 rate 且 resetMs>0（实际 ${cls.resetMs}）`);
     ok(cls.resetMs >= t0 + 7200000 && cls.resetMs <= t1 + 7200000,
       `resetMs = now+7200s（实际偏移 ${cls.resetMs - t0}ms，期望 ≈7200000ms）`);
-    // 回归钉子：旧实现返回裸时长 7200000 —— 比 1970 年之后的任何 now 都小，冷却立失效
+
     ok(cls.resetMs > Date.now() + 3600000, "resetMs 在未来（裸时长 7200000 必然落在过去）");
   }
 

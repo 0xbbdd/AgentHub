@@ -8,12 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 容器形态的命令清单与门控。
-//
-// 事实源是桌面注册表本身：register() 只依赖 ipcMain.handle 一个 API（实测 72 处、无其它），
-// 传一个只实现 handle 的收集器即可拿到全量 { 命令 → handler }，不需要把 72 条 handler
-// 抽出来重构（那是对已发布核心的高风险改动）。
-// 本文件只补充"容器形态能不能用"这层判定：read 只读监视 / write 有副作用 / deny 容器不可用。
+
 "use strict";
 
 const path = require("node:path");
@@ -21,7 +16,7 @@ const path = require("node:path");
 const PROXY_DIR = path.join(__dirname, "..", "..", "electron", "backend", "proxy");
 const proxyIndex = require(path.join(PROXY_DIR, "index.cjs"));
 
-/** 只读命令（无副作用）：监视面板与只读令牌都依赖这份判定 */
+
 const READ = new Set([
   "proxy_status",
   "proxy_keys_list",
@@ -48,7 +43,7 @@ const SERVICE_CONTROL_REASON = "网关在容器里由编排管理，不能从界
 const ZCODE_DEVICE_REASON = "ZCode 设备指纹相关操作需要本机客户端，容器里不可用";
 const NO_GUI_REASON = "容器没有桌面环境，无法打开目录——数据在宿主机的 ./gateway-data";
 
-/** 容器形态不可用：值面向用户（原因 + 替代路径），前端提示与服务端 403 共用同一份文案 */
+
 const DENY = {
   proxy_start: SERVICE_CONTROL_REASON,
   proxy_stop: SERVICE_CONTROL_REASON,
@@ -76,8 +71,6 @@ function modeOf(cmd) {
   return READ.has(cmd) ? "read" : "write";
 }
 
-/** 全量命令表。register 首行会执行 setUsageRetention(settings())（幂等，需要配置已可读），
- *  调用时机放在 boot() 之后 */
 function collectCommands() {
   const commands = new Map();
   proxyIndex.register({ handle: (cmd, fn) => commands.set(cmd, fn) });

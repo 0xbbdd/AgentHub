@@ -15,8 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 仓库内配置读写：config/memory.config.json（随同步）+ memory.config.local.json（本机覆盖）。
-// 规矩：唯一事实源在仓库内（修正清单 D2）；schema.cjs 的元数据是默认值与校验的唯一出处。
 "use strict";
 
 const fs = require("fs");
@@ -70,14 +68,14 @@ function setByPath(obj, dotted, value) {
   cur[segs[segs.length - 1]] = value;
 }
 
-/** 同步睡眠（Atomics.wait 不烧 CPU），文件被占用时的短退避用 */
+
 function sleepSync(ms) {
   if (!ms || ms <= 0) return;
   try {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
   } catch {
     const end = Date.now() + ms;
-    while (Date.now() < end) { /* 环境不支持 Atomics 时退化为忙等 */ }
+    while (Date.now() < end) {   }
   }
 }
 
@@ -91,8 +89,6 @@ function readJsonSafe(file) {
   }
 }
 
-// 原子写：临时文件与目标同目录（跨卷 rename 非原子，修正清单 §3.3.2 口径）；
-// 覆盖改名为「先挪 .old 再改名再清理」，避免「已删目标但改名失败」的真空丢数据
 function deleteByPath(obj, dotted) {
   const segs = dotted.split(".");
   let cur = obj;
@@ -126,10 +122,10 @@ function writeJsonAtomic(file, data) {
       return;
     } catch (e) {
       if (fs.existsSync(staging) && !fs.existsSync(file)) {
-        try { fs.renameSync(staging, file); } catch { /* 回滚失败则抛出原异常 */ }
+        try { fs.renameSync(staging, file); } catch {   }
       }
       if (attempt === 2) {
-        try { fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }
+        try { fs.rmSync(tmp, { force: true }); } catch {   }
         throw e;
       }
       sleepSync([50, 150][attempt]);
@@ -146,8 +142,6 @@ class MemoryConfig {
     this._sig = "";
   }
 
-  // 以文件 mtime 作为缓存签名：多个实例（引擎/页面/任务）共用同一份磁盘事实源，
-  // 任一实例写入后其它实例下次读取自动重载，避免读到陈旧配置
   _signature() {
     const stat = (f) => {
       try {
@@ -166,8 +160,8 @@ class MemoryConfig {
     const main = readJsonSafe(this.mainFile);
     const local = readJsonSafe(this.localFile);
     if (!main.ok && !main.missing) {
-      // 损坏的主配置留档后回退默认，不丢用户文件
-      try { fs.copyFileSync(this.mainFile, `${this.mainFile}.bad-${Date.now()}`); } catch { /* 留档失败不阻塞 */ }
+
+      try { fs.copyFileSync(this.mainFile, `${this.mainFile}.bad-${Date.now()}`); } catch {   }
     }
     const merged = deepMerge(defaultConfig(), main.data || {});
     const withLocal = deepMerge(merged, local.data || {});
@@ -181,22 +175,19 @@ class MemoryConfig {
     return v === undefined ? getByPath(defaultConfig(), dotted) : v;
   }
 
-  // 返回的是内部缓存对象本体（load 在热路径上，逐次深拷贝不值当）：
-  // 调用方只读，需要抹掉/改写字段必须自己先深拷贝——历史上导出抹 Key 就是直接改它，
-  // 把运行中的 apiKeyRef 一起清空过
   all() {
     return this.load();
   }
 
-  // 写单项或多项；带 schema 校验，非法值不写入
+
   set(entries, { local = false } = {}) {
     const file = local ? this.localFile : this.mainFile;
     const current = readJsonSafe(file);
     const data = isPlainObject(current.data) ? current.data : {};
     const errors = [];
     for (const [key, value] of Object.entries(entries)) {
-      // 必须 hasOwnProperty："__proto__" 经原型链命中 Object.prototype 会漏过校验，
-      // 随后 setByPath 改写进程内配置对象的原型
+
+
       const meta = Object.prototype.hasOwnProperty.call(SCHEMA, key) ? SCHEMA[key] : null;
       if (!meta) { errors.push(`${key}: 未知配置项`); continue; }
       const err = validateValue(meta, value);

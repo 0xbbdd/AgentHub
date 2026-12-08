@@ -8,26 +8,19 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// AutoClaw 双渠道图标生成器：自绘「爪印」意象（大掌垫 + 三趾垫，青蓝主色），
-// 256×256 PNG（与其它渠道图标同尺寸）。两地共用同一图形，右下角地区角标区分：
-// autoclaw.png = CN / autoclaw_intl.png = INTL（深色圆角底 + 3×5 像素字模白字）。
-//
-// 为什么用脚本自绘：图形自行设计不与上游一致，且本项目图标资产是
-// 入库 PNG；脚本留仓库，改形状/配色可复现。3×3 超采样出抗锯齿边缘。
-//
-// 用法：node tools/gen-autoclaw-icon.cjs
+
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
 const zlib = require("node:zlib");
 
 const SIZE = 256;
-const TEAL = [36, 158, 186, 255]; // 主色（青蓝）
-const TEAL_DEEP = [24, 122, 148, 255]; // 趾垫内圈（深一档）
-const BADGE_BG = [30, 41, 59, 235]; // 角标底（深灰蓝，微透明）
-const BADGE_FG = [255, 255, 255, 255]; // 角标文字
+const TEAL = [36, 158, 186, 255];
+const TEAL_DEEP = [24, 122, 148, 255];
+const BADGE_BG = [30, 41, 59, 235];
+const BADGE_FG = [255, 255, 255, 255];
 
-/** 3×5 像素字模（1=着色） */
+
 const GLYPHS = {
   C: ["011", "100", "100", "100", "011"],
   N: ["1001", "1101", "1011", "1001", "1001"],
@@ -40,7 +33,7 @@ function inCircle(px, py, cx, cy, r) {
   return (px - cx) ** 2 + (py - cy) ** 2 <= r * r;
 }
 
-/** 圆角矩形（椭圆角）：内缩 radius 的四分之一圆检验 */
+
 function inRoundedRect(px, py, x, y, w, h, r) {
   if (px < x || px > x + w || py < y || py > y + h) return false;
   const cx = Math.max(x + r, Math.min(px, x + w - r));
@@ -49,7 +42,7 @@ function inRoundedRect(px, py, x, y, w, h, r) {
   return px >= x + r && px <= x + w - r;
 }
 
-/** 渲染一个渠道图标：claw = 爪印；badge = "CN" / "INTL"（null 不画角标） */
+
 function render(badge) {
   const out = Buffer.alloc(SIZE * SIZE * 4, 0);
   const toe = [
@@ -58,7 +51,7 @@ function render(badge) {
     { cx: 172, cy: 86, r: 30 },
   ];
   const palm = { cx: 128, cy: 158, rx: 64, ry: 54 };
-  const badgeW = badge ? 14 + String(badge).length * 4 * 4 : 0; // 4px/字模像素 + 7px 内边距 ×2
+  const badgeW = badge ? 14 + String(badge).length * 4 * 4 : 0;
   const badgeH = 5 * 4 + 12;
   const badgeX = SIZE - badgeW - 10;
   const badgeY = SIZE - badgeH - 10;
@@ -77,14 +70,14 @@ function render(badge) {
             if (inCircle(px, py, t.cx, t.cy, t.r)) color = TEAL;
           }
           if (((px - palm.cx) / palm.rx) ** 2 + ((py - palm.cy) / palm.ry) ** 2 <= 1) color = TEAL;
-          // 趾垫内圈（同形缩小 55%，给爪印一点层次）
+
           for (const t of toe) {
             if (inCircle(px, py, t.cx, t.cy - 2, t.r * 0.55)) color = TEAL_DEEP;
           }
           if (((px - palm.cx) / (palm.rx * 0.6)) ** 2 + (((py - palm.cy) - 8) / (palm.ry * 0.55)) ** 2 <= 1) color = TEAL_DEEP;
           if (badge && inRoundedRect(px, py, badgeX, badgeY, badgeW, badgeH, 8)) color = BADGE_BG;
           if (badge) {
-            // 角标文字：字模逐像素点亮（整体居中在角标内）
+
             const gx = Math.floor((px - badgeX - 7) / glyphScale);
             const gy = Math.floor((py - badgeY - 6) / glyphScale);
             if (gy >= 0 && gy < 5) {
@@ -108,8 +101,6 @@ function render(badge) {
   }
   return out;
 }
-
-// ===== 最小 PNG 写入器（IHDR/IDAT/IEND + zlib，避免为一张图标引依赖） =====
 
 const CRC_TABLE = (() => {
   const table = new Int32Array(256);
@@ -139,11 +130,11 @@ function encodePng(rgba, size) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(size, 0);
   ihdr.writeUInt32BE(size, 4);
-  ihdr[8] = 8; // 位深
-  ihdr[9] = 6; // RGBA
+  ihdr[8] = 8;
+  ihdr[9] = 6;
   const raw = Buffer.alloc((size * 4 + 1) * size);
   for (let y = 0; y < size; y++) {
-    raw[y * (size * 4 + 1)] = 0; // filter: none
+    raw[y * (size * 4 + 1)] = 0;
     rgba.copy(raw, y * (size * 4 + 1) + 1, y * size * 4, (y + 1) * size * 4);
   }
   return Buffer.concat([

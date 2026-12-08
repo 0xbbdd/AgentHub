@@ -14,8 +14,8 @@
   https://github.com/0xbbdd/AgentHub
   本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
 -->
-<!-- 记忆中枢 · 检索与索引：索引状态（异常才出现修复）+ 检索调试（折叠）+ digest 预览（折叠）
-     索引由增量构建与自愈扫描自动维护，这里不再常驻「增量/全量/诊断/VACUUM」四个按钮 -->
+
+
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { toast as ElMessage } from "../../utils/toast";
@@ -39,10 +39,10 @@ const digestOpen = ref(false);
 const detailOpen = ref(false);
 
 const sizeKb = (n: number) => `${formatInteger(Math.round(n / 1024))} KB`;
-/* 诊断与健康结论统一收口到 store（与仪表盘同口径）：null = 尚未诊断/诊断失败 */
+
 const diagnose = computed(() => mem.diagnose);
 const healthyOk = computed(() => mem.indexHealthy);
-/** 评分公式（动态从配置读六权重，避免硬编码与后端脱节） */
+
 const settingsExplain = computed(() => {
   const f = (k: string, fb: number) => Number(mem.cfg(k, fb));
   return `评分 = BM25×${f("search.weightBm25", 0.5)} + 时间衰减×${f("search.weightRecency", 0.15)} + 重要度×${f("search.weightImportance", 0.1)} + 亲和×${f("search.weightAffinity", 0.15)} + 图层×${f("search.weightLayer", 0.05)} + 图扩散×${f("search.weightGraph", 0.05)}（置顶加成另算）`;
@@ -53,12 +53,12 @@ async function refresh() {
   try {
     graph.value = await api.memoryGraphStats();
   } catch {
-    /* 忽略 */
+
   }
   try {
     digest.value = await api.memoryDigest();
   } catch {
-    /* 忽略 */
+
   }
   await mem.refreshDiagnose();
 }
@@ -72,7 +72,7 @@ async function runDebug() {
   }
 }
 
-/** 一键修复：store.fixIndex 统一实现，复核诊断收敛才报成功 */
+
 async function repair() {
   busy.value = "repair";
   try {
@@ -85,7 +85,7 @@ async function repair() {
   }
 }
 
-/** 诊断失败/未返回时的手动重试：只是再拉一次诊断，不动索引 */
+
 async function retryDiagnose() {
   busy.value = "diag";
   try {
@@ -112,7 +112,7 @@ function toggleDebug() {
 
 onMounted(() => {
   void refresh();
-  // 索引完成事件的诊断快照由 store.onEvent 落进 mem.diagnose，本页 computed 自动跟随
+
 });
 watch(active, (v) => {
   if (v) void refresh();
@@ -174,7 +174,7 @@ watch(active, (v) => {
       </div>
     </div>
 
-    <!-- 检索调试台（含 digest 概览预览）：开发者视角的排查工具，默认收起 -->
+
     <div class="mem-card">
       <div class="mem-card-title">
         检索调试
@@ -223,7 +223,7 @@ watch(active, (v) => {
           </div>
         </div>
 
-        <!-- digest 概览并入此处（原独立一张卡）：折叠内二级折叠，避免索引页被辅助卡撑长 -->
+
         <div class="mem-section" style="margin-top: 14px">
           <div class="s-title">
             digest 概览预览

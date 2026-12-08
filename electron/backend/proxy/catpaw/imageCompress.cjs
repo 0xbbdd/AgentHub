@@ -8,25 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// CatPaw 内联图片压缩：把 round 请求体里的超阈值 Base64 大图压成小 JPEG
-// （协议依据：官方客户端图片压缩实测）。
-//
-// 为什么必须有它：CatPaw 上游不拉取 http(s) 图片，图片只能以 data:image/...;base64, 内联；
-// 而大图是 round 请求体超限 / 超时的主因（线上问题根因：单张约 176KB 的截图
-// 让 round 请求体超过上游约 200KB 的限制直接 504）。
-//
-// 压缩语义（参数唯一事实来源是官方客户端实现，不改动）：
-//   触发按 **base64 文本长度** > 60KB；达标按 **JPEG 二进制长度** ≤ 120KB；
-//   最长边 1568（等比不放大）、降尺寸下限 896、质量 80 起步每轮 -15 最低 55、最多编码 4 次。
-//   即尺寸序列 1568 → 1568 → 1176(→896) → 896，质量序列 80 → 65 → 55 → 55。
-//   两个阈值量纲不同（触发按字符数、达标按字节数）是原实现就有的口径，改口径属于行为变更。
-//
-// 编码器：本机没有 sharp/jimp，用 Electron nativeImage（主进程可用）承担解码/缩放/JPEG 编码。
-// 为让「循环与判定逻辑」可被自测（tools/ 下的自测跑在纯 node 里，没有 nativeImage），
-// 编解码走可注入的 codec：默认实现懒加载 Electron，测试注入假 codec 复验降质/降尺寸序列。
-//
-// 容错：任何一步失败（格式不符、base64 解不开、图解不开、编码失败、压了反而更大）一律原样返回，
-// 绝不阻断请求——宁可超重发出去（上游报错可见），也不让一张坏图带走整个请求。
+
 "use strict";
 
 const COMPRESS_THRESHOLD_BASE64 = 60 * 1024;
@@ -38,13 +20,10 @@ const MIN_QUALITY = 55;
 const MAX_ATTEMPTS = 4;
 const DATA_URL_PREFIX = "data:image/";
 
-/** 默认 codec：Electron nativeImage。
- *  decode → {width,height,img}；resize 按等比缩到上限内（不放大）；encodeJpeg 产出 JPEG Buffer。
- *  非 Electron 环境（纯 node 跑自测/脚本）返回 null，压缩整体降级为「原样返回」 */
 function electronCodec() {
   let api = null;
   try {
-    // 懒加载：proxy 后端跑在 Electron 主进程里；纯 node 下 require("electron") 只会拿到可执行文件路径
+
     const electron = require("electron");
     if (electron && electron.nativeImage) api = electron.nativeImage;
   } catch {
@@ -80,7 +59,7 @@ function electronCodec() {
 let codec = null;
 let codecResolved = false;
 
-/** 覆盖 codec（自测用；传 null 恢复默认懒加载） */
+
 function setCodec(next) {
   codec = next;
   codecResolved = true;
@@ -94,7 +73,7 @@ function activeCodec() {
   return codec;
 }
 
-/** 取出 `data:image/<subtype>;base64,<body>` 里的 base64 主体（前缀大小写敏感、subtype 与正文均有字符集约束） */
+
 function imageDataUrlBody(dataUrl) {
   if (typeof dataUrl !== "string" || !dataUrl.startsWith(DATA_URL_PREFIX)) return null;
   const rest = dataUrl.slice(DATA_URL_PREFIX.length);
@@ -109,7 +88,7 @@ function imageDataUrlBody(dataUrl) {
   return body;
 }
 
-/** 压缩内联图片：超阈值的 data:image/*;base64 压成 JPEG，其余原样返回 */
+
 function compressIfNeeded(dataUrl) {
   const body = imageDataUrlBody(dataUrl);
   if (!body) return dataUrl;
@@ -152,8 +131,6 @@ function compressIfNeeded(dataUrl) {
   return `data:image/jpeg;base64,${output.toString("base64")}`;
 }
 
-/** 归一化消息里的内联图片批量压缩（prepare 的调用点）：只处理 image_url 块的 data:image/ URL，
- *  压缩产物与原值不同才回写（不复制其它字段，只替换 url） */
 function compressMessages(messages) {
   for (const message of Array.isArray(messages) ? messages : []) {
     if (!message || !Array.isArray(message.content)) continue;

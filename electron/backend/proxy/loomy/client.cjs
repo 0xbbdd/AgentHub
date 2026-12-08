@@ -8,20 +8,13 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · Loomy 两种出站请求的薄封装：签名 POST（CAccount）与 token 请求（集成网关）
-//
-// 收在一处的理由：登录 / 签到 / 余额 / 目录共用同一套超时、错误翻译与「业务码 → 人话」口径，
-// 各写一份会让「哪个码算登录失效」这类判据分叉。
-//
-// 业务码口径（实测 + 客户端源码对照）：CAccount 与集成网关都用 HTTP 200 + {code, desc, data}
-// 表达业务结果 —— 000000 成功；020002 / 100002 登录态无效（客户端 AUTH_ERROR_CODES，分别来自
-// CAccount 与业务网关）；其余业务失败，desc 是上游文案。模型列表接口不返回 code。
+
 "use strict";
 
 const endpoints = require("./endpoints.cjs");
 const sign = require("./sign.cjs");
 
-const REQUEST_TIMEOUT_MS = 20000; // 登录 / 积分接口超时（与客户端 30s 对齐，略收紧）
+const REQUEST_TIMEOUT_MS = 20000;
 const SUCCESS_CODE = "000000";
 const AUTH_ERROR_CODES = new Set(["020002", "100002"]);
 
@@ -36,10 +29,6 @@ function upstreamMessage(payload) {
   return String(p.desc || p.message || "").trim();
 }
 
-/**
- * 向 CAccount 发一次带签名的 POST（登录链路，无账号上下文）。
- * 返回上游响应体（{code, desc, data}）；HTTP 层失败翻译成带 status 的错误，业务码由调用方判。
- */
 async function signedPost(path, body, what, fetchImpl) {
   const fetchFn = fetchImpl || globalThis.fetch;
   const url = `${endpoints.xfyunBaseUrl()}${path}`;
@@ -73,11 +62,6 @@ async function signedPost(path, body, what, fetchImpl) {
   }
 }
 
-/**
- * 向集成网关发一次带 token（= 登录 session）的请求。
- * path 形如 /api/v1/points/first-login；query 以 query string 形态直接拼在 path 后（调用方拼好）。
- * 登录态失效（业务码）由调用方判定 —— 不同接口的成功码判定不同（模型列表接口不返回 code）。
- */
 async function tokenRequest(method, path, session, body, what, fetchImpl) {
   if (!String(session || "").trim()) {
     throw Object.assign(new Error("Loomy 账号缺少 session"), { status: 401 });

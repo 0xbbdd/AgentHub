@@ -14,7 +14,7 @@
   https://github.com/0xbbdd/AgentHub
   本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
 -->
-<!-- 记忆中枢 · 项目归档：项目卡网格 + 归类溯源（只显示可疑项）+ 低频维护动作收进卡片菜单 -->
+
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { ElMessageBox } from "element-plus";
@@ -62,7 +62,7 @@ async function refresh() {
     const s = await api.memoryProjectSuggest();
     suggestCount.value = s.items.length;
   } catch {
-    /* 忽略 */
+
   }
 }
 
@@ -87,7 +87,7 @@ async function rename(p: MemoryProjectCard) {
   }
 }
 
-/** 合并：源项目已选定，目标项目从下拉挑（排除自身与 general），避免手输 slug 出错 */
+
 const mergeOpen = ref(false);
 const mergeSource = ref<MemoryProjectCard | null>(null);
 const mergeTarget = ref("");
@@ -136,7 +136,7 @@ async function moveToGeneral(p: MemoryProjectCard) {
     return;
   }
   try {
-    // 逐条改归属要经写队列，条数多时只处理前 500 条，避免长时间占用队列
+
     const list = await api.memoryList({ project: p.slug, pageSize: 500, includeSuperseded: true });
     const res = await api.memoryProjectAssign(list.rows.map((r) => r.id), null);
     const suffix = list.total > 500 ? `（仍有 ${list.total - 500} 条待处理，可再次点击）` : "";
@@ -148,25 +148,25 @@ async function moveToGeneral(p: MemoryProjectCard) {
 }
 
 async function openMemories(p: MemoryProjectCard) {
-  // 跳转前落预过滤与视图落点：BrowseView 的 watch 会消费它并真正应用项目过滤
+
   mem.browsePrefilter = p.slug;
   mem.browseViewHint = "list";
   app.setPage("browse");
   ElMessage.info(`已跳转「记忆浏览」，项目过滤：${p.name}`);
 }
 
-/** 蒸馏 L2 的进度弹窗：把整个项目的记忆蒸成知识/决策/术语表，属花 token 的长任务 */
+
 const distillOpen = ref(false);
 const distillSlug = ref("");
 const distillStartedAt = ref(0);
 const distillResult = ref<{ ok: boolean; message: string; extra?: string[] } | null>(null);
 const distillName = computed(() => projects.value.find((p) => p.slug === distillSlug.value)?.name || distillSlug.value);
 
-/** 蒸馏前的成本确认弹窗：调模型耗 token，先确认再跑 */
+
 const distillConfirmOpen = ref(false);
 const distillConfirmTarget = ref<MemoryProjectCard | null>(null);
 
-/** 弹窗查看远程仓库或本地路径 */
+
 const pathsDialogOpen = ref(false);
 const pathsDialogTitle = ref("");
 const pathsDialogSubtitle = ref("");
@@ -187,7 +187,7 @@ function openPathsDialog(p: MemoryProjectCard, type: "remotes" | "localPaths") {
   pathsDialogOpen.value = true;
 }
 
-/** 复制反馈的高亮复位定时器：连点/卸载都要清掉，避免旧回调误清新选中的高亮 */
+
 let copyTimer: number | undefined;
 async function copyPathItem(text: string, idx: number) {
   try {
@@ -274,7 +274,7 @@ async function attachRepo(p: MemoryProjectCard) {
   }
 }
 
-/** 卡片维护动作菜单（原来五个按钮平铺，只有「查看记忆」是高频） */
+
 function cardAction(p: MemoryProjectCard, cmd: string) {
   if (cmd === "distill") askDistill(p);
   else if (cmd === "rename") void rename(p);
@@ -316,7 +316,7 @@ watch(active, (v) => {
             </tr>
           </thead>
           <tbody>
-            <!-- 加载中骨架屏 -->
+
             <tr v-if="loading" v-for="n in 6" :key="'sk-' + n">
               <td><div class="skeleton" style="height: 20px; width: 140px"></div></td>
               <td style="text-align: center"><div class="skeleton" style="height: 18px; width: 44px; margin: 0 auto"></div></td>
@@ -326,16 +326,16 @@ watch(active, (v) => {
               <td><div class="skeleton" style="height: 18px; width: 80px"></div></td>
               <td style="text-align: center"><div class="skeleton" style="height: 20px; width: 70px; margin: 0 auto"></div></td>
             </tr>
-            <!-- 空状态 -->
+
             <tr v-else-if="!filtered.length">
               <td colspan="7" style="text-align: center; color: var(--text-3); padding: 32px 0">
                 {{ query ? "没有匹配的项目" : "还没有项目。让 Agent 带上项目路径写记忆，或手动记一条并选项目。" }}
               </td>
             </tr>
-            <!-- 数据行 -->
+
             <template v-else>
               <tr v-for="(p, i) in filtered" :key="p.slug" :style="{ '--i': i }" @click="openMemories(p)">
-                <!-- 项目名称 / Slug -->
+
                 <td style="width: auto">
                   <el-tooltip :content="`${p.name} (${p.slug})${p.aliases?.length ? '\n别名: ' + p.aliases.join(', ') : ''}`" placement="top">
                     <div class="proj-cell">
@@ -344,13 +344,13 @@ watch(active, (v) => {
                     </div>
                   </el-tooltip>
                 </td>
-                <!-- 状态 -->
+
                 <td style="width: 72px; text-align: center" @click.stop>
                   <span class="pill" :class="p.latest > Date.now() - 7 * 86400000 ? 'ok' : ''">
                     {{ p.latest > Date.now() - 7 * 86400000 ? "活跃" : "静默" }}
                   </span>
                 </td>
-                <!-- 远程仓库 -->
+
                 <td style="width: 96px; text-align: center" @click.stop>
                   <el-tooltip v-if="p.remotes && p.remotes.length" content="点击查看完整远程仓库地址" placement="top">
                     <button
@@ -365,7 +365,7 @@ watch(active, (v) => {
                     {{ p.origin === "fuzzy" ? "模糊匹配" : "未记录远程" }}
                   </span>
                 </td>
-                <!-- 本地路径 -->
+
                 <td style="width: 96px; text-align: center" @click.stop>
                   <el-tooltip v-if="p.localPaths && p.localPaths.length" content="点击查看完整本地路径" placement="top">
                     <button
@@ -378,7 +378,7 @@ watch(active, (v) => {
                   </el-tooltip>
                   <span v-else style="color: var(--text-3)">未关联</span>
                 </td>
-                <!-- 记忆统计 -->
+
                 <td style="width: 155px">
                   <el-tooltip :content="`总记忆: ${p.count} 条\nL2 深层: ${p.l2} 条\n最近更新: ${p.latest ? formatDateTime(p.latest) : '无'}`" placement="top">
                     <div class="proj-ellipsis-cell">
@@ -389,7 +389,7 @@ watch(active, (v) => {
                     </div>
                   </el-tooltip>
                 </td>
-                <!-- 关联 Agent -->
+
                 <td style="width: 130px">
                   <el-tooltip :content="(p.agents || []).join(' · ') || '无关联 Agent'" placement="top">
                     <div class="proj-ellipsis-cell">
@@ -397,13 +397,13 @@ watch(active, (v) => {
                     </div>
                   </el-tooltip>
                 </td>
-                <!-- 操作 -->
+
                 <td class="actions" style="width: 125px; text-align: center" @click.stop>
                   <div style="display: inline-flex; align-items: center; justify-content: center; gap: 6px">
                     <button class="btn btn-cta" style="font-size: 11px; padding: 2px 8px; height: 24px" @click="openMemories(p)">查看记忆</button>
                     <el-dropdown trigger="click" @command="(c: string) => cardAction(p, c)">
-                      <!-- 不能在 el-dropdown 内再套 el-tooltip：EP 的 dropdown 内部本就用 tooltip 机制管触发器，
-                           嵌套后点击的展开切换失效（弹层 display:none，看得见按钮点不出菜单） -->
+
+
                       <button class="btn-link" style="padding: 2px 4px" title="更多操作" :disabled="busy === p.slug">
                         {{ busy === p.slug ? "…" : "⋯" }}
                       </button>
@@ -426,7 +426,7 @@ watch(active, (v) => {
       </div>
     </div>
 
-    <!-- 合并目标选择：从现有项目下拉挑（排除自身与 general），不再手输 slug -->
+
     <MemDialog
       v-model:open="mergeOpen"
       :title="`合并项目：${mergeSource?.name || ''}`"
@@ -446,7 +446,7 @@ watch(active, (v) => {
       </template>
     </MemDialog>
 
-    <!-- 蒸馏 L2 成本确认：要调模型耗 token，先说清楚再跑 -->
+
     <MemDialog
       v-model:open="distillConfirmOpen"
       :title="`蒸馏 L2：${distillConfirmTarget?.name || ''}`"
@@ -469,7 +469,7 @@ watch(active, (v) => {
       </template>
     </MemDialog>
 
-    <!-- 远程仓库与本地路径完整查看弹窗 -->
+
     <MemDialog
       v-model:open="pathsDialogOpen"
       :title="pathsDialogTitle"
@@ -509,7 +509,7 @@ watch(active, (v) => {
       </template>
     </MemDialog>
 
-    <!-- 蒸馏 L2 的进度弹窗：长任务 + 花 token，过程与结果都显示在这里 -->
+
     <MemProgressDialog
       v-model:open="distillOpen"
       :title="`蒸馏 L2 · ${distillName}`"

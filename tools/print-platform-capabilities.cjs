@@ -1,7 +1,4 @@
-/**
- * 输出当前平台或三平台能力矩阵。
- * 用法：node tools/print-platform-capabilities.cjs [--all]
- */
+
 "use strict";
 
 const caps = require("../electron/backend/platform/capabilities.cjs");

@@ -8,14 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// AgentHub 反代网关 · Docker headless 形态入口
-//
-// 装配复用 proxy/index.cjs 的 boot()（规则/数据库/额度刷新/真实签到 tick/号池同步/
-// deviceMid 自愈/锚点兜底），桌面版日后新增装配项这里自动继承；本入口只处理形态差异：
-// 进程内覆盖监听参数（不回写 config）、管理 REST API、停机序列。
-//
-// 数据目录与桌面版相互独立：桌面凭据是 safeStorage 密文、容器解不开，两种形态之间
-// 传号只走号池同步（poolsync 的口令信封通道）。
+
 "use strict";
 
 const crypto = require("node:crypto");
@@ -27,11 +20,9 @@ const PROJECT_ROOT = path.join(__dirname, "..", "..");
 const PROXY_DIR = path.join(PROJECT_ROOT, "electron", "backend", "proxy");
 const BACKEND_DIR = path.join(PROJECT_ROOT, "electron", "backend");
 
-// 数据目录先行：config.cjs 的 dataDir() 以 AGENTHUB_DATA_DIR 优先
+
 process.env.AGENTHUB_DATA_DIR = process.env.AGENTHUB_DATA_DIR || path.join(process.cwd(), "data");
 
-// 容器里没有 safeStorage，凭据加密唯一来源是 AGENTHUB_SECRET_KEY；未设置又未显式放行时
-// 拒绝启动，比"静默明文落库"更早暴露问题（逃生门只给本地调试）
 if (!process.env.AGENTHUB_SECRET_KEY && process.env.AGENTHUB_ALLOW_PLAINTEXT !== "1") {
   console.error("[AgentHub Gateway] 拒绝启动：未设置 AGENTHUB_SECRET_KEY，凭据无法加密落盘。");
   console.error("  生产部署：AGENTHUB_SECRET_KEY=$(openssl rand -base64 32)");
@@ -55,43 +46,40 @@ const PORT = Number(process.env.AGENTHUB_PROXY_PORT) || 9527;
 const BIND = process.env.AGENTHUB_HOST || "0.0.0.0";
 const ADMIN_PORT = Number(process.env.AGENTHUB_ADMIN_PORT) || 9528;
 const ADMIN_TOKEN = String(process.env.AGENTHUB_ADMIN_TOKEN || "");
-// 只读令牌（可选）：日常监视专用，只放行 read 类命令与查询端点——给自动化/看板用更低风险的凭据
+
 const ADMIN_READONLY_TOKEN = String(process.env.AGENTHUB_ADMIN_READONLY_TOKEN || "");
-// 管理面默认不进网络：未设任何 token 时只绑回环（反代 Key 与管理 token 是两套凭据）
+
 const ADMIN_BIND = process.env.AGENTHUB_ADMIN_HOST || (ADMIN_TOKEN || ADMIN_READONLY_TOKEN ? "0.0.0.0" : "127.0.0.1");
-// 免凭据路径：探针（Dockerfile 的 HEALTHCHECK 与编排器 probe 都不带 token）与能力清单
-// （Web 端登录页要据此判断"这是网关托管的 Web UI 还是纯前端预览"，必须无凭据可读）
+
+
 const PUBLIC_PATHS = new Set(["/api/livez", "/api/readyz", "/api/capabilities"]);
 const BODY_LIMIT = "4mb";
 const DRAIN_TIMEOUT_MS = 15000;
-// Web UI 产物目录：镜像内由 ui 构建层 COPY 到 gateway/public；本地验证用 AGENTHUB_UI_DIR 指 dist
+
 const UI_DIR = process.env.AGENTHUB_UI_DIR || path.join(__dirname, "..", "public");
 
 let adminServer = null;
 let lockFile = null;
-let commandTable = null; // boot() 之后由 collectCommands() 填充（register 首行副作用需要配置已可读）
+let commandTable = null;
 
-/** 进程内覆盖监听参数，不回写 config.json——与桌面版共享宿主配置或卷时绝不篡改对方的 bind */
+
 function gatewaySettings() {
   return Object.assign({}, config.loadConfig().proxy, { port: PORT, bind: BIND });
 }
 
-/** token 校验：双方先 SHA-256 成等长再恒定时间比较（token 长度不进时序） */
+
 function adminTokenOk(token, expected) {
   const digest = (s) => crypto.createHash("sha256").update(String(s)).digest();
   return crypto.timingSafeEqual(digest(token), digest(expected));
 }
 
-/** 只读令牌只能读：写端点开头调用；拒绝时已应答并返回 false（fail-closed：仅明确 full 放行） */
+
 function requireFull(req, res) {
   if (req.adminScope === "full") return true;
   res.status(403).json({ ok: false, message: "只读令牌不能执行该操作（需要完整管理 token）" });
   return false;
 }
 
-/** 单实例锁：同一数据目录只允许一个网关进程（本机直跑与容器、或两个容器共卷双写会把
- *  冷却表/签到/号池同步互相踩烂）。同 host 且 pid 存活 → 拒绝；异 host 无法探活，接管并
- *  继续——跨机共用数据卷属误配置，部署文档明确不支持 */
 function acquireLock() {
   const file = path.join(process.env.AGENTHUB_DATA_DIR, "gateway.lock");
   try {
@@ -104,7 +92,7 @@ function acquireLock() {
           process.kill(pid, 0);
           alive = true;
         } catch (e) {
-          alive = e.code !== "ESRCH"; // 除"不存在"外一律按存活保守处理：误接管=双写，代价最大
+          alive = e.code !== "ESRCH";
         }
         if (alive) {
           console.error(`[AgentHub Gateway] 拒绝启动：数据目录已被本机 pid ${pid} 占用（${file}）`);
@@ -126,8 +114,6 @@ async function main() {
   console.log(`[AgentHub Gateway] 数据目录 ${process.env.AGENTHUB_DATA_DIR}`);
   console.log(`[AgentHub Gateway] 凭据加密 ${process.env.AGENTHUB_SECRET_KEY ? "AES-256-GCM (AGENTHUB_SECRET_KEY)" : "无（AGENTHUB_ALLOW_PLAINTEXT=1 已放行明文）"}`);
 
-  // 首启修正自己的 config：server 由本入口显式启动（restoreOnLaunch 保持 false，避免
-  // boot() 拿磁盘旧端口抢先监听）；qoder 双区需要本机客户端 wasm 签名，容器里必然失败
   const cfg = config.loadConfig();
   if (cfg.proxy.restoreOnLaunch || cfg.proxy.channelEnabled.qoder !== false || cfg.proxy.channelEnabled.qoder_intl !== false) {
     cfg.proxy.restoreOnLaunch = false;
@@ -156,11 +142,6 @@ async function main() {
   console.log(`✅ [AgentHub Gateway] 管理 API 已监听 ${ADMIN_BIND}:${ADMIN_PORT}（${authDesc}）`);
 }
 
-// ===== 管理 API =====
-
-/** 路由包装：异常收敛为 JSON 错误（与桌面 IPC 层的 handle() 同款形状）。
- *  同步抛错与异步拒绝都兜住——async handler 的拒绝不会被 try 捕获，漏掉会变成
- *  unhandledRejection 且客户端永远等不到响应 */
 function handle(fn) {
   const fail = (res, e) => {
     if (!res.headersSent) res.status(500).json({ ok: false, message: String((e && e.message) || e) });
@@ -177,13 +158,13 @@ function handle(fn) {
 }
 
 function adminAuth(req, res, next) {
-  // 非 /api 前缀 = UI 静态资源与 SPA 入口（前端代码无敏感），免凭据。
-  // 统一小写比较：Express 4 默认大小写不敏感路由，不归一化时 /API/rpc 会绕过 startsWith("/api/")
+
+
   const lowerPath = String(req.path || "").toLowerCase();
   if (!lowerPath.startsWith("/api/")) return next();
   if (PUBLIC_PATHS.has(lowerPath)) return next();
   if (!ADMIN_TOKEN && !ADMIN_READONLY_TOKEN) {
-    req.adminScope = "full"; // 无令牌 = 仅回环可达，等同全权（保持既有语义）
+    req.adminScope = "full";
     return next();
   }
   const hdr = String(req.headers.authorization || "");
@@ -201,21 +182,21 @@ function adminAuth(req, res, next) {
 }
 
 function registerProbes(app) {
-  // 存活：进程活着就 200（容器 HEALTHCHECK 挂这里）；就绪：至少一个启用渠道有在线账号
+
   app.get("/api/livez", (req, res) => res.json({ ok: true }));
   app.get("/api/readyz", (req, res) => {
     let ready = false;
     try {
       const chList = typeof store.channelList === "function" ? store.channelList() : store.CHANNELS;
       ready = chList.some((c) => adapters.channelOn(c.id) && pool.poolSummary(c.id).onlineCount > 0);
-    } catch { /* 库异常按未就绪 */ }
+    } catch {   }
     res.status(ready ? 200 : 503).json({ ok: ready });
   });
   app.get("/api/status", (req, res) => {
     res.json({
       ok: true,
       gateway: server.status(),
-      // 与桌面 gatewayStatus 对齐的常用字段：外部监控/看板不必再走 RPC 组装
+
       today: store.statsToday(),
       channels: store.CHANNELS.filter((c) => adapters.channelOn(c.id)).map((c) => ({
         id: c.id,
@@ -246,7 +227,7 @@ function registerKeyRoutes(app) {
       const r = store.createKey({ name, route, routeOrder, dailyQuota, rateLimit, allowedChannels, allowedModels });
       res.status(201).json({ ok: true, id: r.id, secret: r.secret });
     } catch (e) {
-      res.status(400).json({ ok: false, message: String((e && e.message) || e) }); // 参数非法 = 400
+      res.status(400).json({ ok: false, message: String((e && e.message) || e) });
     }
   });
 }
@@ -255,11 +236,11 @@ function registerPoolRoutes(app) {
   app.get("/api/accounts", handle((req, res) => {
     res.json({ ok: true, accounts: store.listAccounts() });
   }));
-  // JSON 导入：body 为候选数组或 { channel, accounts: [...] }
+
   app.post("/api/accounts/import", handle((req, res) => {
     if (!requireFull(req, res)) return;
     const body = req.body || {};
-    // 桌面端账号列表导出是元数据包（无 token）：明确告知，不要逐条报“该候选不含可用凭据”
+
     if (!Array.isArray(body) && body.format === "agenthub-accounts") {
       res.status(400).json({
         ok: false,
@@ -308,28 +289,26 @@ function registerConfigRoutes(app) {
   app.get("/api/config/webdav", handle((req, res) => {
     res.json({ ok: true, webdav: config.maskedSharedWebdav() });
   }));
-  // 写统一 WebDAV/S3 配置：与桌面版设置页同一条落盘路径（掩码密码 = 保留原值）
+
   app.put("/api/config/webdav", handle((req, res) => {
     if (!requireFull(req, res)) return;
     const r = config.saveSharedWebdav(req.body || {});
     res.status(r.ok ? 200 : 400).json(r.ok ? { ok: true, webdav: config.maskedSharedWebdav() } : r);
   }));
-  // 备份：VACUUM INTO 一致性快照（WAL 下直接拷 stats.db 会丢最近事务）；含全部凭据，仅完整令牌可下
+
   app.get("/api/backup", handle((req, res) => {
     if (!requireFull(req, res)) return;
     const target = path.join(os.tmpdir(), `agenthub-stats-${Date.now()}-${crypto.randomBytes(4).toString("hex")}.db`);
     try {
       store.vacuumInto(target);
-      res.download(target, "stats.db", () => { try { fs.unlinkSync(target); } catch { /* 已清 */ } });
+      res.download(target, "stats.db", () => { try { fs.unlinkSync(target); } catch {   } });
     } catch (e) {
-      try { fs.unlinkSync(target); } catch { /* 不存在 */ }
-      throw e; // 交给 handle 收敛为 500
+      try { fs.unlinkSync(target); } catch {   }
+      throw e;
     }
   }));
 }
 
-// 远程管理的统一命令通道：命令表经收集器取自桌面注册表，Web UI 与桌面远程模式共用同一契约。
-// 前端拿到的信封与桌面 IPC 完全一致（{ok:true,...} / {ok:false,message}），错误处理零新增
 function registerRpcRoutes(app) {
   app.get("/api/capabilities", (req, res) => {
     res.json({
@@ -338,7 +317,7 @@ function registerRpcRoutes(app) {
       version: platform.version(),
       modules: ["proxy"],
       features: { serviceControl: false, sse: true, fileDialog: false },
-      // deny 的文案随清单下发（前端不重复维护提示语）
+
       commands: Object.fromEntries(
         [...commandTable.keys()].map((cmd) => {
           const mode = modeOf(cmd);
@@ -363,9 +342,9 @@ function registerRpcRoutes(app) {
       res.status(403).json({ ok: false, message: "只读令牌只能执行监视类命令（需要完整管理 token）" });
       return;
     }
-    // 桌面 handler 统一形如 (event, args)，且全部不使用 event（实测 0 处），传 null 即可
+
     const out = await handler(null, req.body.args || {});
-    // 只读令牌查 Key 列表时与 GET /api/keys 同口径：绝不回传明文 secret
+
     if (req.adminScope === "read" && cmd === "proxy_keys_list" && Array.isArray(out)) {
       res.json(out.map((k) => (k && typeof k === "object" ? Object.assign({}, k, { secret: undefined }) : k)));
       return;
@@ -374,9 +353,6 @@ function registerRpcRoutes(app) {
   }));
 }
 
-// 实时事件流（SSE）：复用 platform 的事件出口，信封与桌面 IPC 的 app:event 完全同形
-// （{event:"proxy", ...}），前端 onUpdateEvent 的两种形态共用同一套消费逻辑。
-// 前端用 fetch 流订阅（EventSource 带不了自定义头，鉴权要靠 Bearer）
 const sseClients = new Set();
 function registerEventRoutes(app) {
   app.get("/api/events", (req, res) => {
@@ -391,14 +367,14 @@ function registerEventRoutes(app) {
       try {
         res.write(`data: ${JSON.stringify({ event: "proxy", ...payload })}\n\n`);
       } catch {
-        /* 连接已断，close 收尾 */
+
       }
     });
     const keepAlive = setInterval(() => {
       try {
         res.write(": ka\n\n");
       } catch {
-        /* 同上 */
+
       }
     }, 25000);
     req.on("close", () => {
@@ -409,8 +385,6 @@ function registerEventRoutes(app) {
   });
 }
 
-// Web UI 静态托管：与 API 同源（前端 CSP connect-src 'self' 只允许同源请求）。
-// 未内置 UI 时明确跳过——只有 API 的镜像照样能用
 function registerUiRoutes(app) {
   const indexFile = path.join(UI_DIR, "index.html");
   if (!fs.existsSync(indexFile)) {
@@ -418,7 +392,7 @@ function registerUiRoutes(app) {
     return;
   }
   app.use(express.static(UI_DIR, { index: false }));
-  // SPA 入口兜底：非 /api 的 GET 一律回 index.html（前端暂无路由库，保住未来加路由不被 404）
+
   app.get(/^\/(?!api\/).*/, (req, res) => res.sendFile(indexFile));
   console.log(`[AgentHub Gateway] Web UI 已挂载：${UI_DIR}`);
 }
@@ -437,7 +411,7 @@ function startAdmin() {
   registerUiRoutes(app);
 
   const srv = app.listen(ADMIN_PORT, ADMIN_BIND);
-  // 监听失败必须显式收口：否则 unhandled 'error' 直接崩掉整个进程（含在跑的反代网关）
+
   srv.on("error", (e) => {
     console.error(`[AgentHub Gateway] 管理 API 监听 ${ADMIN_BIND}:${ADMIN_PORT} 失败:`, e.message);
     process.exit(1);
@@ -445,20 +419,20 @@ function startAdmin() {
   return srv;
 }
 
-// ===== 停机（docker stop / compose down 的 SIGTERM）=====
+
 let stopping = false;
 async function shutdown(signal) {
-  if (stopping) return; // 幂等闸：重复信号不重入（最终由 docker 的 kill 超时兜底）
+  if (stopping) return;
   stopping = true;
   console.log(`[AgentHub Gateway] 收到 ${signal}，开始停机…`);
-  try { if (adminServer) adminServer.close(); } catch { /* 已关 */ }
-  for (const c of sseClients) { try { c.end(); } catch { /* 已断 */ } } // 主动收掉长连接，停机不留悬挂
-  try { proxyIndex.stopTimers(); } catch { /* 未装配 */ }
-  try { await poolsync.cancel(); } catch { /* 在途同步收尾 */ }
+  try { if (adminServer) adminServer.close(); } catch {   }
+  for (const c of sseClients) { try { c.end(); } catch {   } }
+  try { proxyIndex.stopTimers(); } catch {   }
+  try { await poolsync.cancel(); } catch {   }
   const drained = await server.drainAndStop({ timeoutMs: DRAIN_TIMEOUT_MS });
   console.log(`[AgentHub Gateway] 反代网关已停（在途 ${drained.active}，${drained.drained ? "已排空" : "超时强断"}）`);
-  try { store.close(); } catch { /* 句柄随进程退出 */ }
-  if (lockFile) { try { fs.unlinkSync(lockFile); } catch { /* 已清 */ } }
+  try { store.close(); } catch {   }
+  if (lockFile) { try { fs.unlinkSync(lockFile); } catch {   } }
   process.exit(0);
 }
 process.on("SIGTERM", () => { void shutdown("SIGTERM"); });

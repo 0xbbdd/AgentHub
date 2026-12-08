@@ -15,11 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 桥的 runtime 定位自测：tools/mcp-memory-server.cjs 靠候选目录找 memory-runtime.json，
-// 而桌面端把它写在 Electron 的 userData 下——目录名大小写随运行方式变（源码运行小写 agenthub、
-// 安装版大写 AgentHub，Linux 的 config 根目录还会跟随 XDG_CONFIG_HOME）。本自测在沙箱 HOME 里
-// 逐个摆出这些布局，用假本地服务验证桥确实找到文件并握手成功；再验证一个都没有时报错且点名查过的路径。
-// 用法：node tools/memory-runtime-path-selftest.cjs（纯 Node，不需要 Electron，也不需要桌面端在跑）
 "use strict";
 
 const fs = require("fs");
@@ -43,7 +38,7 @@ function check(name, cond, extra) {
   return false;
 }
 
-/** 假本地服务：桥把 MCP 调用转成对它的 POST /call；记录收到的 bearer 与工具名供断言 */
+
 function startStub() {
   const seen = [];
   const server = http.createServer((req, res) => {
@@ -52,7 +47,7 @@ function startStub() {
     req.on("data", (c) => { raw += c; });
     req.on("end", () => {
       let body = {};
-      try { body = JSON.parse(raw); } catch { /* 非法请求体：下方断言会看到空 tool */ }
+      try { body = JSON.parse(raw); } catch {   }
       const auth = req.headers.authorization || "";
       seen.push({ auth, tool: body.tool || "" });
       const ok = auth === `Bearer ${TOKEN}`;
@@ -65,7 +60,7 @@ function startStub() {
   });
 }
 
-/** 按 MCP stdio 协议驱动桥：initialize → tools/call memory_status，返回结果文本与 stderr */
+
 function callBridge(env, timeoutMs = 20000) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [BRIDGE], { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
@@ -76,8 +71,8 @@ function callBridge(env, timeoutMs = 20000) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      try { child.stdin.end(); } catch { /* 已关闭 */ }
-      try { child.kill(); } catch { /* 已退出 */ }
+      try { child.stdin.end(); } catch {   }
+      try { child.kill(); } catch {   }
       resolve({ ...payload, stderr: err });
     };
     const timer = setTimeout(() => finish({ ok: false, text: `超时（stdout ${out.length} 字节）` }), timeoutMs);
@@ -91,7 +86,7 @@ function callBridge(env, timeoutMs = 20000) {
         const line = out.slice(0, idx);
         out = out.slice(idx + 1);
         let msg = null;
-        try { msg = JSON.parse(line); } catch { continue; } // stdout 只应有 JSON：解析不了的行等于协议污染（下面的断言会超时失败）
+        try { msg = JSON.parse(line); } catch { continue; }
         if (msg.id === 1) {
           child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "memory_status", arguments: {} } }) + "\n");
         } else if (msg.id === 2) {
@@ -113,8 +108,6 @@ function main() {
     const appData = path.join(sandbox, "AppData", "Roaming");
     const customData = path.join(sandbox, "custom-data");
 
-    // 沙箱：HOME/USERPROFILE/APPDATA 全部指进临时目录，桥的候选路径因此只落在沙箱内；
-    // 三个"显式指定"变量必须清掉，否则真实机器的取值会替某个用例作答
     function reset() {
       fs.rmSync(sandbox, { recursive: true, force: true });
       for (const d of [home, xdg, appData, customData]) fs.mkdirSync(d, { recursive: true });
@@ -128,7 +121,7 @@ function main() {
     function writeRuntime(dir) {
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, "memory-runtime.json");
-      // pid 用本进程（必然存活）：过 pid 存活校验，与桌面端真实写入的字段一致
+
       fs.writeFileSync(file, JSON.stringify({ port: stub.port, token: TOKEN, pid: process.pid, startedAt: Date.now() }, null, 2), "utf8");
       return file;
     }
@@ -156,11 +149,9 @@ function main() {
         check("桥找到 runtime 并握手成功", res.ok && res.isError === false && res.text === "stub-ok", JSON.stringify({ ok: res.ok, isError: res.isError, text: res.text }));
         check("假本地服务收到带正确 token 的调用", calls.length === 1 && calls[0].auth === `Bearer ${TOKEN}` && calls[0].tool === "memory_status", JSON.stringify(calls));
         const used = path.join(c.dir, "memory-runtime.json");
-        // 桥报的是「命中的候选路径」，而候选表里大小写两种写法都在。Windows / macOS 的文件
-        // 系统大小写不敏感，大小写不同的两个候选指向同一个文件——此时桥会报排在前面那个
-        // （小写），与用例写入时用的大写目录字面不同却完全正确。所以比 realpath，不比字面量。
+
         const logged = (res.stderr.match(/已采用 runtime：(.+?)（port /) || [])[1] || "";
-        // realpathSync.native 才走系统调用拿磁盘上的真实大小写（非 native 版只做字面归一）
+
         const real = (p) => (fs.realpathSync.native || fs.realpathSync)(p);
         let sameFile = false;
         try { sameFile = !!logged && real(logged) === real(used); } catch { sameFile = false; }

@@ -15,9 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 模型调用统一入口：来源优先级（custom → gateway → degrade）、标签路由、
-// 三级思考强度合并、失败降级与重试、兼容性自动修正、用量记账。
-// 上层任务（抽取/摘要/去重/蒸馏/画像）只调 call()，不关心走哪条来源、哪种协议。
 "use strict";
 
 const { makeRequest, normalizeResult, detectUnsupportedParam, guessFormatFromFailure } = require("./ir.cjs");
@@ -31,23 +28,20 @@ const FORMATS = {
 
 const GATEWAY_DEFAULT = "http://127.0.0.1:9527/v1";
 
-// v1.23.0 起默认来源序：自定义供应商在前（自备 Key 的常在线），网关垫底（常不开）
+
 const DEFAULT_SOURCE_ORDER = ["custom", "gateway", "degrade"];
-// v1.22.x 及之前的默认序：从未手动调过顺序的存量配置归一化到新序，手动调过的不动
+
 const LEGACY_SOURCE_ORDER = ["gateway", "custom", "degrade"];
 
-// 429/5xx 的退避梯度（毫秒）：第 3 次及以后固定走最后一档，避免退避无限增长
+
 const RETRY_BACKOFF_MS = [2000, 10000, 30000];
 
-/** 来源序归一：未存 / 存的还是旧默认序 → 新默认序；用户手动调过的顺序原样保留（展示与运行时共用，避免两套口径） */
+
 function normalizeSourceOrder(stored) {
   if (!Array.isArray(stored) || !stored.length) return [...DEFAULT_SOURCE_ORDER];
   return JSON.stringify(stored) === JSON.stringify(LEGACY_SOURCE_ORDER) ? [...DEFAULT_SOURCE_ORDER] : stored;
 }
 
-// 任务未显式配路由时的默认标签。supersede（失效判定）/consolidate（去重合并）没有专属自动打标
-//（guessTags 只产 light/dedup/classify/tag/extract/heavy/summarize/distill/profile），
-// 默认借道同类任务标签，否则这两个任务无论模型池怎么配都「无可用模型」
 const DEFAULT_TASK_TAGS = {
   extract: ["extract"],
   summarize: ["summarize"],
@@ -60,8 +54,6 @@ const DEFAULT_TASK_TAGS = {
   dedup: ["dedup"],
 };
 
-/** 任务标签 → 中文名：错误提示是给用户看的，不能露 "distill" 这类英文标识
-    （与自动化任务注册表的措辞保持一致，用户在两处看到的是同一套名字） */
 const TASK_ZH = {
   extract: "抽取结构化信息",
   summarize: "生成摘要",
@@ -77,14 +69,14 @@ const TASK_ZH = {
 function addPathHint(baseUrl, apiFormat) {
   const base = String(baseUrl || "").replace(/\/+$/, "");
   if (!base) return base;
-  // 用户/导入配置里已带完整业务路径时原样保留，避免二次拼接出 /messages/v1 这类非法路径
+
   if (/\/messages$/.test(base)) return base;
   if (apiFormat === "anthropic_messages") return /\/v1$/.test(base) ? base : base + "/v1";
   if (/\/v1$/.test(base) || /\/chat\/completions$/.test(base) || /\/responses$/.test(base)) return base;
   return base + "/v1";
 }
 
-// L1 连通测试的目标：只打到域名/前缀，不要求业务路径存在
+
 function baseHealthUrl(baseUrl) {
   const base = String(baseUrl || "").replace(/\/+$/, "");
   if (!base) return base;
@@ -101,14 +93,11 @@ class LlmClient {
     this.service = opts.service;
     this.getConfig = opts.getConfig;
     this.emit = opts.emit || (() => {});
-    /** 运行时探测到的上游怪癖：{ [providerId]: { unsupported: Set-like object, maxTokensField } } */
+
     this.quirksMemo = {};
     this.gatewayResolver = opts.gatewayResolver || (() => null);
   }
 
-  /** 按模型 id 取候选（任务级「指定模型」与单次调用的 preferModelId 共用）：
-   *  找到返回 { source, provider, model }，找不到（模型被删/被禁、供应商被禁、网关未运行）返回 null。
-   *  includeDisabled 只给试调/探测用——用户就是在那一行点了「真实调用」，禁用态也照他指的调。 */
   candidateByModelId(cfg, modelId, { pinProviderId = "", includeDisabled = false } = {}) {
     const providers = (cfg["models.providers"] || []).filter((p) => includeDisabled || p.enabled !== false);
     const models = (cfg["models.models"] || []).filter((m) => includeDisabled || m.enabled !== false);
@@ -123,7 +112,7 @@ class LlmClient {
     return provider ? { source: "custom", provider, model } : null;
   }
 
-  /** 组装可用模型池（来源序优先 + 任务级绑定 + 标签过滤 + 同来源内 priority 排序） */
+
   resolveCandidates(taskTag, opts = {}) {
     const cfg = this.getConfig();
     const routes = cfg["models.routing"] || [];
@@ -134,15 +123,15 @@ class LlmClient {
     const wantedTags = (route && Array.isArray(route.tags) && route.tags.length ? route.tags : DEFAULT_TASK_TAGS[taskTag] || [taskTag]).filter(Boolean);
 
     const tagSet = new Set(wantedTags);
-    /** 按来源序组候选（网关 + 自定义 + degrade）：matchTags 传 null 表示不过滤标签（标签空链兜底用） */
+
     const collect = (matchTags, markFallback) => {
       const list = [];
       for (const source of sourceOrder) {
         if (source === "gateway") {
           const gw = this.gatewayResolver();
           if (!gw || !gw.available) continue;
-          // tags 兜底空数组：config 导入只校验 models 是数组，条目缺 tags 字段时裸 .some 会 TypeError，
-          // 所有 AI 任务随之全灭
+
+
           const gwModels = models.filter((m) => m.providerId === "gw-local" && (!matchTags || (m.tags || []).some((t) => matchTags.has(t))));
           for (const m of gwModels) list.push({ source: "gateway", provider: gwProvider(cfg, gw), model: m });
           if (!gwModels.length && gw.fallbackModel) {
@@ -165,14 +154,12 @@ class LlmClient {
       return markFallback ? list.map((c) => ({ ...c, model: { ...c.model, fallback: true } })) : list;
     };
     let out = collect(tagSet, false);
-    // 标签只是默认匹配约定：没有带匹配标签的启用模型时，用全部启用模型兜底直接跑（degrade 不算标签匹配），
-    // 候选打 fallback 标记供界面提示「换更强模型效果更好」，任务不再因标签缺失被跳过
+
+
     if (!out.some((c) => c.source !== "degrade")) {
       out = collect(null, true);
     }
 
-    // 任务级绑定（route.providerId）：把候选限制到指定供应商（本机网关 = gw-local）。
-    // 试调/能力探测带着 preferModelId 指名要某个模型，这里必须让路，否则测试的就不是用户点的那个模型。
     let pool = out;
     const pinProviderId = !opts.preferModelId && route && route.providerId ? String(route.providerId) : "";
     if (pinProviderId) {
@@ -180,7 +167,7 @@ class LlmClient {
       if (fromPin.length) {
         pool = fromPin;
       } else {
-        // 指定了供应商但它名下没有带匹配标签的模型 → 用它全部启用模型兜底（用户指定了就用它，标签只是默认匹配约定）
+
         pool = [];
         if (pinProviderId === "gw-local") {
           const gw = this.gatewayResolver();
@@ -197,21 +184,17 @@ class LlmClient {
       }
     }
 
-    // 任务级绑定（route.modelId）：显式指定就是显式指定——标签只决定「没指定时挑谁」。
-    // 此前这里只做置顶，而池子已被标签过滤清空（模型标签没打全/没打对）→ 置顶无从下手，
-    // 于是「指定模型」成了一个选了不生效的空旋钮（蒸馏这类任务照样报「无可用模型」）。
-    // 现在：指定的模型不在池里就补进来（仍尊重供应商绑定），再由下面的置顶挪到链首，其余候选留作降级。
     const pinModelId = !opts.preferModelId && route && route.modelId ? String(route.modelId) : "";
     if (pinModelId && !pool.some((c) => c.model.modelId === pinModelId)) {
       const cand = this.candidateByModelId(cfg, pinModelId, { pinProviderId });
       if (cand) pool = [...pool, cand];
     }
-    // 单次调用指名供应商+模型（试调/探测）：严格锁定到该目标，不回退到别的供应商/模型
+
     if (opts.noFallback && opts.preferModelId) {
       const pinP = opts.pinProviderId ? String(opts.pinProviderId) : "";
       const cand = this.candidateByModelId(cfg, String(opts.preferModelId), { pinProviderId: pinP, includeDisabled: true });
       if (cand) return [cand];
-      // 模型尚未入表但供应商明确存在（如刚拉取目录就点测试）→ 临时构造目标候选
+
       if (pinP) {
         if (pinP === "gw-local") {
           const gw = this.gatewayResolver();
@@ -225,18 +208,16 @@ class LlmClient {
       }
       return [];
     }
-    // 单次调用指名模型（试调/真实调用）：同理补进池子，否则「测 A 模型」实际调的是链首的别的模型
+
     if (opts.preferModelId && !pool.some((c) => c.model.modelId === opts.preferModelId && (!opts.pinProviderId || c.provider.id === opts.pinProviderId))) {
       const cand = this.candidateByModelId(cfg, String(opts.preferModelId), { pinProviderId: opts.pinProviderId || "", includeDisabled: true });
       if (cand) pool = [...pool, cand];
     }
 
-    // 排序：来源顺序优先（sourceOrder 循环序），同来源内按 priority 升序——
-    // 此前全局按 priority 排，「来源优先级」只在数字撞车时才真正生效，与界面的承诺不符
     const srcIdx = new Map(sourceOrder.map((s, i) => [s, i]));
     pool.sort((a, b) => (srcIdx.get(a.source) ?? 9) - (srcIdx.get(b.source) ?? 9) || (a.model.priority || 10) - (b.model.priority || 10));
-    // 指定模型置顶：任务路由的 modelId 或单次调用的 preferModelId（试调/探测）。
-    // 置顶必须放在最后一排在排序之后做，否则会被 priority 排序重新冲掉
+
+
     const prefer = opts.preferModelId || (route && route.modelId) || "";
     if (prefer) {
       const i = pool.findIndex((c) => c.model.modelId === prefer && (!opts.pinProviderId || c.provider.id === opts.pinProviderId));
@@ -245,7 +226,7 @@ class LlmClient {
     return pool;
   }
 
-  /** 三层思考强度合并：单次调用 > 任务覆盖 > 模型默认 */
+
   effortFor(taskTag, model, override) {
     if (override) return override;
     const cfg = this.getConfig();
@@ -255,10 +236,6 @@ class LlmClient {
     return "minimal";
   }
 
-  /**
-   * 调用模型（统一入口）。
-   * @param {object} input { task, system, messages, jsonMode, effort, maxTokens, timeoutSec }
-   */
   async call(input) {
     const cfg = this.getConfig();
     const task = input.task || "summarize";
@@ -273,7 +250,7 @@ class LlmClient {
       this.emit({ type: "llm-fallback", reason: "no_model", task });
       throw err;
     }
-    // 首选候选来自标签空链兜底时留痕：调用统计/时间线可归因「用了非标签匹配的模型」
+
     if (candidates.some((c) => c.model.fallback)) {
       this.emit({ type: "llm-fallback", reason: "tag_fallback", task });
     }
@@ -287,15 +264,13 @@ class LlmClient {
       const effort = this.effortFor(task, cand.model, input.effort);
       const apiFormat = cand.provider.apiFormat || "chat_completions";
       const fmt = FORMATS[apiFormat] || FORMATS.chat_completions;
-      // Key 统一走 decryptSecret（明文直通、旧密文解密），不解密直接发 Bearer 必然 401——
-      // 此前只有「测试供应商」路径解密，任务路径全用密文，生产环境任务全灭
+
+
       const apiKey = cand.provider.apiKeyRef
         ? frameworkConfig.decryptSecret(cand.provider.apiKeyRef) || ""
         : cand.provider.apiKey || "";
       const base = addPathHint(cand.provider.baseUrl || (cand.source === "gateway" ? GATEWAY_DEFAULT : ""), apiFormat);
 
-      // 本机网关同样要鉴权。没有可用 Key 时直接给出可操作错误，避免每个任务都拿一个裸 401：
-      // 用户看到的不再是「鉴权失败（401）」，而是明确知道要去哪里生成/启用 Key。
       if (cand.source === "gateway" && !apiKey) {
         lastError = new Error("本机网关缺少可用 API Key：请到「反代网关 → API Keys」生成并启用一把 Key");
         this.emit({ type: "provider-status", providerId: cand.provider.id, status: "offline", detail: lastError.message });
@@ -304,10 +279,6 @@ class LlmClient {
         continue;
       }
 
-      /* 把「上次被上游拒绝过」的参数翻译成能力位，让 encoder 这次就不发它（否则第二次调用必然再失败）。
-         每次尝试都按最新怪癖记忆重建供应商视图：命中怪癖后重试必须真的换一种编码方式发出去。
-         此前只在候选循环开头构建一次，剥离 system/reasoning 这类需要改走编码分支的怪癖时，
-         重试请求体与原请求完全一致（stripParam 只删顶层字段，而 system 已被 encoder 合进 messages），必然再次失败。 */
       const buildProvider = () => {
         const memo = this.quirksMemo[cand.provider.id] || {};
         const dropped = memo.dropped || {};
@@ -368,7 +339,7 @@ class LlmClient {
             return { ...result, providerId: cand.provider.id, modelId: cand.model.modelId, effort, source: cand.source };
           }
 
-          // 兼容性自动修正：400/422 抱怨某参数 → 剥离该参数重试一次
+
           const offending = detectUnsupportedParam(r.status, r.text);
           if (offending && !(this.quirksMemo[cand.provider.id]?.dropped || {})[offending]) {
             const memo = (this.quirksMemo[cand.provider.id] = this.quirksMemo[cand.provider.id] || { dropped: {} });
@@ -381,7 +352,7 @@ class LlmClient {
             if (offending === "max_tokens" || offending === "max_completion_tokens") {
               memo.maxTokensField = offending === "max_tokens" ? "max_completion_tokens" : "max_tokens";
             }
-            // 顶层 system 不被接受：记成能力位，重试时 encoder 会改把 system 合进首条 user 消息
+
             if (offending === "system") memo.supportsSystemRole = false;
             this.emit({ type: "provider-quirk", providerId: cand.provider.id, detail: `自动剥离上游不认的参数：${offending}` });
             const retry = await attempt(offending);
@@ -396,25 +367,23 @@ class LlmClient {
               this._log({ provider: cand.provider.id, model: cand.model.modelId, task, tokensIn: result.usage.input, tokensOut: result.usage.output, ok: true, latencyMs: retry.latencyMs });
               return { ...result, providerId: cand.provider.id, modelId: cand.model.modelId, effort, source: cand.source, quirk: `已剥离 ${offending}` };
             }
-            // 剥离重试仍失败：后续的 401/403/404/400 判定与 lastError 必须基于
-            // 重试后的真实状态，否则会把重试的 500 当成首次请求的状态来处理，
-            // 换源/提示信息全部错乱
+
             r = retry;
           }
 
-          // 401/403：该供应商不可用，直接换下一个
+
           if (r.status === 401 || r.status === 403) {
             lastError = new Error(`鉴权失败（${r.status}）：检查 ${cand.provider.name || cand.provider.id} 的 API Key`);
             this.emit({ type: "provider-status", providerId: cand.provider.id, status: "offline", detail: lastError.message });
             break;
           }
-          // 404/400：可能是格式选错，给出建议
+
           const hint = guessFormatFromFailure(r.status, r.text);
           lastError = new Error(
             `HTTP ${r.status}${hint ? `：疑似不是「${apiFormat}」格式，建议改用「${hint.guess}」（${hint.reason}）` : `：${r.text.slice(0, 160)}`}`,
           );
           if (r.status === 404 || r.status === 400) break;
-          // 429/5xx：退避重试
+
           if (attemptIdx < maxRetries) {
             await sleep(RETRY_BACKOFF_MS[Math.min(attemptIdx, RETRY_BACKOFF_MS.length - 1)]);
             continue;
@@ -441,10 +410,10 @@ class LlmClient {
   _log(entry) {
     try {
       this.service.index.llmLog(entry);
-    } catch { /* 记账失败不影响调用结果 */ }
+    } catch {   }
   }
 
-  /** 三级连接测试：连通 → 鉴权 → 格式能力 */
+
   async testProvider(provider, modelId) {
     const apiFormat = provider.apiFormat || "chat_completions";
     const fmt = FORMATS[apiFormat] || FORMATS.chat_completions;
@@ -454,7 +423,7 @@ class LlmClient {
       ? frameworkConfig.decryptSecret(provider.apiKeyRef) || ""
       : provider.apiKey || "";
 
-    // L1 连通（打到域名，允许 401/404：能收到 HTTP 响应即连通）
+
     try {
       const t0 = Date.now();
       const res = await fetchWithTimeout(baseHealthUrl(provider.baseUrl), { method: "GET" }, 15000);
@@ -464,7 +433,7 @@ class LlmClient {
       return out;
     }
 
-    // L2 鉴权（OpenAI 系走 /models；Anthropic 系发一个最小请求）
+
     try {
       if (apiFormat === "chat_completions") {
         const res = await fetchWithTimeout(`${addPathHint(provider.baseUrl, apiFormat)}/models`, {
@@ -477,7 +446,7 @@ class LlmClient {
           try {
             const parsed = JSON.parse(text);
             count = Array.isArray(parsed.data) ? parsed.data.length : Array.isArray(parsed.models) ? parsed.models.length : 0;
-          } catch { /* 非 JSON 也算鉴权通过（有响应即可） */ }
+          } catch {   }
           out.l2 = { ok: true, models: count, message: count ? `已识别 ${count} 个模型` : "鉴权通过" };
         } else if (res.status === 401 || res.status === 403) {
           out.l2 = { ok: false, message: `鉴权失败（${res.status}）：API Key 无效或权限不足` };
@@ -491,7 +460,7 @@ class LlmClient {
       out.l2 = { ok: false, message: `鉴权阶段失败：${e && e.message ? e.message : e}` };
     }
 
-    // L3 格式能力：用配置的格式发一次真实小请求
+
     const testModel = modelId || (this.getConfig()["models.models"] || []).find((m) => m.providerId === provider.id && m.enabled !== false)?.modelId;
     if (!testModel) {
       out.l3 = { ok: false, message: "该供应商下没有启用的模型，先「拉取模型」或手动添加一个再测" };
@@ -527,7 +496,7 @@ class LlmClient {
     return out;
   }
 
-  /** 拉取上游模型列表（OpenAI 系） */
+
   async fetchModels(provider) {
     const fmt = FORMATS.chat_completions;
     const url = `${addPathHint(provider.baseUrl, "chat_completions")}/models`;
@@ -553,14 +522,14 @@ function gwProvider(cfg, gw) {
     baseUrl: cfg["models.gatewayUrl"] || gw.baseUrl || GATEWAY_DEFAULT,
     apiFormat: "chat_completions",
     apiKeyRef: "",
-    // 主进程从反代模块的已启用 Key 中解析而来；只在进程内传给请求头，不落记忆配置、不进渲染层。
+
     apiKey: gw.apiKey || "",
     quirks: {},
     enabled: true,
   };
 }
 
-/** 网关未配置模型时的兜底候选（resolveCandidates 两处共用，避免字面量漂移） */
+
 function gwFallbackCandidate(cfg, gw) {
   return {
     source: "gateway",
@@ -606,7 +575,7 @@ function fetchWithTimeout(url, init, ms) {
     .finally(() => clearTimeout(timer));
 }
 
-/** 覆盖 headers + 完整响应体读取的超时请求，避免 headers 返回后响应体卡死永不超时 */
+
 async function fetchTextWithTimeout(url, init, ms) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ms);

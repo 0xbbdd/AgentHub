@@ -15,8 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · Responses 格式：POST {baseUrl}/responses（OpenAI 新接口）。
-// 字段差异：顶层 instructions、input、max_output_tokens、reasoning.effort。
 "use strict";
 
 const PATH = "/responses";
@@ -75,8 +73,8 @@ function decode(responseBody) {
           .filter((c) => c.type === "output_text" || c.type === "text")
           .map((c) => c.text || "")
           .join("");
-  // Responses 的 reasoning.summary 是数组（[{type:"summary_text", text}]），
-  // 直接透传会把数组塞进 IR.reasoning，下游当字符串用时得到 "[object Object]"
+
+
   const summary = data.reasoning && data.reasoning.summary;
   const reasoning = Array.isArray(summary) ? summary.map((s) => (typeof s === "string" ? s : (s && s.text) || "")).join("") : typeof summary === "string" ? summary : "";
   return {

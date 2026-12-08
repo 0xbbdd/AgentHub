@@ -8,19 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · /v1/messages（Anthropic Messages 入站）自测
-//
-// 跑法：node scripts/dev-anthropic-in-test.cjs
-// 隔离：APPDATA 指到 mkdtemp 出来的临时目录，不碰真实 %APPDATA%；端口用 19571，
-//       与用户自己的 9527 和 dev-sink-golden 的 19551 都错开，可以并发跑。
-//
-// 判据分两类，缺一不可：
-//  · 纯函数（归一 / 预算换算 / 读 Key）——把 Messages 请求体翻成内部规范形的每个字段
-//  · 端到端（真 HTTP 打进真调度核心，只把「上游」与「号池」打桩）——事件顺序、块边界、
-//    错误形状、换号时首帧不重发。sink 的字节只有放在真实流里才看得出对不对。
-//
-// 打桩清单照 dev-sink-golden.cjs 抄（那份逐字节守着 OpenAI 通路，这一份守着 Messages 通路）：
-// 接缝接管不完整的话，用例会打到真实渠道上，测试就成了出网请求。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -41,7 +29,7 @@ function ok(cond, msg, got) {
 const ain = require("../electron/backend/proxy/protocols/anthropic-in.cjs");
 const util = require("../electron/backend/proxy/util.cjs");
 
-// ===== ① 入站归一：Messages 请求体 → 内部规范形 =====
+
 console.log("① 入站归一（纯函数）:");
 {
   ok(ain.toInternal({ max_tokens: 1, messages: [{ role: "user", content: "x" }] }).ok === false, "① 缺 model 被拒");
@@ -79,7 +67,7 @@ console.log("① 入站归一（纯函数）:");
   ok(m[2].role === "tool" && m[2].tool_call_id === "toolu_1" && m[2].content === "文件内容", "① tool_result → role:tool + tool_call_id", m[2]);
   ok(m[3].content === "[error] 出错", "① is_error 加前缀标记（上游靠它判断这一跳失败）", m[3].content);
 
-  // 单条 user 消息带两个 tool_result（并行工具调用的标准形态）：必须都进去，不能被覆盖成只剩最后一个
+
   r = ain.toInternal({
     model: "m", max_tokens: 100,
     messages: [{ role: "user", content: [
@@ -93,8 +81,6 @@ console.log("① 入站归一（纯函数）:");
   ok(r.body.messages[2].role === "user" && r.body.messages[2].content === "顺带一句",
     "① tool_result 与 text 混排时文本另起一条 user 消息，不丢", r.body.messages[2]);
 
-  // 同一条消息里 tool_result 与图片并存：图片既不在任何 tool_result 的 content 里，也走不到
-  // 下面那条普通消息分支（tool_result 分支已经 continue）——不专门带上就是无声丢图
   r = ain.toInternal({
     model: "m", max_tokens: 100,
     messages: [{ role: "user", content: [
@@ -135,7 +121,7 @@ console.log("① 入站归一（纯函数）:");
   ok(r.notes.filter((n) => /top_k|metadata/.test(n)).length === 2, "① top_k / metadata 各有且只有一条损失记录", r.notes);
 }
 
-// ===== ② thinking 预算 → reasoning_effort 换算（阈值表是可调常量，逐条钉住边界） =====
+
 console.log("\n② thinking 预算换算:");
 {
   const T = [
@@ -152,8 +138,8 @@ console.log("\n② thinking 预算换算:");
     [{ type: "enabled", budget_tokens: -1 }, undefined],
     [{ type: "enabled" }, undefined],
     [{ type: "enabled", budget_tokens: "abc" }, undefined],
-    // 「没给预算」≠「预算为 0」：Number(null) 与 Number("") 都是 0，先转数会把客户端
-    // 只是没填这个字段当成「显式关掉思考」，把用户的思考静默关掉
+
+
     [{ type: "enabled", budget_tokens: null }, undefined],
     [{ type: "enabled", budget_tokens: "" }, undefined],
     [null, undefined],
@@ -162,7 +148,7 @@ console.log("\n② thinking 预算换算:");
     const got = ain._budgetToEffort(thinking);
     ok(got === want, `② ${JSON.stringify(thinking)} → ${want === undefined ? "不派生档位" : want}（实测 ${got}）`);
   }
-  // 大小写与空白：type 的读法与 util.injectThinking 同口径（trim + 匹配 disabled）
+
   ok(ain._budgetToEffort({ type: " DISABLED " }) === "off", "② type 大小写/空白混用仍判成关思考", ain._budgetToEffort({ type: " DISABLED " }));
 
   const b1 = ain.toInternal({ model: "m", max_tokens: 100, messages: [{ role: "user", content: "x" }], thinking: { type: "enabled", budget_tokens: 20000 } });
@@ -172,8 +158,6 @@ console.log("\n② thinking 预算换算:");
   const b3 = ain.toInternal({ model: "m", max_tokens: 100, messages: [{ role: "user", content: "x" }] });
   ok(!("reasoning_effort" in b3.body), "② 没写 thinking 时不凭空造档位", Object.keys(b3.body));
 
-  // 原件必须跟着走：网关有一条 Anthropic 形态的出站（zcode 渠道的 zcodeAnthropic.toAnthropic
-  // 直接读 body.thinking 的 type / budget_tokens）。这里不测「我们以为它读」，而是把真函数跑一遍。
   const zcodeAnthropic = require("../electron/backend/proxy/zcodeAnthropic.cjs");
   const exact = ain.toInternal({
     model: "m", max_tokens: 8192, messages: [{ role: "user", content: "x" }],
@@ -186,8 +170,6 @@ console.log("\n② thinking 预算换算:");
     "② 接上真实出站：Anthropic 形态上游拿到的是客户端给的 3000，而不是出站侧写死的 budgetMap 值", zReq && zReq.thinking);
   ok(zReq.max_tokens === 8192, "② 出站请求的 max_tokens 仍是客户端值（预算与上限不互相顶掉）", zReq.max_tokens);
 
-  // 如实记录一条做不到的事：zcode 那条 GLM 上游对 disabled 必 400（它自己的注释带实测流水），
-  // 所以「关思考」在该渠道被折叠成最低预算。这不是本层能修的，也不该假装没发生。
   const zOff = zcodeAnthropic.toAnthropic("glm-5.3-flash", ain.toInternal({
     model: "m", max_tokens: 8192, messages: [{ role: "user", content: "x" }],
     thinking: { type: "disabled" },
@@ -195,8 +177,6 @@ console.log("\n② thinking 预算换算:");
   ok(zOff.thinking && zOff.thinking.type === "enabled" && zOff.thinking.budget_tokens === 2048,
     "② 已知边界如实钉住：zcode/GLM 侧 disabled 被上游自己折叠成 enabled+2048（该上游关不掉思考）", zOff.thinking);
 
-  // deepseek 那条靠原件里的 type 抑制注入：只发 off 不发原件时，injectThinking 会把
-  // 「关思考」翻回 thinking:{type:"enabled"} —— 原件在，它才看得见用户其实关掉了。
   const ds = ain.toInternal({
     model: "deepseek-v3.2", max_tokens: 100, messages: [{ role: "user", content: "x" }],
     thinking: { type: "disabled" },
@@ -205,14 +185,12 @@ console.log("\n② thinking 预算换算:");
   ok(ds.thinking.type === "disabled" && !("reasoning_effort" in ds),
     "② deepseek 通路：原件里的 disabled 让 injectThinking 删档而不是补默认档（否则关思考被翻回开思考）", ds);
 
-  // off 能不能活到上游，取决于档位降级那一层（issue #128 的守卫）。这里把两段的接缝钉住：
-  // 协议层产出的 off 交给 util.normalizeReasoningEffort 之后必须还是 off。
   const obj = { model: "m", reasoning_effort: b2.body.reasoning_effort };
   util.normalizeReasoningEffort(obj, { supportedEfforts: ["low", "medium", "high"] });
   ok(obj.reasoning_effort === "off", "② 关思考标记过完档位降级仍是 off（被抬成 low 即 #128 的缺陷复发）", obj.reasoning_effort);
 }
 
-// ===== ③ 网关 Key 的两种读法 =====
+
 console.log("\n③ 读网关 Key:");
 {
   ok(ain.readKey({ headers: { "x-api-key": "sk-a", authorization: "Bearer sk-a" } }).key === "sk-a", "③ x-api-key 与 Bearer 同值时取 x-api-key");
@@ -222,7 +200,7 @@ console.log("\n③ 读网关 Key:");
   ok(ain.readKey({ headers: {} }).key === "", "③ 两个头都没有时回空 Key（由调用方判 401）");
 }
 
-// ===== ④ count_tokens 的估算口径 =====
+
 console.log("\n④ count_tokens:");
 {
   const a = ain.countTokens({ model: "m", max_tokens: 10, messages: [{ role: "user", content: "x".repeat(400) }] });
@@ -232,13 +210,13 @@ console.log("\n④ count_tokens:");
   ok(Number.isFinite(bad.input_tokens), "④ 非法请求体也要回一个数（这是可选端点，报 500 会让客户端整个上下文统计崩掉）", bad);
 }
 
-// ===== 端到端：真 HTTP 打进真调度核心，只桩掉「上游」与「号池」 =====
+
 const store = require("../electron/backend/proxy/store.cjs");
 const pool = require("../electron/backend/proxy/pool.cjs");
 const adapters = require("../electron/backend/proxy/adapters.cjs");
 const server = require("../electron/backend/proxy/server.cjs");
 
-/** 解析 SSE：Messages 协议每个事件都带 event: 行；SSE 注释帧单独标成 comment */
+
 function parseSse(text) {
   const out = [];
   for (const block of String(text).split("\n\n")) {
@@ -265,8 +243,8 @@ function post(urlPath, body, headers) {
       res.on("data", (c) => (text += c));
       res.on("end", () => resolve({ status: res.statusCode, text, ctype: res.headers["content-type"] }));
     });
-    // 超时是闸自己的基础设施：网关若在某条路径上不再回应，必须让它报错变红，
-    // 而不是把整条闸挂在那里等人去 kill（Messages 的非流式用例就是这么被发现的）
+
+
     req.setTimeout(15000, () => req.destroy(new Error(`请求 ${urlPath} 15s 无响应`)));
     req.on("error", reject);
     req.write(JSON.stringify(body));
@@ -280,7 +258,7 @@ const MSG = (extra) => Object.assign({ model: MODEL, max_tokens: 512, stream: tr
   store.open();
   const gwKey = store.createKey({ name: "anthropic-e2e", route: "auto", dailyQuota: 0, rateLimit: 0 });
   const secret = gwKey.secret;
-  // 日配额 1 次的第二把 Key：配合下面的 TODAY_REQ 造出「鉴权通过但配额已满」的 429
+
   const quotaKey = store.createKey({ name: "anthropic-quota", route: "auto", dailyQuota: 1, rateLimit: 0 });
   const apiKey = (s) => ({ "x-api-key": s === undefined ? secret : s });
   const bearerOnly = () => ({ "x-api-key": undefined, authorization: "Bearer " + secret });
@@ -289,14 +267,14 @@ const MSG = (extra) => Object.assign({ model: MODEL, max_tokens: 512, stream: tr
     acc1: { id: "acc1", channel: "trae", name: "一号", status: "online" },
     acc2: { id: "acc2", channel: "trae", name: "二号", status: "online" },
   };
-  // 用例之间不共享剧本游标：每个用例开头 resetCase()
+
   let PICKS = ["acc1"];
   let SCRIPTS = [];
-  let EXTRA = null;      // 本用例要覆盖的 settings 字段（disabledModels / modelFallback / enableAnthropic…）
-  let TODAY_REQ = 0;     // 今日已用请求数（配合 dailyQuota 造 429）
-  let pickIdx = 0;       // 选号次数（pool.pickAccount 每次尝试前调一次，同号退避不再调）
-  let callIdx = 0;       // 上游调用次数（决定播第几份剧本）
-  const seenBodies = []; // 适配器实际收到的内部规范形 —— 协议层判据的落点
+  let EXTRA = null;
+  let TODAY_REQ = 0;
+  let pickIdx = 0;
+  let callIdx = 0;
+  const seenBodies = [];
   const resetCase = (c) => {
     PICKS = (c && c.picks) || ["acc1"];
     SCRIPTS = (c && c.scripts) || [];
@@ -310,7 +288,7 @@ const MSG = (extra) => Object.assign({ model: MODEL, max_tokens: 512, stream: tr
     adaptersOwners: adapters.modelOwners,
     poolPick: pool.pickAccount,
   };
-  // 默认口径：请求 MODEL 即命中 trae（与 dev-sink-golden 一致）；回退用例临时换成「只认 MODEL」
+
   const defaultOwners = (model) => (String(model) === MODEL ? ["trae"] : raw.adaptersOwners(model));
   adapters.modelOwners = defaultOwners;
   adapters.get = (channel) => {
@@ -360,20 +338,18 @@ const MSG = (extra) => Object.assign({ model: MODEL, max_tokens: 512, stream: tr
     port: PORT, bind: "127.0.0.1", rateLimitPerMin: 0, concurrency: 8,
     routeStrategy: "smart", fixedChannel: "trae", modelOverrides: {}, debugStatus: false,
     humanizeJitter: false, disabledModels: [], modelFallback: {}, modelAliases: {},
-    // 渠道降级时长压到 1ms：channelHealth / channelFailStreaks 是 server 的模块私有态，
-    // 进程内跨用例残留（dev-sink-golden 因此一场景一子进程）。本闸不测降级行为，
-    // 把冷却墙钟缩到即刻过期，用例之间就互不污染、也不依赖用例顺序。
+
     channelCooldownMs: 1, channelCooldownCapMs: 1,
   }, EXTRA || {});
 
-  /** 跑一个用例：设定剧本 → 发请求 → 响应 + 适配器收到的规范形 */
+
   async function run(c) {
     resetCase(c);
     const res = await post(c.url || "/v1/messages", c.body, c.headers || apiKey());
     return { res, bodies: seenBodies.slice() };
   }
 
-  // ===== ⑤ 流式：事件序列与块边界 =====
+
   console.log("\n⑤ 端到端·流式:");
   const SUCCESS = [
     { emit: { type: "delta", delta: { role: "assistant", content: "" } } },
@@ -417,12 +393,12 @@ const MSG = (extra) => Object.assign({ model: MODEL, max_tokens: 512, stream: tr
       "⑤ 适配器收到的是转换后的规范形（model/max_tokens/stream 落位）", bodies[0] && { model: bodies[0].model, max_tokens: bodies[0].max_tokens, stream: bodies[0].stream });
   }
 
-  // ===== ⑥ 换号：首帧扣在缓冲里，重发零痕迹 =====
+
   console.log("\n⑥ 端到端·换号重发:");
   {
     const { res } = await run({
-      // 无明示重置时间的 429 会先同号退避重试一次（rateRetried，server 里那次 attempt-- 会再
-      // 选一次号），所以选号序列是 一号→一号→二号；少列一格会让二号被白白烧掉
+
+
       picks: ["acc1", "acc1", "acc2"],
       scripts: [
         [{ throw: { message: "Too Many Requests", status: 429 } }],
@@ -439,7 +415,7 @@ const MSG = (extra) => Object.assign({ model: MODEL, max_tokens: 512, stream: tr
       "⑥ 换号后的正文完整送达，前一次尝试没有留下半截块", [tx, types(f)]);
   }
 
-  // ===== ⑦ 工具调用 =====
+
   console.log("\n⑦ 端到端·工具调用:");
   {
     const { res } = await run({
@@ -464,7 +440,7 @@ const MSG = (extra) => Object.assign({ model: MODEL, max_tokens: 512, stream: tr
     ok(f[f.length - 2].data.delta.stop_reason === "tool_use", "⑦ finish_reason=tool_calls → stop_reason=tool_use", f[f.length - 2].data);
   }
 
-  // ===== ⑧ finish_reason 映射与认不出的取值 =====
+
   console.log("\n⑧ 端到端·stop_reason 映射:");
   {
     const { res } = await run({
@@ -491,11 +467,11 @@ const MSG = (extra) => Object.assign({ model: MODEL, max_tokens: 512, stream: tr
       "⑧ 认不出的 finish_reason 落成 end_turn（回一个非法 stop_reason 会让客户端判整轮失败）", f2[f2.length - 2].data);
   }
 
-  // ===== ⑨ 非流式：一次性 JSON，且绝不中途裸写 =====
+
   console.log("\n⑨ 端到端·非流式:");
   {
-    // 这条单独兜住 socket 异常：非流式路径上一旦中途裸写，res.json 会抛「headers already sent」，
-    // 表现是连接被掐/永久挂住。让它报成一条 FAIL，而不是把后面所有用例一起带走。
+
+
     let res;
     try {
       res = (await run({ scripts: [SUCCESS], body: MSG({ stream: false }) })).res;
@@ -503,7 +479,7 @@ const MSG = (extra) => Object.assign({ model: MODEL, max_tokens: 512, stream: tr
       res = { status: 0, text: `<请求异常 ${String((e && (e.code || e.message)) || e)}>`, ctype: "" };
     }
     let j = null;
-    try { j = JSON.parse(res.text); } catch { /* 下面按 j 为空判红 */ }
+    try { j = JSON.parse(res.text); } catch {   }
     ok(!!j, "⑨ 非流式回的是一个完整 JSON 对象（中途裸写会让 res.json 抛错、请求永久挂住）", res.text.slice(0, 200));
     ok(j && j.type === "message" && j.role === "assistant" && Array.isArray(j.content), "⑨ 顶层是 Messages 对象", j && Object.keys(j));
     ok(j && j.content.some((b) => b.type === "text" && b.text === "你好，世界"), "⑨ 正文聚合成一个 text 块", j && j.content);
@@ -513,7 +489,7 @@ const MSG = (extra) => Object.assign({ model: MODEL, max_tokens: 512, stream: tr
     ok(!/event:/.test(res.text), "⑨ 非流式响应里没有任何 SSE 帧", res.text.slice(0, 120));
   }
 
-  // ===== ⑩ 上游一个 usage 都没发时用调度估算兜底（与落库的数同口径） =====
+
   console.log("\n⑩ 端到端·usage 兜底:");
   {
     const { res } = await run({
@@ -529,20 +505,18 @@ const MSG = (extra) => Object.assign({ model: MODEL, max_tokens: 512, stream: tr
       "⑩ 上游不发 usage 时 message_delta 的 output_tokens 用调度侧估算（写 0 会让客户端用量页一片空白，且与流水记的数互相打脸）", f[f.length - 2].data);
   }
 
-  // ===== ⑪ 错误形状：全部按 Messages 的外壳回 =====
+
   console.log("\n⑪ 端到端·错误形状:");
   {
     const bad = await post("/v1/messages", MSG(), apiKey("sk-wrong-key"));
     let j = {};
-    try { j = JSON.parse(bad.text); } catch { /* 判红 */ }
+    try { j = JSON.parse(bad.text); } catch {   }
     ok(bad.status === 401 && j.type === "error" && j.error.type === "authentication_error",
       "⑪ 鉴权失败回 Anthropic 形状（给 Claude Code 一个 OpenAI 的 401 会被判连接失败）", [bad.status, bad.text.slice(0, 160)]);
 
     const two = await post("/v1/messages", MSG(), { "x-api-key": secret, authorization: "Bearer sk-other" });
     ok(two.status === 401 && /两把不同/.test(two.text), "⑪ 两把 Key 指向不同值：明确 401 而不是静默挑一个", [two.status, two.text.slice(0, 160)]);
 
-    // 这条要真打到上游才算「过了鉴权」，所以必须走 resetCase：选号游标停在上一条用例的
-    // 位置上时 pool.pickAccount 会回 null，表现为一个误导人的 503。
     resetCase({ picks: ["acc1"], scripts: [SUCCESS] });
     const viaBearer = await post("/v1/messages", MSG(), bearerOnly());
     ok(viaBearer.status === 200, "⑪ 只有 Authorization: Bearer 也能过鉴权（Anthropic SDK 的标准写法之一）", viaBearer.status);
@@ -561,15 +535,13 @@ const MSG = (extra) => Object.assign({ model: MODEL, max_tokens: 512, stream: tr
     const disabled = await run({ picks: [], scripts: [[]], body: MSG(), extraSettings: { disabledModels: [MODEL] } });
     ok(disabled.res.status === 400 && /已被禁用/.test(disabled.res.text), "⑪ 模型被禁用时也是 Messages 形状", [disabled.res.status, disabled.res.text.slice(0, 160)]);
 
-    // 429 的 error.type：Anthropic 的枚举里有独立的 rate_limit_error，客户端按它决定「退避重试」
-    // 还是「报网关故障」。按状态码查表而不是直接沿用调度侧传来的 OpenAI 形 type 就是为了这个。
     TODAY_REQ = 99;
     const quota = await run({ picks: [], scripts: [[]], body: MSG(), headers: apiKey(quotaKey.secret) });
     TODAY_REQ = 0;
     ok(quota.res.status === 429 && JSON.parse(quota.res.text).error.type === "rate_limit_error",
       "⑪ 配额用尽的 429 回 rate_limit_error（回成 api_error 会把限流说成网关故障）", [quota.res.status, quota.res.text.slice(0, 160)]);
 
-    // 协议不串味：OpenAI 那条面的错误外壳必须还是 OpenAI 的
+
     const chat = await run({
       url: "/v1/chat/completions", headers: bearerOnly(),
       picks: [], scripts: [[]], body: MSG({ model: "no-such-model-at-all" }),
@@ -578,7 +550,7 @@ const MSG = (extra) => Object.assign({ model: MODEL, max_tokens: 512, stream: tr
       "⑪ 同一条拒绝打到 /v1/chat/completions 时回 OpenAI 形状（surface 分流不能只看状态码）", chat.res.text.slice(0, 200));
   }
 
-  // ===== ⑫ 流中错误：已出线则塞进流里，且它是这一轮的最后一个事件 =====
+
   console.log("\n⑫ 端到端·流中错误:");
   {
     const { res } = await run({
@@ -601,7 +573,7 @@ const MSG = (extra) => Object.assign({ model: MODEL, max_tokens: 512, stream: tr
     ok(/前半段/.test(res.text), "⑫ 出错前已送达的正文不撤（撤不回来的字节就不该假装没发）", res.text.slice(0, 200));
   }
 
-  // ===== ⑬ 模型回退的注释帧不得破坏事件结构 =====
+
   console.log("\n⑬ 端到端·模型回退注释帧:");
   {
     adapters.modelOwners = (model) => (String(model) === MODEL ? ["trae"] : []);
@@ -621,11 +593,11 @@ const MSG = (extra) => Object.assign({ model: MODEL, max_tokens: 512, stream: tr
     adapters.modelOwners = defaultOwners;
   }
 
-  // ===== ⑭ 止血开关：关掉即回到「该端点不存在」 =====
+
   console.log("\n⑭ 端到端·止血开关:");
   {
-    // 开关是每条请求现读的 settings（路由里判 settings().enableAnthropic === false），
-    // 不需要重启服务：换 EXTRA 与用户在 config.json 里改完重启等效。
+
+
     resetCase({ picks: ["acc1"], scripts: [SUCCESS], extraSettings: { enableAnthropic: false } });
     const off = await post("/v1/messages", MSG(), apiKey());
     ok(off.status === 404 && JSON.parse(off.text).error.type === "not_found_error",

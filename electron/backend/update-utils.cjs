@@ -1,4 +1,4 @@
-// 更新错误分类：纯逻辑，便于在没有 Electron 的环境下回归。
+
 "use strict";
 
 function classifyUpdateError(error) {

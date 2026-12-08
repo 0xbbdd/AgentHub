@@ -8,10 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-/**
- * 记忆中枢 · IPC 管道与 mock 一致性自动化校验
- * 纯 Node.js，零 GUI
- */
+
 "use strict";
 
 const fs = require("fs");
@@ -50,18 +47,18 @@ function runCheck(isAssert = false) {
   const ipcFile = path.join(ROOT, "src/api/ipc.ts");
   const mockFile = path.join(ROOT, "src/api/mock.ts");
 
-  // A: backend memory handlers
+
   const backendCmds = extractMatches(backendFile, /ipcMain\.handle\s*\(\s*["'](memory_[a-z0-9_]+)["']/g);
-  // B: preload allowed commands
+
   const preloadCmds = extractMatches(preloadFile, /["'](memory_[a-z0-9_]+)["']/g);
-  // C: frontend ipc calls
+
   const ipcCmds = extractMatches(ipcFile, /call\s*<[^>]+>\s*\(\s*["'](memory_[a-z0-9_]+)["']/g);
-  // D: mock cases
+
   const mockCmds = extractMatches(mockFile, /case\s*["'](memory_[a-z0-9_]+)["']/g);
 
   console.log(`  统计: Backend(${backendCmds.size}), Preload(${preloadCmds.size}), FrontendIPC(${ipcCmds.size}), Mock(${mockCmds.size})`);
 
-  // 1. Backend == Preload
+
   const backendMissingInPreload = [...backendCmds].filter((c) => !preloadCmds.has(c));
   const preloadMissingInBackend = [...preloadCmds].filter((c) => !backendCmds.has(c));
   assertCheck(
@@ -70,7 +67,7 @@ function runCheck(isAssert = false) {
     `Backend多出: [${backendMissingInPreload.join(", ")}], Preload多出: [${preloadMissingInBackend.join(", ")}]`
   );
 
-  // 2. Frontend IPC ⊆ Backend
+
   const frontendMissingInBackend = [...ipcCmds].filter((c) => !backendCmds.has(c));
   assertCheck(
     "前端调用的 memory_* 均在 Backend 注册",
@@ -78,7 +75,7 @@ function runCheck(isAssert = false) {
     `未注册命令: [${frontendMissingInBackend.join(", ")}]`
   );
 
-  // 3. Frontend IPC ⊆ Mock
+
   const frontendMissingInMock = [...ipcCmds].filter((c) => !mockCmds.has(c));
   assertCheck(
     "前端调用的 memory_* 均在 Mock 实现",
@@ -86,7 +83,7 @@ function runCheck(isAssert = false) {
     `Mock缺失命令: [${frontendMissingInMock.join(", ")}]`
   );
 
-  // 4. Mock default 分支安全检查
+
   const mockContent = fs.readFileSync(mockFile, "utf8");
   const defaultThrowsMemory = /default:\s*[\s\S]*?startsWith\s*\(\s*["']memory_["']\s*\)[\s\S]*?throw/m.test(mockContent);
   assertCheck(

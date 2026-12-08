@@ -8,9 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 图标生成：以根目录 logo.png（1024×1024）为源，解码 → 缩放 → 产出
-// build/icon.png + build/icon.ico + build/tray.png + src/assets/logo.png
-// 纯 Node 手搓 PNG 解码/编码/缩放/ICO 打包，运行：node tools/gen-icon.cjs
+
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
@@ -18,7 +16,7 @@ const zlib = require("node:zlib");
 
 const SRC = path.join(__dirname, "..", "logo.png");
 
-// ---------- PNG 解码（8-bit RGBA 非隔行） ----------
+
 function decodePNG(buf) {
   let off = 8, w = 0, h = 0;
   const idat = [];
@@ -64,7 +62,7 @@ function decodePNG(buf) {
   return { w, h, px };
 }
 
-// ---------- 盒式平均缩放（RGB 按 alpha 预乘，透明边缘不出色晕） ----------
+
 function resize(src, tw, th) {
   const { w: sw, h: sh, px } = src;
   const out = new Uint8Array(tw * th * 4);
@@ -83,7 +81,7 @@ function resize(src, tw, th) {
       const o = (ty * tw + tx) * 4;
       out[o + 3] = Math.round(a / n);
       if (a > 0) {
-        // 预乘加权平均：Σ(p×α) ÷ Σα
+
         out[o] = Math.round(r / a);
         out[o + 1] = Math.round(g / a);
         out[o + 2] = Math.round(b / a);
@@ -93,7 +91,7 @@ function resize(src, tw, th) {
   return { w: tw, h: th, px: out };
 }
 
-// ---------- PNG 编码 ----------
+
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
   for (let n = 0; n < 256; n++) {
@@ -124,9 +122,9 @@ function encodePNG(img) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(w, 0);
   ihdr.writeUInt32BE(h, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // RGBA
-  // 每行行首一个 filter 字节，全用 0（None）
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+
   const raw = Buffer.alloc(h * (1 + w * 4));
   for (let y = 0; y < h; y++) {
     raw[y * (1 + w * 4)] = 0;
@@ -140,7 +138,7 @@ function encodePNG(img) {
   ]);
 }
 
-// ---------- ICO 打包：每条尺寸内嵌一张 PNG（Vista 之后都认） ----------
+
 function wrapICO(pngs) {
   const head = Buffer.alloc(6);
   head.writeUInt16LE(1, 2);
@@ -160,7 +158,7 @@ function wrapICO(pngs) {
   return Buffer.concat([head, ...entries, ...pngs.map((p) => p.png)]);
 }
 
-// ---------- 产出 ----------
+
 const src = decodePNG(fs.readFileSync(SRC));
 const pngOf = (n) => ({ size: n, png: encodePNG(resize(src, n, n)) });
 
@@ -171,7 +169,7 @@ const tray32 = pngOf(32);
 const root = path.join(__dirname, "..");
 fs.mkdirSync(path.join(root, "build"), { recursive: true });
 fs.mkdirSync(path.join(root, "src", "assets"), { recursive: true });
-// macOS 打包要求应用图标至少 512×512；ICO 仍沿用 16/32/48/256。
+
 fs.writeFileSync(path.join(root, "build", "icon.png"), icon1024.png);
 fs.writeFileSync(path.join(root, "build", "icon.ico"), wrapICO([pngOf(16), pngOf(32), pngOf(48), icon256]));
 fs.writeFileSync(path.join(root, "build", "tray.png"), tray32.png);

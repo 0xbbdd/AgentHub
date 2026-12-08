@@ -8,17 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 快捷键 + 渠道监测 自测。
-//
-// 覆盖两个纯逻辑模块（都不 require electron，故裸 node 可跑）：
-//   electron/backend/shortcut.cjs                 —— 归一化与「功能键+字符键」校验
-//
-// 这两处的价值恰在于「规则容易写错、错了不容易发现」：
-//   · 快捷键校验松了 → 用户能设出单键，抢占系统按键；
-//   · 判定松了 → 每轮重复刷屏；紧了 → 真故障被漏报。
-// 所以下面把真值表逐格钉死。
-//
-// 用法：node tools/channel-watch-selftest.cjs
+
 "use strict";
 const path = require("node:path");
 
@@ -37,12 +27,12 @@ function eq(a, b, label) {
 
 console.log("\n  快捷键 + 渠道监测 自测");
 
-// ══════════════ 一、快捷键校验 ══════════════
+
 console.log("\n  [1] 快捷键归一化与校验");
 
 T("S1 默认值是 Alt+`（两键，不是 Alt+`）", () => {
-  // 为什么必须是 `：~ 在标准键盘要 Shift+` 才能打出，Electron 会把它当成**三键组合**
-  // （实测：Ctrl+Alt+` 只有按 Ctrl+Alt+Shift+` 才触发）。用户按两键没反应会误判成"失效"。
+
+
   eq(shortcut.DEFAULT_ACCELERATOR, "Alt+`");
   const r = shortcut.validate("Alt+`");
   eq([r.ok, r.accelerator], [true, "Alt+`"]);
@@ -145,11 +135,9 @@ T("S13 注册：非法组合直接拒绝，不会去碰 globalShortcut", () => {
   eq(called, false, "非法组合不应调用 register");
 });
 
-// ── 冲突监督器（要求：冲突时弹气泡提示，并忽略快捷键直到冲突解除）──
-
 function makeHarness(opts) {
   const o = opts || {};
-  let taken = !!o.taken;              // 该键是否被别的程序占用
+  let taken = !!o.taken;
   const registered = new Set();
   const fake = {
     register: (acc) => { if (taken) return false; registered.add(acc); return true; },
@@ -268,11 +256,6 @@ T("S22 stop() 注销一切（退出应用时调用）", () => {
   eq(h.reg.status().accelerator, "");
 });
 
-// ─────────────── 三、main.cjs 接线守卫（源码级）───────────────
-// 快捷键「收起」必须按「轻量模式」开关分派：
-//   · 恒为 hide    → 用户开了轻量模式却省不到内存；
-//   · 恒为 destroy → 用户没开轻量模式却每次唤回都重建整页 → 闪黑 ✗。
-// 这里只做源码级接线断言（纯逻辑层无法覆盖 main.cjs 的分派）。
 console.log("\n  [3] main.cjs 接线守卫");
 const fs = require("node:fs");
 const mainSrc = fs.readFileSync(path.join(ROOT, "electron", "main.cjs"), "utf8");
@@ -294,8 +277,8 @@ T("S24 onShortcutToggle 走 collapseMainWindow（不得直接 hide，否则与�
 });
 
 T("S25 轻量分支直调 releaseWindowNow（#101 已合并，typeof 探测已移除）", () => {
-  // 合并前用 typeof 探测保跨 PR 兼容；合并后 releaseWindowNow 恒存在（函数声明提升），
-  // 探测失去意义——按 KISS 直调，且不得残留过时的 typeof 写法。
+
+
   const body = mainSrc.slice(mainSrc.indexOf("function collapseMainWindow("));
   const fn = body.slice(0, body.indexOf("\n}") > 0 ? body.indexOf("\n}") : 900);
   if (/typeof releaseWindowNow/.test(fn)) {

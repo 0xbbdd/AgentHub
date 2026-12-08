@@ -14,10 +14,7 @@
   https://github.com/0xbbdd/AgentHub
   本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
 -->
-<!-- 记忆中枢 · 记忆浏览：四个视图（列表 / 热力图 / 待确认 / 回收站）+ 常显筛选条 + 详情抽屉。
-     布局自上而下：视图切换条（含各视图待处理红点）→ 列表视图的等级 tab → 筛选行（常显，无展开按钮）
-     → 结果。筛选行只在列表视图出现；等级 tab 与筛选是两级正交的维度：tab 切 L1/L2/全部，
-     筛选再在结果内做项目/Agent/类型/标签/状态的收敛。 -->
+
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { ElMessageBox } from "element-plus";
@@ -42,7 +39,7 @@ const active = computed(() => app.activeModule === "memory" && app.activePage ==
 
 type View = "list" | "heatmap" | "review" | "trash";
 const view = ref<View>("list");
-/* 视图切换方向：分段滑块往右滑，新面板就从右侧进（左同理）——与滑块同向，不打架 */
+
 const dir = ref<"left" | "right">("right");
 const viewOrder: Record<View, number> = { list: 0, heatmap: 1, review: 2, trash: 3 };
 function setView(next: View) {
@@ -53,29 +50,29 @@ function setView(next: View) {
 }
 const viewCls = computed(() => (dir.value === "right" ? "from-right" : "from-left"));
 const viewIndex = computed(() => viewOrder[view.value]);
-/** 待确认视图的队列条数：直接用 store 的待处理计数（与顶部页签红点同源），
-    不依赖收件箱面板是否已挂载——面板是懒挂载的，用它的内部计数会让红点晚一步才亮 */
+
+
 const reviewTotal = computed(() => mem.pending.browse || 0);
-/** 待确认面板一旦进过就保活（v-show）：队列状态与事件订阅不用每次重来 */
+
 const reviewVisited = ref(false);
 watch(view, (v) => {
   if (v === "review") reviewVisited.value = true;
 });
 
-/** 列表的等级 tab：L1 是日常流水的大头，L2 是蒸馏出的深层记忆，默认看全部 */
+
 type Level = "all" | "l1" | "l2";
 const level = ref<Level>("all");
 const levelIndex = computed(() => ({ all: 0, l1: 1, l2: 2 })[level.value]);
-/* 等级 tab 是筛选器的一部分：切换即重查（与筛选行同一套触发逻辑） */
+
 watch(level, () => {
   page.value = 0;
   void load();
 });
 
 const query = ref("");
-/* 筛选行常显、无展开收起按钮：日常 90% 的操作都在这一行里，藏起来只会多一次点击 */
+
 const filters = ref({ project: "", agent: "", type: "", tag: "", includeSuperseded: false, starred: false, pinned: false });
-/** 次级筛选折叠开关（标签 / 失效 / 收藏 / 置顶）：默认收起，主筛选行保持一屏可读 */
+
 const moreFiltersOpen = ref(false);
 const rows = ref<MemoryRow[]>([]);
 const total = ref(0);
@@ -90,21 +87,17 @@ const dayRows = ref<MemoryRow[]>([]);
 const trash = ref<{ name: string; trashedAt: number; originPath: string; size: number }[]>([]);
 const drawerOpen = ref(false);
 const drawerId = ref("");
-/** 新增记忆改为弹窗（原来就地展开一张卡，把列表往下挤） */
+
 const createOpen = ref(false);
 const draft = ref({ title: "", body: "", tags: "", importance: 3, project: "" });
 
 const pageSize = computed(() => Number(mem.cfg("ui.pageSize", 50)));
-/** 列表接口给的是逗号分隔字符串（检索接口给数组），展示层统一成数组，避免直接 .join 崩渲染 */
+
 function tagList(v: unknown): string[] {
   if (Array.isArray(v)) return v as string[];
   return String(v == null ? "" : v).split(/[,，]/).map((s) => s.trim()).filter(Boolean);
 }
 
-/** 项目的 git 地址（项目列悬停提示用）：
-    ① 后端探测的完整地址（gitUrl）→ ② slug 自带 host 段（host--owner--repo 形态）+ 第一条远程 →
-    ③ 纯 slug 反解。都取不到返回空串 —— 调用方据此不挂 tooltip（通用项目没有地址可言）。
-    slug 由 git 地址生成，host 段是探测事实，不是猜的；两段式 slug（owner--repo，github 类）没有 host 可补 */
 function projectGit(slug: string | null | undefined): string {
   if (!slug) return "";
   const segs = String(slug).split("--").filter(Boolean);
@@ -117,7 +110,7 @@ function projectGit(slug: string | null | undefined): string {
   return host ? `${host}/${segs.slice(1).join("/")}` : "";
 }
 
-/* 今天按本机时区算（原先用 toISOString 取的是 UTC 日，东八区上午会算成昨天） */
+
 function ymd(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
@@ -126,7 +119,7 @@ const heatTotal = computed(() => heat.value.reduce((s, d) => s + d.count, 0));
 const heatActiveDays = computed(() => heat.value.filter((d) => d.count > 0).length);
 const todayCount = computed(() => heat.value.find((d) => d.day === todayKey)?.count || 0);
 
-/* 下拉选项：与「用量统计」同款 el-select，值仍是后端认的字符串 */
+
 const projectOptions = computed(() => [{ value: "", label: "全部项目" }, ...projects.value.map((p) => ({ value: p.slug, label: p.name }))]);
 const agentOptions = [
   { value: "", label: "全部 Agent" },
@@ -146,13 +139,13 @@ const typeOptions = [
   { value: "insight", label: typeLabelZh("insight") },
 ];
 const tagOptions = computed(() => [{ value: "", label: "全部标签" }, ...tags.value.map((t) => ({ value: t.name, label: `${t.name}（${t.count}）` }))]);
-/** 新建弹窗里的项目选择（语义与筛选不同：这里空值 = 交给自动归类） */
+
 const createProjectOptions = computed(() => [
   { value: "", label: "（自动归类 / 通用 general）" },
   ...projects.value.map((p) => ({ value: p.slug, label: p.name })),
 ]);
 
-/** 当前生效的筛选条数：只数非默认项，排在筛选行末尾当"重置"的启用依据 */
+
 const activeFilterCount = computed(() => {
   const f = filters.value;
   return [f.project, f.agent, f.type, f.tag].filter(Boolean).length
@@ -170,18 +163,18 @@ function resetFilters() {
   level.value = "all";
 }
 
-/* 请求序号：筛选/事件/回车可并发触发多次 load，晚到的旧响应不许覆盖新数据 */
+
 let loadSeq = 0;
 async function load() {
   const my = ++loadSeq;
   loading.value = true;
   try {
-    // 等级 tab 落到查询参数（"all" 不传，与后端「不筛层级」同义）
+
     const layer = level.value === "all" ? undefined : level.value;
-    // 排序语义固定：有查询词走 FTS rank + 混合评分（相关度），纯浏览按时间倒序 —— 不再暴露会误导的排序下拉
+
     if (query.value.trim()) {
-      // 搜索态与浏览态同一套筛选维度：type/tag/starred/pinned 都要透传，
-      // 否则筛选行显示着、结果却不受影响（静默失效）
+
+
       const r = await api.memorySearch(query.value.trim(), {
         project: filters.value.project || undefined,
         agent: filters.value.agent || undefined,
@@ -227,32 +220,32 @@ async function load() {
 async function loadMeta() {
   try {
     const p = await api.memoryProjects();
-    // remotes/gitUrl 一并保留：项目列悬停要显示 git 地址（后端已按仓库归类，名称各处同口径）
+
     projects.value = p.projects.map((x) => ({ slug: x.slug, name: x.name, remotes: x.remotes, gitUrl: x.gitUrl }));
   } catch {
-    /* 忽略 */
+
   }
   try {
     const t = await api.memoryTags();
     tags.value = t.tags;
   } catch {
-    /* 忽略 */
+
   }
   try {
     const h = await api.memoryHeatmap(365);
     heat.value = h.days;
   } catch {
-    /* 忽略 */
+
   }
 }
 
-/** 回收站（原在「检索与索引」页：删除动作发生在这里，回收站就该在这） */
+
 async function loadTrash() {
   try {
     const t = await api.memoryTrashList();
     trash.value = t.items;
   } catch {
-    /* 忽略 */
+
   }
 }
 
@@ -282,7 +275,7 @@ async function purgeTrash() {
   }
 }
 
-/* ---- 自动清理（五类异常记忆；开关即配置项，默认全关）---- */
+
 const CLEANUP_FLAGS = [
   { key: "cleanup.autoDeleteSuperseded", label: "失效记忆", tip: "被新记忆取代、或有效期已过的记忆：移入回收站（保留期内可恢复）" },
   { key: "cleanup.autoDeleteMissing", label: "不存在记忆", tip: "索引里还有、磁盘上文件已丢失的记录：只清索引行（没有内容可入回收站）" },
@@ -291,7 +284,7 @@ const CLEANUP_FLAGS = [
   { key: "cleanup.autoDeleteInvalid", label: "无效记忆", tip: "内容为空壳、进不了索引的文件（迁移/删除后的残骸）：整份移入回收站" },
 ];
 const cleanupRunning = ref(false);
-/** 回收站保留天数（写 storage.trashKeepDays）：到期由每天的清理任务自动彻底删除 */
+
 const trashDays = ref(30);
 watch(() => mem.cfg("storage.trashKeepDays", 30), (v) => { trashDays.value = Number(v) || 30; }, { immediate: true });
 
@@ -315,7 +308,7 @@ async function saveTrashDays() {
   }
 }
 
-/** 立即执行一次清理：入队调度器（忙时排队），结果到「自动化」页的任务时间线看 */
+
 async function runCleanupNow() {
   cleanupRunning.value = true;
   try {
@@ -330,7 +323,7 @@ async function runCleanupNow() {
 
 let pickDaySeq = 0;
 async function pickDay(day: string) {
-  // 点已经选中的那天＝收起当日清单（与「再点一次取消」的心智一致）
+
   if (dayPick.value === day) {
     pickDaySeq++;
     dayPick.value = null;
@@ -399,7 +392,7 @@ async function copyPath(row: MemoryRow) {
   }
 }
 
-/** 行内操作菜单（原来四个常驻 chip 与详情抽屉完全重复，收成一个 ⋯） */
+
 function rowAction(row: MemoryRow, cmd: string) {
   if (cmd === "star") void toggleStar(row);
   else if (cmd === "pin") void togglePin(row);
@@ -407,13 +400,13 @@ function rowAction(row: MemoryRow, cmd: string) {
   else if (cmd === "delete") void removeRow(row);
 }
 
-/** 打开新增弹窗：每次给一张干净的空白表单 */
+
 function openCreate() {
   draft.value = { title: "", body: "", tags: "", importance: 3, project: "" };
   createOpen.value = true;
 }
 
-/* 写入进度弹窗：手写一条本身很快，但写盘 + 重建该文件索引可能被写队列排队，故照样给进度 */
+
 const writeOpen = ref(false);
 const writeRunning = ref(false);
 const writeStartedAt = ref(0);
@@ -438,7 +431,7 @@ async function submitCreate() {
       project: draft.value.project || undefined,
       agent: "manual",
       tags: draft.value.tags.split(/[,，\s]+/).filter(Boolean),
-      // 输入框清空时给默认 3，而不是让空串被后端钳成 1
+
       importance: (() => {
         const n = Number(draft.value.importance);
         return Number.isFinite(n) && n >= 1 && n <= 5 ? n : 3;
@@ -460,9 +453,9 @@ async function submitCreate() {
   }
 }
 
-/* 输入即搜（防抖 300ms）：搜索按钮是回车之外的多余入口，去掉后仍可回车立即搜 */
+
 let searchTimer: number | undefined;
-/** 回车立即搜：先取消尚未触发的防抖，避免「回车 + 防抖」各发一次重复请求 */
+
 function searchNow() {
   if (searchTimer) {
     window.clearTimeout(searchTimer);
@@ -486,13 +479,13 @@ onMounted(async () => {
   offEvent = api.onUpdateEvent((e) => {
     const p = e as { event?: string; type?: string };
     if (p.event !== "memory") return;
-    if (!mem.realtimeEnabled) return; // ui.realtimeRefresh 关掉后只靠手动刷新
-    if (!active.value) return; // 页面 v-show 保活：隐藏时不重拉（切回时 watch(active) 会补一次）
+    if (!mem.realtimeEnabled) return;
+    if (!active.value) return;
     if (p.type === "memory-new" || p.type === "deleted" || p.type === "cleanup") {
       void load();
       void loadMeta();
       void mem.loadStats();
-      // 清理任务删完会给一条 cleanup 汇总事件：回收站视图开着时同步刷新列表
+
       if (view.value === "trash") void loadTrash();
     }
   });
@@ -508,7 +501,7 @@ watch(active, (v) => {
     if (view.value === "trash") void loadTrash();
   }
 });
-// 项目页「查看记忆」跳转的预过滤：immediate 确保首次懒挂载也能消费
+
 watch(
   () => mem.browsePrefilter,
   (slug) => {
@@ -521,7 +514,7 @@ watch(
   },
   { immediate: true },
 );
-/** 别处（仪表盘 KPI、侧栏、各页「N 条待确认 →」）的视图落点提示：immediate 确保首次懒挂载也能消费 */
+
 watch(
   () => mem.browseViewHint,
   (v) => {
@@ -535,7 +528,7 @@ watch(
     dir.value = viewOrder[v] > viewOrder[view.value] ? "right" : "left";
     view.value = v;
     if (v === "trash") void loadTrash();
-    // 待处理数在面板挂载前就要显示在视图切换条上，先让 store 刷一次
+
     if (v === "review") void mem.refreshPending(true);
   },
   { immediate: true },
@@ -555,7 +548,7 @@ watch(filters, () => {
       </p>
       <div class="mem-head-actions">
         <button class="btn btn-cta" @click="openCreate">＋ 新增一条记忆</button>
-        <!-- 视图切换：左右滑动的分段控件（滑块跟着选项走）；有待处理的视图带红点 -->
+
         <div class="mem-switch is-4" :style="{ '--sw-i': viewIndex }" role="tablist">
           <span class="sw-thumb"></span>
           <button class="sw-item" :class="{ active: view === 'list' }" role="tab" :aria-selected="view === 'list'" @click="setView('list')">列表</button>
@@ -571,10 +564,10 @@ watch(filters, () => {
       </div>
     </div>
 
-    <!-- 列表视图：等级 tab（L1/L2 是最常用的"一类"，故单列一行做切换）+ 常显筛选行 -->
+
     <template v-if="view === 'list'">
       <div class="mem-toolbar">
-        <!-- 一级：等级 tab。切它走 layer 查询参数，与下面的筛选正交叠加 -->
+
         <div class="mem-switch is-3" :style="{ '--sw-i': levelIndex }" role="tablist" aria-label="按层级筛选">
           <span class="sw-thumb"></span>
           <button class="sw-item" :class="{ active: level === 'all' }" role="tab" :aria-selected="level === 'all'" @click="level = 'all'">全部</button>
@@ -588,7 +581,7 @@ watch(filters, () => {
         <span class="mem-count">共 {{ formatInteger(total) }} 条{{ tookMs ? ` · ${tookMs}ms` : "" }}</span>
       </div>
 
-      <!-- 二级：筛选行精简——搜索 / 项目 / Agent / 类型 是高频；标签 + 三开关收进「更多筛选」 -->
+
       <div class="mem-toolbar mem-filter-bar">
         <input
           v-model="query"
@@ -628,7 +621,7 @@ watch(filters, () => {
       </div>
     </template>
 
-    <!-- 列表视图：表格化 + 定高滚动 + 表头粘顶 + 整行进详情抽屉（与「用量统计」明细页同款） -->
+
     <div v-if="view === 'list'" class="mem-view" :class="viewCls">
       <div class="card">
         <div class="table-scroll">
@@ -639,7 +632,7 @@ watch(filters, () => {
               </tr>
             </thead>
             <tbody>
-              <!-- 加载中骨架屏 -->
+
               <tr v-if="loading" v-for="n in 6" :key="'sk-' + n">
                 <td><div class="skeleton" style="height: 18px; width: 110px"></div></td>
                 <td><div class="skeleton" style="height: 18px; width: 220px"></div></td>
@@ -650,13 +643,13 @@ watch(filters, () => {
                 <td><div class="skeleton" style="height: 18px; width: 90px"></div></td>
                 <td style="text-align: right"><div class="skeleton" style="height: 18px; width: 28px; margin-left: auto"></div></td>
               </tr>
-              <!-- 空状态 -->
+
               <tr v-else-if="!rows.length">
                 <td colspan="8" style="text-align: center; color: var(--text-3); padding: 28px 0">
                   {{ query ? "没有命中的记忆 —— 试试更短的关键词，或在「检索与索引」页看分词结果" : "当前条件下没有记忆" }}
                 </td>
               </tr>
-              <!-- 数据行 -->
+
               <template v-else>
                 <tr
                   v-for="(r, i) in rows"
@@ -673,11 +666,11 @@ watch(filters, () => {
                   </td>
                   <td><span class="pill" :class="r.layer === 'l2' ? 'blue' : ''">{{ r.layer === "l2" ? "深层" : "普通" }}</span></td>
                   <td class="t-link" @click.stop="filters.project = r.project || ''">
-                    <!-- 悬停显示 git 地址（后端按 git 地址归类，同一仓库的卡片同名） -->
+
                     <span class="t-proj" :title="projectGit(r.project) || undefined">{{ r.project ? projectLabel(r.project, projects, r.projectName) : "通用（general）" }}</span>
                   </td>
                   <td class="t-link" @click.stop="filters.agent = r.agent">{{ agentLabel(r.agent) }}</td>
-                  <!-- 标记列：只显示例外状态（有效是默认值，不用占地方） -->
+
                   <td>
                     <span v-if="r.superseded" class="pill warn" title="已被更新的记忆取代">已失效</span>
                     <span v-if="r.importance >= 4" class="pill" title="重要度">{{ r.importance }}</span>
@@ -688,10 +681,10 @@ watch(filters, () => {
                   <td>
                     <span class="t-tags" :title="tagList(r.tags).join(' · ') || undefined">{{ tagList(r.tags).slice(0, 3).join(" · ") || "—" }}</span>
                   </td>
-                  <!-- 行内只留一个 ⋯ -->
+
                   <td class="actions" style="text-align: right" @click.stop>
                     <el-dropdown trigger="click" @command="(c: string) => rowAction(r, c)">
-                      <!-- 不能在 el-dropdown 内再套 el-tooltip：嵌套后点击的展开切换失效（弹层 display:none） -->
+
                       <button class="btn-link" title="更多操作">⋯</button>
                       <template #dropdown>
                         <el-dropdown-menu>
@@ -716,7 +709,7 @@ watch(filters, () => {
       </div>
     </div>
 
-    <!-- 热力图视图：GitHub 式全年日历（与「用量统计」同款）+ 点某天在下方展开当日清单 -->
+
     <div v-else-if="view === 'heatmap'" class="mem-view" :class="viewCls">
       <div class="mem-card">
         <div class="mem-card-title">
@@ -736,7 +729,7 @@ watch(filters, () => {
               <thead><tr><th>时间</th><th>标题</th><th>层级</th><th>重要</th><th>Agent</th></tr></thead>
               <tbody>
                 <tr v-for="r in dayRows" :key="r.id + (r.anchor || '')" :class="{ 'is-superseded': r.superseded }" @click="openDrawer(r.id)">
-                  <!-- formatDateTime 返回 "MM-DD HH:mm"（恰 11 字符）：取 "HH:mm" 要从第 6 位切（同天列表日期已在标题），slice(11) 会切出空串 -->
+
                   <td><span class="mem-mono">{{ formatDateTime(r.created).slice(6, 11) }}</span></td>
                   <td>
                     <span class="t-title" :title="r.title">{{ r.title }}</span>
@@ -753,8 +746,6 @@ watch(filters, () => {
       </div>
     </div>
 
-    <!-- 回收站视图（原在「检索与索引」页）：删除的记忆整份在这里，保留期内可恢复；
-         上方是自动清理卡（五类异常记忆的开关 + 保留期 + 立即清理） -->
     <div v-else-if="view === 'trash'" class="mem-view mem-col" :class="viewCls" style="gap: 12px">
       <div class="mem-card">
         <div class="mem-card-title">
@@ -804,7 +795,7 @@ watch(filters, () => {
       </div>
     </div>
 
-    <!-- 待确认视图：首次进入挂载，之后 v-show 保活（切走再回来保留队列状态与事件订阅） -->
+
     <div v-if="reviewVisited" v-show="view === 'review'" class="mem-view" :class="viewCls">
       <MemReviewPanel />
     </div>
@@ -817,7 +808,7 @@ watch(filters, () => {
       @changed="() => { load(); loadMeta(); }"
     />
 
-    <!-- 新增一条记忆（弹窗形态，与全模块弹窗统一：MemDialog） -->
+
     <MemDialog v-model:open="createOpen" title="新增一条记忆" sub="手写写入，不参与自动归类以外的处理；写盘后会立即重建该条索引">
       <div class="mem-col">
         <div class="mem-section">
@@ -849,7 +840,7 @@ watch(filters, () => {
       </template>
     </MemDialog>
 
-    <!-- 写入进度（写盘 + 重建索引可能被写队列排队，给进度与结果） -->
+
     <MemProgressDialog
       v-model:open="writeOpen"
       title="写入记忆"

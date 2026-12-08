@@ -15,7 +15,7 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 任务/内置标签的中文显示名：界面一律「中文（英文）」，英文保留便于对照后端配置值
+
 const LABELS: Record<string, string> = {
   extract: "提取",
   summarize: "摘要",
@@ -36,7 +36,7 @@ export function taskLabel(key: string): string {
   return zh ? `${zh}（${key}）` : key;
 }
 
-/** 只要中文名（表格窄列用） */
+
 export function taskLabelZh(key: string): string {
   return LABELS[key] || key;
 }
@@ -55,7 +55,7 @@ export function effortLabel(key: string): string {
   return zh ? `${zh}（${key}）` : key;
 }
 
-/** 记忆类型 → 中文（后端 type 字段是英文标识，界面统一中文显示） */
+
 const TYPE_LABELS: Record<string, string> = {
   daily: "日常",
   session: "会话",
@@ -69,7 +69,7 @@ export function typeLabelZh(key: string): string {
   return TYPE_LABELS[key] || key;
 }
 
-/** Agent 名 → 中文/友好显示（影响筛选下拉与表格来源列） */
+
 const AGENT_LABELS: Record<string, string> = {
   zcode: "ZCode",
   codex: "Codex",
@@ -84,13 +84,6 @@ export function agentLabel(key: string): string {
   return AGENT_LABELS[key] || key;
 }
 
-/**
- * 项目显示名：slug 是机器标识（小写、目录名），展示要用项目台账里的 name。
- * 优先用后端随行下发的 projectName（后端按台账解析，口径唯一）；
- * 没有该字段时（旧数据/缓存）用本页已加载的台账兜底，大小写不敏感匹配，
- * 兼容迁移前的大写 slug（AgentHub）与新写入的小写 slug（agenthub）；
- * 都查不到时原样返回 slug，避免这类历史条目在界面上变成空白。
- */
 export function projectLabel(
   slug: string | null | undefined,
   projects?: { slug: string; name: string }[],

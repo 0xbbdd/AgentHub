@@ -8,9 +8,7 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 反代网关 · 自定义提供商：把第三方中转站 / 自建端点接进网关。
-     一个提供商 = 一个上游端点 + 若干把 API Key（Key 走号池轮转与冷却）；模型以 `标识/模型名` 形态被客户端调用。
-     与「号池」页的分工：这里管端点本身（地址、Key 集合、模型清单、连通性），号池页管各渠道账号的运行状态 -->
+
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import * as api from "../../api/ipc";
@@ -23,7 +21,7 @@ const rows = ref<ProxyProvider[]>([]);
 const err = ref("");
 const busy = ref(false);
 
-// 系统级加密不可用时不阻断（与内置渠道凭据同一降级策略），但必须把「明文落盘」说清楚
+
 const vault = ref<{ encrypted: boolean; driver: string; dataDir: string } | null>(null);
 
 async function refresh() {
@@ -41,9 +39,6 @@ async function refresh() {
   vault.value = await api.proxyVaultStatus().catch(() => vault.value);
 }
 
-// ===== 新建 / 编辑表单 =====
-// 模型清单的唯一真相是 modelRows（结构化表格）：它一旦有第二个可编辑源，
-// 「从上游拉取」就会把已写的元数据整段抹平成裸名（曾经的真实行为）。
 const formOpen = ref(false);
 const editingId = ref("");
 const form = ref({
@@ -61,7 +56,7 @@ const testing = ref(false);
 
 const isEdit = computed(() => !!editingId.value);
 
-/** 档位词表必须与后端 util.EFFORT_LEVELS 同源，漂移由 scripts/test-provider-ui.cjs 断言守住 */
+
 const EFFORT_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const CAPS = [
   { key: "images", label: "视觉" },
@@ -70,7 +65,7 @@ const CAPS = [
 ] as const;
 
 type ModelRow = {
-  /** 行身份：与模型名解耦——重命名、导入合并都会换名，勾选态与逐行测试结果挂在名字上就会错位 */
+
   _rid: number;
   model: string;
   upstream: string;
@@ -84,12 +79,12 @@ type ModelRow = {
 
 let rowSeq = 0;
 
-/** 空行：给"添加模型"用 */
+
 function blankRow(): ModelRow {
   return { _rid: ++rowSeq, model: "", upstream: "", aliases: [], contextLength: "", maxOutputTokens: "", rate: "", caps: {}, efforts: [] };
 }
 
-/** 存库形状 → 表格行（字符串简写与历史缺字段都在这一步补齐，写回时再统一收敛） */
+
 function toRow(m: ProxyProviderModel): ModelRow {
   const o = typeof m === "string" ? { model: m } : m || { model: "" };
   return {
@@ -107,7 +102,7 @@ function toRow(m: ProxyProviderModel): ModelRow {
 
 const modelRows = ref<ModelRow[]>([]);
 
-/** 表格行 → 存库条目：只写有值的键，避免 models_json 里堆一串 null/空数组 */
+
 function rowToModel(r: ModelRow): ProxyProviderModel {
   const upstream = (r.upstream || "").trim();
   const out: Record<string, unknown> = { model: (r.model || "").trim() };
@@ -126,8 +121,6 @@ function rowToModel(r: ModelRow): ProxyProviderModel {
 
 const modelNames = computed(() => modelRows.value.map((r) => (r.model || "").trim()).filter(Boolean));
 
-/** 表格里的模型名重复会让"该名字映射到哪个上游真名"变成猜——保存前先在前端拦一道，
- *  后端的 normalizeModels 是去重静默丢，那不适合当交互反馈 */
 const dupModels = computed(() => {
   const seen = new Set<string>();
   const dup = new Set<string>();
@@ -218,7 +211,7 @@ async function doSave() {
       enabled: form.value.enabled,
     };
     const keys = keysFromText();
-    // 更新路径不回 keyIds（不做 Key 增删），标注成并集形状让下面那条去重提示对两条路径都成立
+
     const r: { ok: boolean; keyIds?: string[]; message?: string } = isEdit.value
       ? await api.proxyProviderUpdate(input)
       : await api.proxyProviderCreate({ ...input, keys });
@@ -230,7 +223,7 @@ async function doSave() {
     await refresh();
     const keyIds = Array.isArray(r.keyIds) ? r.keyIds : [];
     if (!isEdit.value && keys.length > keyIds.length) {
-      // 同一把 Key 粘两遍时后端只收一把（按内容去重）：不说一声用户以为都存上了
+
       err.value = `已创建；${keys.length - keyIds.length} 把重复的 Key 被跳过（同一把只存一次）`;
     }
   } catch (e) {
@@ -240,15 +233,15 @@ async function doSave() {
   }
 }
 
-// ===== 逐模型：行操作 / 批量 / 连通性 =====
+
 const rowSel = ref<Set<string>>(new Set());
 const rowTest = ref<Record<string, { state: "testing" | "ok" | "fail"; ms?: number; message?: string; sample?: string }>>({});
 
 function rowId(r: ModelRow) {
   return `r${r._rid}`;
 }
-// 浮层正文走 el-tooltip（上游既有口径）。这三条都可能为空，空串必须 :disabled——
-// 原生 title 给空串是不显示，el-tooltip 给空串会飘出一个空玻璃泡，两档语义得对齐
+
+
 const rowOkTip = (r: ModelRow) => rowTest.value[rowId(r)]?.sample || "";
 const rowFailTip = (r: ModelRow) => rowTest.value[rowId(r)]?.message || "";
 const testTip = computed(() =>
@@ -270,7 +263,7 @@ function toggleRow(r: ModelRow) {
   else rowSel.value.add(id);
   rowSel.value = new Set(rowSel.value);
 }
-/** 别名输入框用逗号串承载，写回时切分去空去重——比让用户在表格里操作数组少一层歧义 */
+
 function setAliases(r: ModelRow, text: string) {
   const list = String(text || "")
     .split(/[,，]/)
@@ -294,7 +287,7 @@ function toggleAll() {
   else rowSel.value = new Set(modelRows.value.filter((r) => (r.model || "").trim()).map(rowId));
 }
 
-/** 批量设置：留空的字段不参与修改——"全选后顺手清了上下文"这种误操作代价太高 */
+
 const batch = ref({ contextLength: "", maxOutputTokens: "", rate: "", images: "", tools: "", reasoning: "", efforts: [] as string[] });
 function applyBatch() {
   const b = batch.value;
@@ -318,15 +311,10 @@ function applyBatch() {
   }
 }
 
-/** 编辑态不重填 Key 时，从该提供商已存的 Key 里挑一把（明文不过渲染层）。
- *  Key 列表随 proxy_provider_list 一起回来：号池视图只按内置渠道迭代，提供商不在其中。 */
 function poolKeysOf(id: string): ProxyProviderKey[] {
   return rows.value.find((p) => p.id === id)?.keys || [];
 }
 
-/** 单个模型探一次真实请求。Key 来源与"测试连接"一致：表单里现填的优先，
- *  编辑态不重填则从号池挑一把。刻意不做"批量测全部"——一次点下去就是 N 个真实计费请求，
- *  用户要的是按需验一个。 */
 async function testOne(r: ModelRow) {
   const model = (r.model || "").trim();
   if (!model) return;
@@ -353,8 +341,8 @@ async function testOne(r: ModelRow) {
 }
 
 async function runRowTest(id: string, model: string, { key = "", accountId = "" }) {
-  // 上一次「先填 Key 再测试」这类表单级错误属于上一个动作：新一轮探测一开始就该收掉，
-  // 否则用户按提示补完 Key，顶上那条红字还在，看起来像没生效
+
+
   formErr.value = "";
   rowTest.value = { ...rowTest.value, [id]: { state: "testing" } };
   const headers = parseJsonObject(form.value.extraHeadersText, "extraHeaders");
@@ -380,7 +368,7 @@ async function runRowTest(id: string, model: string, { key = "", accountId = "" 
   }
 }
 
-/** 连通性探测（整店一次）：仍用列表里第一个模型，作用是"地址与 Key 通不通" */
+
 async function doTest() {
   if (testing.value) return;
   const model = modelNames.value[0] || "";
@@ -431,11 +419,11 @@ async function runTest({ key = "", accountId = "" }) {
   }
 }
 
-// 编辑态测试连接的 Key 选择框（明文不出主进程，只回账号 id 与展示字段）
+
 const keyPickOpen = ref(false);
 const keyPickId = ref("");
 const keyPickList = ref<ProxyProviderKey[]>([]);
-// 从"某一行的测试按钮"进来时记住那一行（行 id + 模型名），选完 Key 直接续上那次探测；整店测试留空
+
 const keyPickRowId = ref("");
 const keyPickModel = ref("");
 async function confirmKeyPick() {
@@ -451,12 +439,12 @@ async function confirmKeyPick() {
   await runTest({ accountId: keyPickId.value });
 }
 
-// ===== 从上游拉取：三态 diff，勾选合并 =====
+
 const importOpen = ref(false);
 const importState = ref<"loading" | "ready" | "error">("loading");
 const importErr = ref("");
 const upstreamIds = ref<string[]>([]);
-// 拉取时的地址签名：改过之后再结果就"过期"了，直接应用会拿旧清单配新地址
+
 const importSig = ref("");
 const selAdd = ref<Set<string>>(new Set());
 const selDrop = ref<Set<string>>(new Set());
@@ -498,7 +486,7 @@ async function doImport() {
     }
     upstreamIds.value = (r.models || []).map(String);
     const g = importGroups.value;
-    // 新增默认不勾（用户可能只想看），已存在默认保持，下架默认保留——删除必须是显式动作
+
     selAdd.value = new Set();
     selDrop.value = new Set(g.removed);
     importState.value = "ready";
@@ -508,7 +496,7 @@ async function doImport() {
   }
 }
 
-// 模板里 ref 会自动解包，所以不能把 selAdd 当 Ref 传进函数——各自给一个显式切换器
+
 function toggleAdd(id: string) {
   const s = new Set(selAdd.value);
   if (s.has(id)) s.delete(id);
@@ -530,8 +518,8 @@ function applyImport() {
   const rows2 = modelRows.value.filter((r) => keep.has((r.model || "").trim().toLowerCase()));
   for (const id of selAdd.value) {
     if (keep.has(id.toLowerCase())) continue;
-    // 上游真名常带命名空间（Qwen/Qwen2.5-72B 这类），而客户端名不能含 /（那是 slug 分隔符）：
-    // 拆成「末段当客户端名、完整 id 当上游真名」，拉下来即可保存；末段撞名交给上面的重复提示
+
+
     const slash = id.lastIndexOf("/");
     rows2.push(slash > 0 ? { ...blankRow(), model: id.slice(slash + 1), upstream: id } : { ...blankRow(), model: id });
   }
@@ -542,7 +530,7 @@ function applyImport() {
 
 const importStale = computed(() => importState.value === "ready" && importSig.value !== sigNow());
 
-// ===== Key 管理 =====
+
 const keysOpen = ref(false);
 const keysRow = ref<ProxyProvider | null>(null);
 const keysList = ref<ProxyProviderKey[]>([]);
@@ -579,7 +567,7 @@ async function doAddKey() {
     keyBusy.value = false;
   }
 }
-// 移出 Key 不可逆（库里只有密文，界面无从还原），与模块内其余删除动作一样先过确认框
+
 const keyDelOpen = ref(false);
 const keyDelRow = ref<ProxyProviderKey | null>(null);
 function askRemoveKey(acc: ProxyProviderKey) {
@@ -608,7 +596,7 @@ async function toggleEnabled(row: ProxyProvider) {
   }
 }
 
-// ===== 删除确认 =====
+
 const delOpen = ref(false);
 const delRow = ref<ProxyProvider | null>(null);
 async function doDelete() {
@@ -624,7 +612,7 @@ async function doDelete() {
 }
 
 onMounted(refresh);
-// 页面 v-show 保活：onMounted 只跑一次；切回本页时补一次刷新，Key 的运行态与别处改过的配置不停留在旧数据
+
 watch(
   () => app.activeModule === "proxy" && app.activePage === "providers",
   (on) => {
@@ -684,7 +672,7 @@ watch(
     </div>
 
     <Teleport to="body">
-      <!-- 新建 / 编辑 -->
+
       <div v-if="formOpen" class="p-mask" @click.self="formOpen = false">
         <div class="p-dlg glass form-dlg">
           <div class="form-head">
@@ -720,8 +708,6 @@ watch(
                 <span v-if="dupModels.length" class="set-desc err-text">模型名重复：{{ dupModels.join("、") }}</span>
               </div>
 
-              <!-- 批量条紧贴工具条而不是压在列表末尾：它是「勾选之后的下一步」，
-                   隔着一屏模型行放下面，勾完就看不见回来了 -->
               <div v-if="rowSel.size" class="m-batch">
                 <span class="set-desc">已选 {{ rowSel.size }} 个 →</span>
                 <label class="m-num">上下文<input v-model="batch.contextLength" class="input mono" type="number" placeholder="不改" /></label>
@@ -802,7 +788,7 @@ watch(
               <el-switch v-model="form.enabled" />
             </div>
           </div>
-          <!-- 操作条固定在弹窗底部：表单比视口高，按钮跟着滚走的话每次保存都要先滚到底 -->
+
           <div class="form-foot">
             <el-tooltip content="向上游发一次 max_tokens=16 的真实最小请求：会计费，但不改动号池 Key 的冷却状态" placement="top">
               <button class="btn" :disabled="testing" @click="doTest">
@@ -823,7 +809,7 @@ watch(
         </div>
       </div>
 
-      <!-- Key 管理 -->
+
       <div v-if="keysOpen" class="p-mask" @click.self="keysOpen = false">
         <div class="p-dlg glass">
           <div class="p-title">{{ keysRow?.display }} · API Key</div>
@@ -867,7 +853,7 @@ watch(
         </div>
       </div>
 
-      <!-- 移出 Key 确认（不可逆：库里只有密文，界面无从还原） -->
+
       <div v-if="keyDelOpen" class="p-mask" @click.self="keyDelOpen = false">
         <div class="p-dlg glass">
           <div class="p-title">移出 Key</div>
@@ -881,7 +867,7 @@ watch(
         </div>
       </div>
 
-      <!-- 编辑态测试连接时从已存 Key 里挑一把 -->
+
       <div v-if="keyPickOpen" class="p-mask" @click.self="keyPickOpen = false">
         <div class="p-dlg glass">
           <div class="p-title">选一把已有 Key 来测试</div>
@@ -896,7 +882,7 @@ watch(
         </div>
       </div>
 
-      <!-- 从上游拉取：三态 diff 勾选合并（新增默认不勾 / 已存在默认保留 / 下架默认保留，删除要显式取消勾选） -->
+
       <div v-if="importOpen" class="p-mask" @click.self="importOpen = false">
         <div class="p-dlg glass imp-dlg">
           <div class="p-title">从上游拉取模型</div>
@@ -951,7 +937,7 @@ watch(
         </div>
       </div>
 
-      <!-- 删除确认 -->
+
       <div v-if="delOpen" class="p-mask" @click.self="delOpen = false">
         <div class="p-dlg glass">
           <div class="p-title">删除自定义提供商</div>
@@ -992,9 +978,7 @@ watch(
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* ===== 表单弹窗：标题与操作条固定，只有中间字段区滚动 =====
-   整窗一起滚的话「保存」会在填到一半时滚出视口，每次提交都得先滚到底。
-   .p-dlg 自带 padding 与 overflow:hidden，这里改成三段式布局，内边距下放到各段。 */
+
 .form-dlg {
   width: 780px;
   max-height: 88vh;
@@ -1023,7 +1007,7 @@ watch(
   padding: 10px 18px 14px;
   border-top: 1px solid var(--line);
 }
-/* 测试结果挤在按钮排里：长了就截断，完整内容在 el-tooltip 浮层上 */
+
 .f-foot-msg {
   max-width: 330px;
   min-width: 0;
@@ -1034,8 +1018,8 @@ watch(
 .f-foot-push {
   margin-left: auto;
 }
-/* 字段一律「标签在上、控件吃满宽度」。老的左标签 + 右窄控件写法把 URL 和 JSON 挤断，
-   而省下来的说明只能塞进左列那条缝——说明越长，布局越歪。 */
+
+
 .f-row {
   display: flex;
   flex-direction: column;
@@ -1071,7 +1055,7 @@ watch(
 .f-inline-info {
   min-width: 0;
 }
-/* ===== 模型清单：工具条 + 逐行两行式 ===== */
+
 .models-bar {
   display: flex;
   align-items: center;
@@ -1144,7 +1128,7 @@ watch(
   align-items: center;
   gap: 3px;
 }
-/* 选择控件跟全站同观感：原生 checkbox 补强调色与手型（与 Key 页选择列同款） */
+
 .m-selall input[type="checkbox"],
 .m-check,
 .m-cap input[type="checkbox"],
@@ -1178,7 +1162,7 @@ watch(
   border-radius: 8px;
   background: var(--bg-2, transparent);
 }
-/* ===== 拉取合并弹窗 ===== */
+
 .imp-dlg {
   width: 620px;
   max-height: 84vh;

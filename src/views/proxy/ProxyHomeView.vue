@@ -8,7 +8,7 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 反代网关 · 总览：服务开关 / 地址 / 今日核心指标 / 渠道一览 / 实时请求流（index.html） -->
+
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import * as api from "../../api/ipc";
@@ -47,7 +47,7 @@ async function toggleService() {
   try {
     const r = wasRunning ? await api.proxyStop() : await api.proxyStart();
     if (r && (r as { ok?: boolean }).ok === false) err.value = (r as { message?: string }).message || "操作失败";
-    else app.config.proxy.restoreOnLaunch = !wasRunning; // 后端已落盘，同步内存里的配置让配置页开关跟手
+    else app.config.proxy.restoreOnLaunch = !wasRunning;
   } catch (e) {
     err.value = String((e as Error).message || e);
   } finally {
@@ -56,7 +56,7 @@ async function toggleService() {
   }
 }
 
-/** 接入地址：状态里有就用，没有按配置拼一个兜底 */
+
 const base = computed(() => st.value?.baseUrl || `http://${app.config.proxy.bind}:${app.config.proxy.port}/v1`);
 
 const curlCmd = computed(
@@ -80,7 +80,7 @@ const pyCmd = computed(
     `print(resp.choices[0].message.content)`,
 );
 
-/** 快速上手四步 + 每步的问号提示（接入地址随端口/绑定配置实时联动） */
+
 const steps = computed<{ id: string; title: string; desc: string; link?: boolean }[]>(() => [
   { id: "start", title: "启动网关服务", desc: "点页面上方的服务开关，状态变为 RUNNING 即可开始接收请求。" },
   { id: "key", title: "生成一个 API Key", desc: "到「API Keys」页点“生成 Key”，复制并保存好。", link: true },
@@ -101,7 +101,7 @@ function closeHint() {
   openHint.value = null;
 }
 
-/** 地址条与端点标签：点一下整条进剪贴板；文本全部来自实时配置，改端口/绑定后跟着变 */
+
 const endpoints = [
   { key: "chat", text: "POST /v1/chat/completions" },
   { key: "models", text: "GET /v1/models" },
@@ -116,7 +116,7 @@ function copyText(text: string, key: string) {
   copiedTimer = setTimeout(() => (copied.value = ""), 1500);
 }
 
-/** 去 Keys 页生成 Key */
+
 function goKeys() {
   app.activeModule = "proxy";
   app.setPage("keys");
@@ -124,16 +124,12 @@ function goKeys() {
 
 const exTab = ref<"curl" | "py" | "app">("curl");
 
-/** 本页是否处于前台：页面经 v-show 保活，切走后轮询与事件刷新必须停下来，
-    否则总览在后台持续拉数据重渲染，挤占前台页（号池等）的每一帧 */
 const active = computed(() => app.activeModule === "proxy" && app.activePage === "home");
 
-// 事件合流 + 轮询防重入：refresh 在跑（或主进程正慢）时再触发只补一次，不叠加并发；
-// request（后端已节流为每 2s 至多一条）与 poolsync/credits 等事件经 1s 窗口合并刷新
 const scheduleRefresh = coalesceAsync(refresh, 1000);
 
 function startPoll() {
-  stopPoll(); // 先清旧轮询再建，快速来回切页不会叠出多个 interval
+  stopPoll();
   pollTimer = setInterval(scheduleRefresh, 5000);
 }
 function stopPoll() {
@@ -158,8 +154,8 @@ onMounted(() => {
   offEvent = api.onUpdateEvent((e) => {
     const p = e as { event?: string; type?: string };
     if (p.event !== "proxy") return;
-    // request 事件已由后端节流为每 2s 至多一条，跟着刷即得秒级实时；
-    // 当年逐条事件打满页面的前提已不存在，5s 轮询继续兜底无事件场景
+
+
     if (!active.value) return;
     scheduleRefresh();
   });
@@ -179,7 +175,7 @@ onUnmounted(() => {
       <div v-if="err" class="card err-card">
         <div class="set-desc err-text">{{ err }}</div>
       </div>
-      <!-- 页头工具栏（已去标题化）：地址条/端点/DPAPI 与状态、服务开关排成一行 -->
+
       <div class="toolbar">
         <el-tooltip :content="`点击复制：${base}`" placement="top">
           <button class="pill mono copy-chip" @click="copyText(base, 'base')">
@@ -248,7 +244,7 @@ onUnmounted(() => {
               </tr>
             </thead>
             <tbody>
-              <!-- 加载中骨架屏 -->
+
               <template v-if="loading && !recent.length">
                 <tr v-for="n in 5" :key="'sk-' + n">
                   <td><div class="skeleton" style="height: 18px; width: 60px"></div></td>
@@ -261,13 +257,13 @@ onUnmounted(() => {
                   <td style="text-align: right"><div class="skeleton" style="height: 18px; width: 45px; margin-left: auto"></div></td>
                 </tr>
               </template>
-              <!-- 空状态 -->
+
               <tr v-else-if="!recent.length">
                 <td colspan="8" style="text-align: center; color: var(--text-3); padding: 24px 0">
                   暂无请求记录 —— 用上方地址发起第一个请求即出现在这里
                 </td>
               </tr>
-              <!-- 数据行 -->
+
               <template v-else>
                 <tr v-for="(r, i) in recent" :key="r.id" :style="{ '--i': i }">
                   <td class="mono">{{ fmtTime(r.ts) }}</td>
@@ -331,7 +327,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-/* 页头标题化已去除：地址条/端点/DPAPI 与状态、开关固定一行，不换行 */
+
 .toolbar {
   display: flex;
   align-items: center;
@@ -355,7 +351,7 @@ onUnmounted(() => {
 .pill .dot.off {
   background: var(--text-3);
 }
-/* 地址 / 端点快捷复制：悬停点亮，点击后图标短暂变对勾 */
+
 .copy-chip {
   cursor: pointer;
   border: 1px solid transparent;
@@ -374,7 +370,7 @@ onUnmounted(() => {
 .copy-chip:hover .ph {
   opacity: 1;
 }
-/* 停止服务用危险色描边，与启动服务的实心主色形成状态区分 */
+
 .btn-stop {
   color: var(--danger);
 }
@@ -396,7 +392,7 @@ onUnmounted(() => {
   color: var(--err, #e05555);
 }
 
-/* ===== 快速上手 ===== */
+
 .steps {
   display: grid;
   gap: 10px;
@@ -448,7 +444,7 @@ onUnmounted(() => {
   text-decoration: underline;
 }
 
-/* 问号徽章 + 点击气泡 */
+
 .qwrap {
   position: relative;
   display: inline-flex;
@@ -500,7 +496,7 @@ onUnmounted(() => {
   }
 }
 
-/* 示例 tab 切换 */
+
 .ex-tabs {
   display: flex;
   align-items: center;
@@ -545,7 +541,7 @@ onUnmounted(() => {
   font-weight: 600;
 }
 
-/* 客户端配置步骤 */
+
 .app-steps {
   margin: 0;
   padding: 11px 13px 11px 28px;
@@ -563,7 +559,7 @@ onUnmounted(() => {
   font-weight: 600;
 }
 
-/* Agent 渠道卡片自适应网格，避免多渠道落单孤立 */
+
 .agent-cards-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));

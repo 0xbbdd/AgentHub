@@ -1,4 +1,4 @@
-// 安装 smoke 脚本静态校验：shell 语法与关键安装/卸载步骤存在。
+
 "use strict";
 
 const assert = require("node:assert/strict");

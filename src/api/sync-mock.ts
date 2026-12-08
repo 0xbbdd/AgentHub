@@ -8,8 +8,6 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 浏览器环境下的 mock 后端：让前端可脱离 Node 后端独立开发/预览 UI。
-// 数据风格与 preview.html 保持一致，覆盖所有 IPC command。
 
 function seed(n: number): number {
   const x = Math.sin(n * 12.9898) * 43758.5453;
@@ -18,7 +16,7 @@ function seed(n: number): number {
 
 const LOCAL_DEVICE = "f454fb59-a1b2-4c3d-9e8f-1234567890ab";
 
-// 软件更新演示状态：有状态流转，浏览器里可预览「检查 → 下载 → 重启安装」完整链路
+
 let mockUpdateStatus: any = {
   status: "available", isPortable: false, currentVersion: "1.0.0", latestVersion: "1.8.0",
   percent: 0, notes: "演示环境：新增应用内自动更新（安装版）", message: "",
@@ -43,7 +41,7 @@ function genRecords(count: number) {
     const m = models[i % models.length];
     const d = new Date(2026, 8, 4 - (i % 60), Math.floor(8 + seed(i) * 12), Math.floor(seed(i * 2) * 60));
     const source = ["zcode", "codex", "dsh", "workbuddy", "workbuddy-ai", "reasonix", "codebuddy", "qoder", "qoder-cn", "antigravity", "antigravity-ide"][i % 11];
-    // Qoder / Antigravity 系官方模型：本地按 credits 额度点计量（与真实口径一致），Antigravity 另有真实输出 token
+
     const official = source === "qoder" || source === "antigravity" || source === "antigravity-ide";
     const input = official ? 0 : Math.round(8000 + seed(i * 13) * 90000);
     const output = source === "qoder" ? 0 : Math.round(300 + seed(i * 7) * 4000);
@@ -81,7 +79,7 @@ function calcTotal(r: any, mode: string): number {
   return r.inputTokens + r.outputTokens + r.reasoningTokens + credits;
 }
 
-// mock 价格表（元/$ 每百万 token），与内置默认价格口径一致
+
 const mockPrices: Record<string, { i: number; o: number; cr: number; cur: "CNY" | "USD" }> = {
   "deepseek-v4-pro": { i: 2, o: 8, cr: 0.4, cur: "CNY" },
   "deepseek-v4-flash": { i: 1, o: 4, cr: 0.2, cur: "CNY" },
@@ -91,7 +89,7 @@ const mockPrices: Record<string, { i: number; o: number; cr: number; cur: "CNY" 
   "MiniMax-M3": { i: 1, o: 4, cr: 0.2, cur: "CNY" },
 };
 
-/** mock 记录费用（原生币种；USD 按 7.2 折算为 CNY 显示） */
+
 function calcCost(r: any): number {
   const p = mockPrices[r.modelId];
   if (!p) return 0;
@@ -177,9 +175,7 @@ const mock = {
             { source: "codebuddy", name: "CodeBuddy", detected: true, dataDir: "C:\\Users\\YOUR_NAME\\AppData\\Local\\CodeBuddyExtension", readable: true, lastSyncAt: Date.now() - 60000 },
             { source: "qoder", name: "Qoder", detected: true, dataDir: "C:\\Users\\YOUR_NAME\\.qoder", readable: true, lastSyncAt: Date.now() - 60000 },
             { source: "qoder-cn", name: "Qoder CN", detected: true, dataDir: "C:\\Users\\YOUR_NAME\\.qoder-cn", readable: true, lastSyncAt: Date.now() - 60000 },
-            // 【暂时隐藏 Antigravity 系】
-            // { source: "antigravity", name: "Antigravity", detected: true, dataDir: "C:\\Users\\YOUR_NAME\\AppData\\Roaming\\Antigravity", readable: true, lastSyncAt: Date.now() - 60000 },
-            // { source: "antigravity-ide", name: "Antigravity IDE", detected: true, dataDir: "C:\\Users\\YOUR_NAME\\AppData\\Roaming\\Antigravity IDE", readable: true, lastSyncAt: Date.now() - 60000 },
+
           ]); break;
           case "get_summary": {
             const localRecs = allRecords.filter((r) => r.deviceId === LOCAL_DEVICE && (!args.source || r.source === args.source));
@@ -238,7 +234,7 @@ const mock = {
           case "get_trend": {
             const out: any[] = [];
             if (args.day) {
-              // 单日模式：0-23 时逐小时，含缓存命中率
+
               for (let h = 0; h < 24; h++) {
                 const w = h >= 9 && h <= 22 ? 1 : 0.12;
                 const v = Math.round(3.1e5 * w * (0.55 + seed(h * 13 + 5) * 0.75));
@@ -250,7 +246,7 @@ const mock = {
               break;
             }
             const days = args.days || 30;
-            // 以真实今天为基准生成，避免预览日期随时间漂移
+
             for (let i = days - 1; i >= 0; i--) {
               const d = new Date(); d.setDate(d.getDate() - i);
               const dow = d.getDay(); const weekend = dow === 0 || dow === 6 ? 0.55 : 1;
@@ -264,7 +260,7 @@ const mock = {
           }
           case "get_heatmap": {
             const out: any[] = [];
-            // 滚动一年窗口：按传入的 start/end 生成每日数据
+
             const parse = (s: string) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
             const endD = args.end ? parse(String(args.end)) : new Date(2026, 8, 4);
             const startD = args.start ? parse(String(args.start)) : new Date(endD.getFullYear(), endD.getMonth(), endD.getDate() - 364);
@@ -282,7 +278,7 @@ const mock = {
             const dim = args.dim || "model";
             const map: Record<string, any> = {};
             allRecords.filter((r) => !args.source || r.source === args.source).forEach((r) => {
-              // 设备维度按 deviceId 分组（与后端一致，防同名合并），展示时取 deviceName
+
               const key = dim === "provider" ? r.providerId : dim === "model" ? r.modelId : dim === "source" ? r.source : r.deviceId;
               if (!map[key]) map[key] = { key, name: r.deviceName, inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, totalTokens: 0, count: 0, cost: 0, unpricedRecords: 0 };
               map[key].inputTokens += r.inputTokens; map[key].outputTokens += r.outputTokens;
@@ -297,7 +293,7 @@ const mock = {
             break;
           }
           case "get_dimensions": {
-            // 下拉选项：与后端 getDimensions 同口径（按出现次数降序，空值原样保留）
+
             const dim = args.dim || "model";
             const cnt: Record<string, number> = {};
             allRecords.filter((r) => !args.source || r.source === args.source).forEach((r) => {
@@ -348,7 +344,7 @@ const mock = {
             break;
           }
           case "clear_sync_logs": resolve(null); break;
-          // ===== 本机存储（备份压缩包，演示环境仅回假数据） =====
+
           case "get_backup_info":
             resolve({ ok: true, dir: "C:\\Users\\YOUR_NAME\\.Dosage_sync", isDefault: true, lastBackupAt: Date.now() - 3600000, archiveExists: true, archiveSize: 3355443 });
             break;
@@ -375,7 +371,7 @@ const mock = {
           case "get_app_version": resolve("1.0.0"); break;
           case "get_is_portable": resolve(false); break;
           case "reset_local_cache": resolve({ ok: true, message: "本地缓存已清空（演示环境）" }); break;
-          // ===== 软件更新（有状态演示：可预览 检查→下载→重启安装 完整链路） =====
+
           case "get_update_status":
           case "check_update":
             resolve(mockUpdateStatus);
@@ -390,11 +386,11 @@ const mock = {
             break;
           case "open_release_page": resolve(null); break;
           case "open_repo_page": resolve(null); break;
-          // ===== 计费 =====
+
           case "get_prices":
             resolve(Object.entries(mockPrices).map(([model, p], idx) => {
               const src = (idx % 4 === 0 ? "manual" : idx % 4 === 1 ? "newapi" : idx % 4 === 2 ? "remote" : "builtin") as "manual" | "newapi" | "remote" | "builtin";
-              // New API 生效的行额外造一份远程段，用来验证价格表「另有远程价（优先级更低，未生效）」提示
+
               const sources = src === "newapi" ? (["newapi", "remote"] as typeof src[]) : [src];
               return {
                 id: idx + 1, providerId: null, modelId: model,

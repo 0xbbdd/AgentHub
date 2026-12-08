@@ -24,10 +24,10 @@ const app = useSyncStore();
 const framework = useAppStore();
 const usage = useUsageStore();
 
-const range = ref(7); // 默认「近七天」
+const range = ref(7);
 const pickedDay = ref<string | null>(null);
 
-// 数值快照：数据变更后直接更新，不做补间
+
 const anim = ref<Record<string, number>>({});
 
 watch(
@@ -45,7 +45,7 @@ watch(
 );
 
 const activeSourceName = computed(() => app.sourceName(app.activeSource));
-// 「全部」时任一可见源启用即可看；单源时看该源启用态（统一在 store 判断）
+
 const activeSourceEnabled = computed(() => app.activeSourceEnabled);
 
 const selectedDev = computed(() => usage.selectedDevice);
@@ -66,25 +66,25 @@ watch([() => app.activeSource, activeSourceEnabled], ([source, enabled], [previo
   if (active.value && enabled) usage.loadOverview();
 });
 
-// 同步结束（running 由 true 变 false）后自动刷新总览数据
+
 let wasRunning = app.sync.running;
 watch(() => app.sync.running, (now) => {
   if (wasRunning && !now && active.value && activeSourceEnabled.value) usage.loadOverview();
   wasRunning = now;
 });
 
-// 在计费规则页改价/导入后切回总览时刷新（同时校验模块与页签，避免其它模块切页误触发）
+
 watch(active, (on) => {
   if (on && activeSourceEnabled.value) usage.loadOverview();
 });
 
 async function changeRange(days: number) {
   range.value = days;
-  usage.trendDay = null; // 从单日模式切回多天范围（dayModel 随 props.day 联动清空）
+  usage.trendDay = null;
   await usage.loadTrend(days);
 }
 
-// 单日模式：选某天按小时看该天，清空（null）回到近七天（范围 tab 高亮同步复位）
+
 async function changeDay(date: string | null) {
   if (!date) range.value = 7;
   await usage.setTrendDay(date);
@@ -109,14 +109,14 @@ function showSettings() {
       </template>
 
       <template v-else>
-      <!-- 设备筛选提示横幅（当点击选中单台设备时显示） -->
+
       <div v-if="usage.loadError" class="filter-banner anim error-banner">
         <span class="filter-dot error"></span>
         <div class="filter-text">数据加载失败：{{ usage.loadError }}</div>
         <button class="filter-reset-btn" @click="usage.loadOverview()">重试</button>
       </div>
 
-      <!-- 设备筛选提示横幅（当点击选中单台设备时显示） -->
+
       <div v-if="isFiltered" class="filter-banner anim">
         <span class="filter-dot"></span>
         <div class="filter-text">
@@ -129,7 +129,7 @@ function showSettings() {
         </button>
       </div>
 
-      <!-- 顶部左右栅格：左上方6个指标小卡片，右上方全年用量热力图 -->
+
       <div class="overview-top-section">
         <div class="top-kpis-grid">
           <div class="kpi">
@@ -169,10 +169,10 @@ function showSettings() {
         </div>
       </div>
 
-      <!-- 用量趋势折线图（day 非空时为单日按小时模式） -->
+
       <TrendChart :data="usage.trend" :range="range" :day="usage.trendDay" @change-range="changeRange" @change-day="changeDay" />
 
-      <!-- 各电脑用量构成 -->
+
       <section class="device-breakdowns">
         <div class="section-kicker">各电脑用量构成</div>
         <div v-if="usage.deviceBreakdowns.length" class="device-breakdown-grid">

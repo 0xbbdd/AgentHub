@@ -15,28 +15,17 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 布局改造校验（无头 DOM 探针，纯代码断言、不截图）：把 dist 装进隐藏窗口，用真实点击/取值断言：
-//   ① 仪表盘顶部六张 KPI 恒定一行（同一 offsetTop、单卡宽度受控、栅格真是 6 列）
-//   ② Agent 连接状态列表有定高滚动盒（满了自己滚，不撑高卡片）
-//   ③ 记忆浏览：列表/热力图是左右滑动的分段切换（滑块位移 + 面板按方向滑入），
-//      列表＝表格 + 定高滚动 + 表头粘顶 + 分页；热力图＝周列日历（月份标尺 / 图例 / 悬停看板）
-//   ④ 自动化任务时间线定高滚动 + 表头粘顶
-//   ⑤ 仪表盘「记忆增长趋势」＝ECharts 折线 + 五档区间筛选（切区间换序列与合计），
-//      并与「用量统计 · 用量趋势」逐项对齐（同高 / 同款区间按钮）
-//
-// 用法（必须用 Electron 本体跑，不能加 ELECTRON_RUN_AS_NODE）：
-//   ./node_modules/electron/dist/electron.exe tools/memory-layout-check.cjs
 "use strict";
 
 const fs = require("fs");
 const path = require("path");
 
-// 逐步日志落盘（appendFileSync 不经 stdout 缓冲，卡在哪一步一眼可见）
+
 const STEP_LOG = path.join(__dirname, "..", "tmp", "layout-steps.log");
 function step(msg) {
   fs.appendFileSync(STEP_LOG, `[${new Date().toISOString().slice(11, 19)}] ${msg}\n`);
 }
-try { fs.writeFileSync(STEP_LOG, ""); } catch { /* 忽略 */ }
+try { fs.writeFileSync(STEP_LOG, ""); } catch {   }
 
 let app = null;
 let BrowserWindow = null;
@@ -98,7 +87,7 @@ async function main() {
   await win.loadFile(indexFile);
   await sleep(2500);
 
-  /** 在页面里执行一段真实函数（参数走 JSON 序列化） */
+
   const page = (fn, ...args) =>
     win.webContents.executeJavaScript(
       `(${fn.toString()})(${args.map((a) => JSON.stringify(a)).join(",")})`,
@@ -164,7 +153,7 @@ async function main() {
       cs = getComputedStyle(box);
       real = true;
     } else if (host) {
-      // 本机没探到 Agent 时卡片走空态，用探针元素校验同一条 CSS 契约
+
       const probe = document.createElement("div");
       probe.className = "mem-scroll mem-scroll-sm";
       probe.style.position = "absolute";
@@ -203,7 +192,7 @@ async function main() {
     JSON.stringify(agentOverflow));
 
   console.log("[1b] 仪表盘：记忆增长趋势（ECharts 折线 + 区间筛选）");
-  // 读一次趋势卡。函数体会被序列化进页面执行，不能引用外部变量；点击与取值必须分开两次调用
+
   const readTrendCard = () => {
     try {
       const card = [...document.querySelectorAll(".mem-card")].find((c) => c.textContent.includes("记忆增长趋势"));
@@ -218,7 +207,7 @@ async function main() {
       const tabCs = tab ? getComputedStyle(tab) : null;
       const actCs = active ? getComputedStyle(active) : null;
       const box = canvas ? canvas.getBoundingClientRect() : null;
-      // 画布是不是真画上了东西：ECharts 用 2d canvas，直接隔点抽读 alpha 通道
+
       let painted = -1;
       if (canvas && canvas.width > 0) {
         painted = 0;
@@ -326,7 +315,7 @@ async function main() {
       trackH: Math.round(sw.getBoundingClientRect().height),
     };
   });
-  // v1.25.0 起待确认收件箱并入记忆浏览，视图由三个变四个
+
   check("分段控件存在且有滑块 + 四个选项（列表 / 热力图 / 待确认 / 回收站）",
     sw0.ok === true && sw0.items.length === 4 && sw0.items[0].includes("列表") && sw0.items[1].includes("热力图") && sw0.items[2].includes("待确认") && sw0.items[3].includes("回收站"),
     JSON.stringify(sw0));
@@ -355,7 +344,7 @@ async function main() {
       panelCls: table ? table.closest(".mem-view") ? table.closest(".mem-view").className : "" : "",
     };
   });
-  // v1.25.0 起列表新增独立的「层级」列（L1/L2 是最常用的一类筛选，从「标记」列里拆出来）
+
   check("列表视图是表格（列含时间/标题/层级/项目/Agent/标记/标签/操作）",
     listView.isList === true && listView.heads.length === 8 && listView.heads.includes("时间") && listView.heads.includes("标题") && listView.heads.includes("层级") && listView.heads.includes("标记") && listView.heads.includes("操作"),
     JSON.stringify(listView.heads));
@@ -365,8 +354,6 @@ async function main() {
   check("表头粘顶（position: sticky）且有实色底", listView.thPos === "sticky" && !/rgba\(0, 0, 0, 0\)/.test(listView.thBg), `${listView.thPos} / ${listView.thBg}`);
   check("列表有数据行（本机记忆库非空）", listView.rows > 0, `rows=${listView.rows}`);
 
-  // 点击与取值分两次执行：一次 executeJavaScript 里既点击又延时读，回调抛错会让 promise
-  // 永不 settle（探针整体挂死，CPU 归零、无任何输出），排查代价极高
   step("phase2 list overflow");
   const listOverflow = await page(() => {
     const view = [...document.querySelectorAll(".mem-view")].find((v) => v.querySelector(".mem-table-scroll"));
@@ -521,7 +508,7 @@ async function main() {
   step("phase3 timeline done");
   console.log("[4] 窄窗口下的 KPI 降档（6 → 3 → 2 列，不硬挤成一行）");
   step("phase4 narrow window");
-  await gotoPage("仪表盘"); // 量之前先切回仪表盘：v-show 隐藏页的元素 rect 全为 0
+  await gotoPage("仪表盘");
   win.setSize(1080, 900);
   await sleep(900);
   const narrowCols = await page(() => {

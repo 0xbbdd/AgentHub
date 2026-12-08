@@ -8,14 +8,12 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 扫描：SKILL.md 解析、体检、内容树哈希
+
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
-// 只认 name/description/metadata.version，别的字段不动它。
-// description 支持 YAML 块标量（| 或 >），anthropic 官方技能很多这么写
 function parseSkillMd(dir) {
   const file = path.join(dir, "SKILL.md");
   const raw = fs.readFileSync(file, "utf-8");
@@ -59,8 +57,6 @@ function stripQuotes(v) {
   return s.length >= 2 && (s.startsWith('"') || s.startsWith("'")) && s.endsWith(s[0]) ? s.slice(1, -1) : s;
 }
 
-// 内容树哈希：文件按相对路径排序，文本统一成 LF 再算（忽略 mtime 和换行差异）。
-// 前 8K 有 0x00 视为二进制，原样算
 function treeHash(dir) {
   const files = [];
   collect(dir, "", files);
@@ -118,8 +114,6 @@ function healthCheck(dir) {
   return issues;
 }
 
-// 工具自带的系统技能目录：目录里放了 .xxx-system-skills.marker 标记文件（如 Codex 的 .system）。
-// 由工具自己维护：永不收纳进中央库、不参与挂载与孤儿判定，展示层默认隐藏、仅搜索时可见
 const SYSTEM_MARKER = /^\..+-system-skills\.marker$/;
 
 function isSystemDir(abs) {
@@ -132,7 +126,7 @@ function isSystemDir(abs) {
   return names.some((n) => SYSTEM_MARKER.test(n));
 }
 
-// 构造一个技能条目：普通技能与系统技能共用，origin 由调用方标注
+
 function buildSkillEntry(abs, st) {
   const hasSkillMd = fs.existsSync(path.join(abs, "SKILL.md"));
   let info = { name: "", description: "", version: "" };
@@ -152,7 +146,7 @@ function buildSkillEntry(abs, st) {
   };
 }
 
-// 扫系统目录下的一层子技能（如 .system 里的 skill-creator、imagegen）
+
 function scanSystemDir(abs, toolId, out) {
   let entries;
   try {
@@ -174,9 +168,6 @@ function scanSystemDir(abs, toolId, out) {
   }
 }
 
-// 扫一个工具目录。junction 子目录不算技能本体，单独归到 mounts 里给同步层用。
-// 注意顺序：Windows 上 junction 的 dirent.isDirectory() 是 false，先按 isDirectory 过滤
-// 会把链接整个跳过，必须 lstat 后先判 isSymbolicLink
 function scanDir(dir, toolId) {
   const skills = [];
   const mounts = [];
@@ -195,7 +186,7 @@ function scanDir(dir, toolId) {
       continue;
     }
     if (st.isSymbolicLink()) {
-      // 指向中央仓库的是正常挂载，指向别处或已失效的也记下来，别让它隐身
+
       let target = "";
       try {
         target = fs.readlinkSync(abs);
@@ -236,7 +227,7 @@ function scanAll(cfg, adapter) {
   const result = { targets: [], skills: [], mounts: [] };
   for (const t of targets) {
     const r = scanDir(t.dir, t.id);
-    // 技能数按用户自装口径统计，系统自带的默认不算
+
     result.targets.push({ ...t, skillCount: r.skills.filter((s) => s.origin !== "system").length, mountCount: r.mounts.length });
     result.skills.push(...r.skills);
     result.mounts.push(...r.mounts);

@@ -15,11 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · MCP stdio 桥（手写 JSON-RPC 2.0，零依赖）。
-// 启动方式（修正清单 B1）：AgentHub.exe + 本文件物理路径 + ELECTRON_RUN_AS_NODE=1。
-// 本文件不 require electron、不读写记忆文件：只把 MCP 调用转成对主进程本地 HTTP API 的请求。
-// 协议细节（可行性复核 §2.3）：换行分隔 JSON、日志只走 stderr、stdin 关闭即退出、
-// 写 stdout 串行排队、大响应等 drain。
 "use strict";
 
 const http = require("http");
@@ -31,33 +26,29 @@ const PROTOCOL_FALLBACK = "2024-11-05";
 const SERVER_INFO = { name: "agenthub-memory", version: "1.0.0" };
 
 function log(...args) {
-  try { process.stderr.write(`[agenthub-memory] ${args.join(" ")}\n`); } catch { /* stderr 不可用时静默 */ }
+  try { process.stderr.write(`[agenthub-memory] ${args.join(" ")}\n`); } catch {   }
 }
 
-// 桌面端的 userData 目录名有两种大小写，桥都得找：源码运行（npm run dev）时 Electron 取
-// package.json 的 name（小写 agenthub）——main.cjs 的 app.setName("AgentHub") 晚于同文件靠前的
-// crashReporter.start()，userData 已按小写定死；安装版取 productName（大写 AgentHub）。
-// Linux 的 config 根目录还可能被 XDG_CONFIG_HOME 改掉，故两种根目录都列
 const CONFIG_DIR_NAMES = ["agenthub", "AgentHub"];
 
 function runtimeFileCandidates() {
   const out = [];
   const push = (file) => { if (file && !out.includes(file)) out.push(file); };
   if (process.env.AGENTHUB_MEMORY_RUNTIME) push(process.env.AGENTHUB_MEMORY_RUNTIME);
-  // 与 electron/backend/config.cjs 的 dataDir() 同源：显式指定时它就是桌面端的落盘目录
+
   if (process.env.AGENTHUB_DATA_DIR) push(path.join(process.env.AGENTHUB_DATA_DIR, "memory-runtime.json"));
   const appDataDirs = [
-    process.env.APPDATA, // Windows
-    path.join(os.homedir(), "AppData", "Roaming"), // Windows（APPDATA 缺失时的兜底）
-    path.join(os.homedir(), "Library", "Application Support"), // macOS
-    process.env.XDG_CONFIG_HOME, // Linux（Electron 的 appData 取这个）
-    path.join(os.homedir(), ".config"), // Linux
+    process.env.APPDATA,
+    path.join(os.homedir(), "AppData", "Roaming"),
+    path.join(os.homedir(), "Library", "Application Support"),
+    process.env.XDG_CONFIG_HOME,
+    path.join(os.homedir(), ".config"),
   ];
   for (const dir of appDataDirs) {
     if (!dir) continue;
     for (const name of CONFIG_DIR_NAMES) push(path.join(dir, name, "memory-runtime.json"));
   }
-  push(path.join(os.homedir(), ".agenthub", "memory-runtime.json")); // 通用备用路径
+  push(path.join(os.homedir(), ".agenthub", "memory-runtime.json"));
   return out;
 }
 
@@ -70,20 +61,20 @@ function readRuntime() {
     try {
       const data = JSON.parse(fs.readFileSync(file, "utf8"));
       if (!data || !data.port || !data.token) continue;
-      // 校验 pid 存活：崩溃残留的 stale runtime 会让桥把 token 打到被复用的无关端口上
+
       if (data.pid) {
         try { process.kill(data.pid, 0); } catch { continue; }
       }
-      // 采用的是哪个候选文件只留痕一次（换了文件再留一次）：多台电脑/多个 userData 并存时
-      // 桥连到哪一份是排查这类问题的第一现场
+
+
       if (lastLoggedFile !== file) {
         lastLoggedFile = file;
         log(`已采用 runtime：${file}（port ${data.port}）`);
       }
       return { ...data, file };
-    } catch { /* 换下一个候选 */ }
+    } catch {   }
   }
-  // 一个都没命中时把查过的路径点名一次：否则「桌面端明明在跑却报未运行」只能靠猜
+
   if (!loggedMiss) {
     loggedMiss = true;
     log(`未找到可用的 memory-runtime.json，已查找：${files.join(" | ")}`);
@@ -143,8 +134,6 @@ function callLocal(tool, args, isRetry = false) {
   });
 }
 
-// ---------- stdio 传输 ----------
-
 let buffer = "";
 let writeChain = Promise.resolve();
 
@@ -186,8 +175,8 @@ const INSTRUCTIONS = [
 async function handleMessage(msg) {
   const { id, method, params } = msg || {};
   if (method === "initialize") {
-    // 协议版本只回自己支持的：无条件回显客户端任意版本会让对端以为服务端
-    // 支持未来版本的新特性（实际并不支持），调用时行为错位
+
+
     const SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"];
     const want = params && params.protocolVersion;
     const protocolVersion = SUPPORTED.includes(want) ? want : PROTOCOL_FALLBACK;
@@ -210,7 +199,7 @@ async function handleMessage(msg) {
     try {
       const result = await callLocal(name, args);
       const text = typeof result === "string" ? result : (result && result.text) || JSON.stringify(result, null, 2);
-      // MCP CallToolResult.structuredContent 必须是 JSON 对象（不能直接传数组或原始值）
+
       const structuredContent = Array.isArray(result)
         ? { items: result }
         : (result && typeof result === "object" ? result : { value: result });
@@ -241,7 +230,7 @@ function onLine(line) {
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (chunk) => {
   buffer += chunk;
-  // 缓冲上限：对端只发数据不发换行就能让桥内存无限增长，超阈值直接退出
+
   if (buffer.length > 8 * 1024 * 1024) {
     log("单行消息超过 8MB，桥主动退出");
     process.exit(2);

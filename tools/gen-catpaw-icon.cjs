@@ -8,25 +8,18 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// CatPaw（美团）渠道图标生成器：自绘「猫头」意象（三角耳 + 圆脸 + 眼睛 + 鼻点），
-// 256×256 PNG（与其它渠道图标同尺寸），产出 src/assets/channels/catpaw.png。
-//
-// 为什么用脚本自绘而不是找图：图形自行设计，不与上游完全一致，
-// 且本项目图标资产是入库的 PNG（不引位图机制）。脚本留在仓库里，改形状/配色可复现，
-// 不必依赖设计工具。3×3 超采样出抗锯齿边缘。
-//
-// 用法：node tools/gen-catpaw-icon.cjs
+
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
 const zlib = require("node:zlib");
 
 const SIZE = 256;
-const YELLOW = [255, 196, 0, 255]; // 美团黄
-const YELLOW_DEEP = [255, 143, 0, 255]; // 耳内/鼻头（深一档）
-const DARK = [58, 42, 8, 255]; // 眼睛
+const YELLOW = [255, 196, 0, 255];
+const YELLOW_DEEP = [255, 143, 0, 255];
+const DARK = [58, 42, 8, 255];
 
-/** 点是否在三角形内（重心符号法） */
+
 function inTriangle(px, py, [ax, ay], [bx, by], [cx, cy]) {
   const d1 = (px - bx) * (ay - by) - (ax - bx) * (py - by);
   const d2 = (px - cx) * (by - cy) - (bx - cx) * (py - cy);
@@ -40,7 +33,7 @@ function inCircle(px, py, cx, cy, r) {
   return (px - cx) ** 2 + (py - cy) ** 2 <= r * r;
 }
 
-/** 逐像素渲染：返回 RGBA 缓冲区（3×3 超采样，形状按 耳 → 头 → 眼 → 鼻 叠加） */
+
 function render() {
   const out = Buffer.alloc(SIZE * SIZE * 4, 0);
   const head = { cx: 128, cy: 148, r: 82 };
@@ -82,8 +75,6 @@ function render() {
   return out;
 }
 
-// ===== 最小 PNG 写入器（IHDR/IDAT/IEND + zlib，避免为一张图标引依赖） =====
-
 const CRC_TABLE = (() => {
   const table = new Int32Array(256);
   for (let n = 0; n < 256; n++) {
@@ -113,11 +104,11 @@ function encodePng(rgba, size) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(size, 0);
   ihdr.writeUInt32BE(size, 4);
-  ihdr[8] = 8; // 位深
-  ihdr[9] = 6; // RGBA
+  ihdr[8] = 8;
+  ihdr[9] = 6;
   const raw = Buffer.alloc((size * 4 + 1) * size);
   for (let y = 0; y < size; y++) {
-    raw[y * (size * 4 + 1)] = 0; // filter: none
+    raw[y * (size * 4 + 1)] = 0;
     rgba.copy(raw, y * (size * 4 + 1) + 1, y * size * 4, (y + 1) * size * 4);
   }
   return Buffer.concat([

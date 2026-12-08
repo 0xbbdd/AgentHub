@@ -1,12 +1,6 @@
-/* ============================================================
-   Element Plus 融入 AgentHub 主题（技能仓库模块的表单控件用它）
-   主色/语义色对齐 global.css 的绿色 accent 系，中性色（底/边/字）双主题对齐。
-   深色写在 html.dark（须在本文件于 dark/css-vars.css 之后引入时生效），
-   浅色写在 html[data-theme="light"]。
-   ============================================================ */
 
 html.dark {
-  /* 主色：Hub 绿 */
+
   --el-color-primary: #44e07f;
   --el-color-primary-dark-2: #2bc468;
   --el-color-primary-light-3: color-mix(in srgb, #44e07f 70%, var(--panel-2));
@@ -15,7 +9,7 @@ html.dark {
   --el-color-primary-light-8: color-mix(in srgb, #44e07f 20%, var(--panel-2));
   --el-color-primary-light-9: color-mix(in srgb, #44e07f 12%, var(--panel-2));
 
-  /* 语义色：直接取项目 token，各档用 color-mix 往面板色靠 */
+
   --el-color-success: #44e07f;
   --el-color-success-dark-2: #2bc468;
   --el-color-success-light-3: color-mix(in srgb, #44e07f 70%, var(--panel-2));
@@ -56,7 +50,7 @@ html.dark {
   --el-color-info-light-8: color-mix(in srgb, #5c9dff 20%, var(--panel-2));
   --el-color-info-light-9: color-mix(in srgb, #5c9dff 12%, var(--panel-2));
 
-  /* 中性色：面板/边框/文字对齐项目 token */
+
   --el-bg-color: var(--panel);
   --el-bg-color-page: var(--bg);
   --el-bg-color-overlay: var(--panel-2);
@@ -154,46 +148,38 @@ html[data-theme="light"] {
   --el-box-shadow-light: 0 4px 16px rgba(15, 23, 42, 0.08);
 }
 
-/* ---------- 细节：与项目密度、图标体系一致 ---------- */
-
 .el-button { font-weight: 500; }
 .el-button i { font-size: 15px; }
 .el-button--small i { font-size: 13px; }
 
-/* 输入类控件等高、贴项目密度 */
+
 .el-input__wrapper { border-radius: var(--r-sm); }
 .el-input--large { --el-input-height: 38px; }
 .el-textarea__inner { border-radius: var(--r-sm); }
 
-/* select 下拉项选中色用主题绿 */
+
 .el-select-dropdown__item.is-selected { color: var(--el-color-primary); font-weight: 500; }
 
-/* switch 关时滑块颜色贴项目 */
+
 .el-switch__core .el-switch__action { background: var(--switch-knob); }
 .el-switch.is-checked .el-switch__action { background: var(--accent-ink); }
 
-/* 步骤条紧凑化：贴合面板内使用；当前步骤用主色突出 */
+
 .el-steps .el-step__title { font-size: 12.5px; font-weight: 500; line-height: 1.4; }
 .el-steps .el-step__description { font-size: 11.5px; }
 .el-steps .el-step__head.is-process { color: var(--el-color-primary); border-color: var(--el-color-primary); }
 .el-steps .el-step__title.is-process { color: var(--el-color-primary); font-weight: 600; }
 
-/* progress 圆角条 */
+
 .el-progress-bar__outer { background-color: var(--panel-3); }
 
-/* ============================================================
-   手感对齐：Element 组件套上 AgentHub 的控件刻度与玻璃质感。
-   刻度来源 global.css：控件高度 30 / 24，圆角 8 / 12 / 18 / 999。
-   （上面是取色，这一段是"长成什么样"，改版式只动这里）
-   ============================================================ */
-
 :root {
-  /* 组件的默认高度对齐 .btn / .input，不再用 Element 的 32 */
-  --el-component-size: var(--ctl-h); /* 30 */
-  --el-component-size-small: var(--ctl-h-sm); /* 24 */
+
+  --el-component-size: var(--ctl-h);
+  --el-component-size-small: var(--ctl-h-sm);
 }
 
-/* ---------- 按钮：静态底 + 发丝边 + 悬停反馈 ---------- */
+
 .el-button {
   height: var(--ctl-h);
   padding: 0 13px;
@@ -243,7 +229,7 @@ html[data-theme="light"] .el-button:focus {
   color: var(--accent-ink);
   box-shadow: 0 0 22px -4px var(--accent-line), 0 6px 20px -8px var(--accent-line);
 }
-/* 表格操作列用的文字按钮：不占按钮高度，也不吃涟漪与悬停放大 */
+
 .el-button.is-link,
 .el-button.is-text {
   height: auto;
@@ -277,7 +263,7 @@ html[data-theme="light"] .el-button:focus {
   align-items: center;
   gap: 6px;
 }
-/* ---------- 输入类：轻纱底 + 聚焦主题色光圈 ---------- */
+
 .el-input__wrapper,
 .el-textarea__inner,
 .el-select__wrapper {
@@ -307,7 +293,7 @@ html[data-theme="light"] .el-select__wrapper:hover {
   font-family: var(--font-ui);
 }
 
-/* ---------- 表格：透明底 + 发丝线，密度对齐 .tbl ---------- */
+
 .el-table {
   --el-table-bg-color: transparent;
   --el-table-tr-bg-color: transparent;
@@ -321,7 +307,7 @@ html[data-theme="light"] .el-select__wrapper:hover {
 html[data-theme="light"] .el-table {
   --el-table-row-hover-bg-color: rgba(15, 23, 42, 0.025);
 }
-/* 表格自带的外框线会跟容器边框打架 */
+
 .el-table__inner-wrapper::before,
 .el-table::before {
   display: none;
@@ -349,7 +335,7 @@ html[data-theme="light"] .el-table {
   border-bottom: none;
 }
 
-/* ---------- 标签：胶囊 + 五档语义色（对齐 tag-ok / warn / err / info / dim） ---------- */
+
 .el-tag {
   height: auto;
   padding: 2.5px 7px;
@@ -378,7 +364,7 @@ html[data-theme="light"] .el-table {
   color: var(--info);
 }
 
-/* ---------- 进度条 / 开关 / 弹窗 ---------- */
+
 .el-progress--line {
   --el-progress-bar-height: 5px;
 }
@@ -395,10 +381,7 @@ html[data-theme="light"] .el-table {
   width: 14px;
   height: 14px;
 }
-/* ---------- 弹窗（el-dialog 与记忆中枢自绘 .mem-modal 共用同一条规则）----------
-   两边不做"长得像"而是直接共用：只要读写其中一处，另一处必然一起变，
-   不存在样式漂移。新写的弹窗请用模块内的 MemDialog（内部就是 el-dialog），
-   .mem-modal 这套只给历史页面留着。 */
+
 .el-dialog,
 .mem-modal {
   padding: 0;
@@ -414,7 +397,7 @@ html[data-theme="light"] .el-table {
 .mem-modal-head {
   display: flex;
   align-items: flex-start;
-  /* 右侧 32px 是给绝对定位的关闭按钮留位（与 Element 自带 .show-close 的取值一致） */
+
   padding: 16px 32px 14px 18px;
   margin: 0;
   border-bottom: 1px solid var(--line);
@@ -424,7 +407,7 @@ html[data-theme="light"] .el-table {
   font-weight: 700;
   color: var(--text);
 }
-/* 弹窗关闭按钮：统一成幽灵小钮（.el-dialog__headerbtn 与自绘弹窗的 .mem-dlg-close 同款） */
+
 .el-dialog__headerbtn,
 .mem-dlg-close {
   position: absolute;
@@ -460,8 +443,8 @@ html[data-theme="light"] .el-table {
   color: inherit;
   font-size: 13px;
 }
-/* 玻璃弹出：Element 自带的 dialog-fade 只做遮罩淡出，对话框本体此前无动画；
-   这里补齐与 .p-dlg / .modal / DayModal 同一条统一曲线（模糊消散 + 弹簧缩放 + 上浮） */
+
+
 @media (prefers-reduced-motion: no-preference) {
   .el-dialog {
     animation: elDlgPop 0.34s var(--ease-spring) both;
@@ -484,10 +467,6 @@ html[data-theme="light"] .el-table {
   color: var(--text-2);
 }
 
-/* ---------- 确认/输入弹窗（ElMessageBox）：与上面的弹窗同一条玻璃配方 ----------
-   Element 默认给的是实底面板，跟本项目「设置」弹窗的液态玻璃不是一套语言；
-   记忆中枢里大量确认/输入框都走 ElMessageBox，所以这里统一成同一份观感：
-   同玻璃底、同圆角发丝边、同幽灵关闭按钮、同底部按钮行节奏。 */
 .el-message-box {
   padding: 16px 18px 4px;
   border-radius: var(--r-lg);
@@ -516,7 +495,7 @@ html[data-theme="light"] .el-table {
 .el-message-box__container { margin: 0; }
 .el-message-box__message p { margin: 0; line-height: 1.7; white-space: pre-wrap; }
 .el-message-box__status { font-size: 20px; }
-/* 关闭按钮：与 .el-dialog__headerbtn / .mem-dlg-close 同一枚幽灵小钮（同一套悬停反馈） */
+
 .el-message-box__headerbtn {
   top: 14px;
   right: 14px;
@@ -555,7 +534,7 @@ html[data-theme="light"] .el-table {
   -webkit-backdrop-filter: blur(2px);
 }
 
-/* ---------- 单选按钮组：做成 .chip 那种分离胶囊（主题、开关这类二选一用它） ---------- */
+
 .el-radio-group {
   gap: 8px;
 }
@@ -565,7 +544,7 @@ html[data-theme="light"] .el-table {
   height: var(--ctl-h-sm);
   padding: 0 11px;
   border: 1px solid var(--line-strong);
-  /* Element 按按钮位置分别给四个角，这里统一成胶囊，只能加 !important */
+
   border-radius: var(--r-pill) !important;
   background: transparent;
   color: var(--text-2);
@@ -588,7 +567,7 @@ html[data-theme="light"] .el-radio-button__inner:hover {
   color: var(--accent-strong);
   font-weight: 600;
 }
-/* 克制的灰标签：对应原来的 .tag-dim */
+
 .el-tag.is-dim {
   background: rgba(255, 255, 255, 0.05);
   color: var(--text-3);
@@ -597,7 +576,7 @@ html[data-theme="light"] .el-tag.is-dim {
   background: rgba(15, 23, 42, 0.05);
 }
 
-/* ---------- el-switch：与全局自定义 .switch 同视觉语言（32×18 胶囊 + accent 填充） ---------- */
+
 .el-switch {
   --el-switch-on-color: var(--accent);
   --el-switch-off-color: var(--line-strong);
@@ -624,11 +603,7 @@ html[data-theme="light"] .el-tag.is-dim {
   left: calc(100% - 16px);
 }
 
-/* ============================================================
-   毛玻璃弹出层（popper-class="glass-popper"）：下拉选择器 / 日期时间选择器
-   与 .glass 面板同族：165° 双色渐变底 + 30px 高斯模糊 + 饱和度提升 + 发丝边，
-   弹出时带轻微上浮淡入。箭头（popper-arrow）隐藏，避免实体色块穿帮。
-   ============================================================ */.el-popper.glass-popper {
+.el-popper.glass-popper {
   border: 1px solid var(--glass-bd) !important;
   border-radius: var(--r-ctl);
   background: linear-gradient(165deg, var(--glass-a), var(--glass-b)) !important;
@@ -641,14 +616,14 @@ html[data-theme="light"] .el-tag.is-dim {
   display: none;
 }
 
-/* ---------- 状态气泡（号池账号信息 tooltip）：玻璃底复用，padding 收窄适配键值排版 ---------- */
+
 .el-popper.glass-popper.acc-pop-popper {
   padding: 12px 14px;
   max-width: 360px;
   color: var(--text);
 }
 
-/* ---------- 反代网关免责提示 tooltip（左栏模块卡问号）：玻璃底复用，长文本限宽换行 ---------- */
+
 .el-popper.glass-popper.qa-tip {
   padding: 10px 12px;
   max-width: 300px;
@@ -657,7 +632,7 @@ html[data-theme="light"] .el-tag.is-dim {
   color: var(--text);
 }
 
-/* ---------- 下拉列表项 ---------- */
+
 .glass-popper.el-select-dropdown {
   padding: 5px;
 }
@@ -688,7 +663,7 @@ html[data-theme="light"] .glass-popper .el-select-dropdown__item.is-hovering {
   padding: 0;
 }
 
-/* ---------- 日期 / 时间选择面板 ---------- */
+
 .glass-popper .el-picker-panel,
 .glass-popper.el-picker__popper .el-picker-panel {
   background: transparent;
@@ -762,7 +737,7 @@ html[data-theme="light"] .glass-popper .el-month-table td .el-month-table-cell__
   color: var(--accent-ink);
 }
 
-/* 弹出/收起动画：轻上浮 + 淡入 */
+
 .el-popper.glass-popper[data-popper-placement^="bottom"] {
   animation: glassPop 0.16s var(--ease);
 }
@@ -777,11 +752,6 @@ html[data-theme="light"] .glass-popper .el-month-table td .el-month-table-cell__
   }
 }
 
-/* ============================================================
-   Element Plus 自绘滚动条（el-select / 日期面板等弹层内部的 el-scrollbar）：
-   滑块改主题绿，与原生滚动条（global.css 的 ::-webkit-scrollbar）同色同透明度。
-   不透明度一并收成 1，否则默认 0.3 会再叠一层把半透明绿冲得更淡。
-   ============================================================ */
 .el-scrollbar {
   --el-scrollbar-bg-color: var(--accent-line);
   --el-scrollbar-hover-bg-color: var(--accent);
@@ -789,14 +759,6 @@ html[data-theme="light"] .glass-popper .el-month-table td .el-month-table-cell__
   --el-scrollbar-hover-opacity: 1;
 }
 
-/* ============================================================
-   全局 Tooltip 提示浮层（el-tooltip）
-   1. 固定/限制最大宽度（280px），文字自动换行，防止长文本横向无限延伸
-   2. 双主题完美适配：暗色科技毛玻璃 / 明亮模式清爽透亮卡片
-   注意：EP 的 select/日期/下拉等弹层根节点同样默认 role="tooltip"
-   （popper content role 缺省值），必须整链排除——否则 pointer-events:none
-   会让全站下拉/日期面板看得见点不了。
-   ============================================================ */
 .el-popper[role="tooltip"]:not(.el-select__popper):not(.el-picker__popper):not(.el-dropdown__popper):not(.el-popconfirm__popper):not(.el-cascader__popper),
 .el-popper.is-dark[role="tooltip"]:not(.el-select__popper):not(.el-picker__popper):not(.el-dropdown__popper):not(.el-popconfirm__popper):not(.el-cascader__popper),
 .el-popper.is-light[role="tooltip"]:not(.el-select__popper):not(.el-picker__popper):not(.el-dropdown__popper):not(.el-popconfirm__popper):not(.el-cascader__popper),
@@ -814,11 +776,11 @@ html[data-theme="light"] .glass-popper .el-month-table td .el-month-table-cell__
   border-radius: var(--r-sm, 8px) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  pointer-events: none; /* 纯文字提示无需阻挡鼠标交互 */
+  pointer-events: none;
   z-index: 9999 !important;
 }
 
-/* 隐藏突兀的小箭头，保持纯粹胶囊微质感，避免实体三角与毛玻璃断层 */
+
 .el-popper[role="tooltip"] .el-popper__arrow,
 .el-popper[role="tooltip"] .el-popper__arrow::before,
 .el-tooltip__popper .el-popper__arrow,
@@ -826,7 +788,7 @@ html[data-theme="light"] .glass-popper .el-month-table td .el-month-table-cell__
   display: none !important;
 }
 
-/* 默认暗黑主题：深色半透毛玻璃 + 发丝高光边 + 亮色文字 */
+
 html:not([data-theme="light"]) .el-popper[role="tooltip"]:not(.el-select__popper):not(.el-picker__popper):not(.el-dropdown__popper):not(.el-popconfirm__popper):not(.el-cascader__popper),
 html.dark .el-popper[role="tooltip"]:not(.el-select__popper):not(.el-picker__popper):not(.el-dropdown__popper):not(.el-popconfirm__popper):not(.el-cascader__popper),
 html:not([data-theme="light"]) .el-popper.is-dark:not(.el-select__popper):not(.el-picker__popper):not(.el-dropdown__popper):not(.el-popconfirm__popper),
@@ -837,7 +799,7 @@ html.dark .el-popper.is-dark:not(.el-select__popper):not(.el-picker__popper):not
   box-shadow: 0 8px 24px -4px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
 }
 
-/* 明亮主题：干净清透白底 + 柔和边界发丝线 + 深色文字 */
+
 html[data-theme="light"] .el-popper[role="tooltip"]:not(.el-select__popper):not(.el-picker__popper):not(.el-dropdown__popper):not(.el-popconfirm__popper):not(.el-cascader__popper),
 html[data-theme="light"] .el-popper.is-dark[role="tooltip"]:not(.el-select__popper):not(.el-picker__popper):not(.el-dropdown__popper):not(.el-popconfirm__popper):not(.el-cascader__popper),
 html[data-theme="light"] .el-popper.is-light[role="tooltip"]:not(.el-select__popper):not(.el-picker__popper):not(.el-dropdown__popper):not(.el-popconfirm__popper):not(.el-cascader__popper),
@@ -848,4 +810,3 @@ html[data-theme="light"] .el-popper.is-light:not(.el-select__popper):not(.el-pic
   color: var(--text) !important;
   box-shadow: 0 10px 28px -4px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
 }
-

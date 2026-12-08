@@ -21,7 +21,7 @@ const app = useSyncStore();
 const framework = useAppStore();
 const active = computed(() => framework.activeModule === "sync" && framework.activePage === "billing");
 
-// ===== New API 站点价格源（来源 newapi：手动 > New API > 远程 > 内置）=====
+
 const naPulling = ref(false);
 const naStatus = ref<NewApiPricingStatus | null>(null);
 const naMsg = ref<{ ok: boolean; text: string } | null>(null);
@@ -45,7 +45,7 @@ async function pullNaNow() {
   naPulling.value = true;
   naMsg.value = null;
   try {
-    // 立即拉取强制跳过哈希短路（确保拿到站点最新倍率）
+
     const r = await api.pullNewApiPricing(true);
     naMsg.value = { ok: !!r.ok, text: r.message };
     if (r.ok) await Promise.all([loadPrices(), loadNaStatus(), loadUnpriced()]);
@@ -56,7 +56,7 @@ async function pullNaNow() {
   }
 }
 
-// 差异预览（只读）：勾选后按 New API 来源写入，没勾的保持原样
+
 const naPreview = reactive({
   show: false,
   loading: false,
@@ -69,7 +69,7 @@ const naCheckedItems = computed(() => {
   if (!d) return [] as NewApiPreviewItem[];
   return [...(d.additions || []), ...(d.changes || [])].filter((it) => naPreview.checked.has(it.modelId));
 });
-/** 预览里被规则过滤掉的模型总数（按次/阶梯/倍率异常），面板上提示「已跳过 N 个」 */
+
 const naSkippedCount = computed(() => {
   const s = naPreview.data?.skipped;
   if (!s) return 0;
@@ -89,7 +89,7 @@ async function pullNaPreview() {
     const r = await api.previewNewApiPricing();
     if (r.ok) {
       naPreview.data = r;
-      // 默认只勾「会真正生效」的：被手动价压制的条目勾了也没用，容易让人以为功能失效
+
       naPreview.checked = new Set(
         [...(r.additions || []), ...(r.changes || [])].filter((it) => it.willApply !== false).map((it) => it.modelId)
       );
@@ -110,8 +110,8 @@ function toggleNaCheck(id: string) {
 }
 async function applyNaPreview() {
   if (!naCheckedItems.value.length) return;
-  // checkedItems 来自 reactive 的 preview，元素是响应式 Proxy；Electron IPC 结构化克隆
-  // 不支持 Proxy（DataCloneError 且异常静默），必须映射为纯字段普通对象再传（同 applyImport 口径）
+
+
   const items = naCheckedItems.value.map((it) => ({
     providerId: null,
     modelId: it.modelId,
@@ -133,7 +133,7 @@ async function applyNaPreview() {
   }
 }
 
-// ===== 远程价格源（来源 remote：手动 > New API > 远程 > 内置） =====
+
 const remotePulling = ref(false);
 const remoteStatus = ref<(RemotePricingConfig & { lastAt: number | null; lastHash: string | null; lastModels: number | null }) | null>(null);
 const remoteMsg = ref<{ ok: boolean; text: string } | null>(null);
@@ -157,7 +157,7 @@ async function pullRemoteNow() {
   remotePulling.value = true;
   remoteMsg.value = null;
   try {
-    // 立即拉取强制跳过哈希短路（确保拿到远端最新）
+
     const r = await api.pullRemotePricing(true);
     remoteMsg.value = { ok: !!r.ok, text: r.message };
     if (r.ok) await Promise.all([loadPrices(), loadRemoteStatus()]);
@@ -169,17 +169,17 @@ async function pullRemoteNow() {
 }
 const sourceLabel: Record<string, string> = { manual: "手动", newapi: "New API", remote: "远程", builtin: "内置" };
 
-/** 来源标签样式：手动=蓝、New API=强调、远程=绿、内置=灰 */
+
 function srcPillClass(s: string) {
   return s === "manual" ? "blue" : s === "newapi" ? "src-newapi" : s === "remote" ? "ok" : "src-builtin";
 }
 
-/** 价格表里看不见的其它来源（被更高优先级盖住）：如 New API 生效时，远程价仍在表里但不单独出行 */
+
 function hiddenSources(p: PriceRow) {
   return (p.sources || []).filter((s) => s !== p.source);
 }
 
-// ===== 价格表 =====
+
 const prices = ref<PriceRow[]>([]);
 const loading = ref(true);
 const actionResult = ref<{ ok: boolean; message: string } | null>(null);
@@ -194,7 +194,7 @@ async function loadPrices() {
   try {
     prices.value = await api.getPrices();
   } catch {
-    /* 拉取失败保留旧价格表，避免恢复备份/库占用时表格突然清空 */
+
   } finally {
     loading.value = false;
   }
@@ -202,14 +202,14 @@ async function loadPrices() {
 
 const pricedCount = computed(() => prices.value.filter((p) => p.active).length);
 
-// ===== 计费设置（改动即时落盘，与设置页开关行为一致） =====
+
 async function autoSave() {
   const r = await app.save();
   if (!r.ok) flash(r);
 }
 function toggleEnabled() {
   app.config.billing.enabled = !app.config.billing.enabled;
-  // 关闭时若正停留在费用页，随入口一起隐藏，避免留下无导航入口的孤儿页面
+
   if (!app.config.billing.enabled && app.activePage === "costs") app.setPage("billing");
   autoSave();
 }
@@ -223,7 +223,7 @@ function onRateBlur() {
   autoSave();
 }
 
-// ===== 改价弹层 =====
+
 const editModal = reactive({
   show: false,
   isNew: false,
@@ -263,11 +263,11 @@ function openCreate() {
   editModal.show = true;
 }
 function dateToMs(s: string) {
-  // 日期选择器给本地时区当日零点，与记录 started_at 的本地时间口径一致
+
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || "");
   return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : Date.now();
 }
-/** 生效时间展示：0（内置默认种子）表示自最早记录起，避免显示 1970 时间戳 */
+
 function effLabel(ms: number) {
   return ms > 0 ? formatDateTime(ms) + " 起" : "全部历史";
 }
@@ -295,7 +295,7 @@ async function submitEdit() {
   }
 }
 
-// ===== 价格版本历史 =====
+
 const historyModal = reactive({ show: false, modelId: "", providerId: null as string | null, versions: [] as PriceEntry[] });
 async function openHistory(p: PriceRow) {
   historyModal.modelId = p.modelId;
@@ -311,7 +311,7 @@ async function removeModel(p: PriceRow) {
   if (r.ok) await loadPrices();
 }
 
-// ===== 未配置模型（从用量生成草稿） =====
+
 const unpriced = ref<UnpricedModel[]>([]);
 const draftRows = reactive<Record<string, { inputPerM: number; outputPerM: number; cacheReadPerM: number; currency: "CNY" | "USD"; effectiveFrom: string }>>({});
 
@@ -326,30 +326,30 @@ async function loadUnpriced() {
 }
 const draftKey = (u: UnpricedModel) => `${u.providerId}|${u.modelId}`;
 
-// ===== 模型归并（别名计费）：变体模型名 → 按已配置模型的价格计费 =====
+
 const aliases = ref<ModelAlias[]>([]);
 
 async function loadAliases() {
   aliases.value = await api.listAliases();
 }
 
-/** 模型名 → 小写关键字 token（按非字母数字切分）：sn-glm-5-3-flash → [sn, glm, 5, 3, flash] */
+
 function tokenizeModel(name: string): string[] {
   return name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 }
 
-/** 归并候选（模型级去重）：命中关键字 > 0 的已配置模型按重合度排序在前 */
+
 interface MergeCandidate {
   modelId: string;
-  hit: number; // 目标模型关键字被命中的个数
-  total: number; // 目标模型关键字总数
-  tokens: string[]; // 命中的关键字
-  source?: string; // 目标现行价格的来源（手动/远程/内置），下拉里展示供选择参考
-  exactOnly?: boolean; // 目标仅有供应商精确价（无通配价）——其它供应商记录归并后按估算价计
+  hit: number;
+  total: number;
+  tokens: string[];
+  source?: string;
+  exactOnly?: boolean;
 }
 function mergeCandidates(aliasModelId: string): MergeCandidate[] {
   const src = new Set(tokenizeModel(aliasModelId));
-  // 目标价格侧信息：来源（manual 优先展示）+ 是否「仅有」供应商精确价
+
   const meta = new Map<string, { source?: string; exact: boolean; generic: boolean }>();
   for (const p of prices.value) {
     if (!p.active) continue;
@@ -363,8 +363,8 @@ function mergeCandidates(aliasModelId: string): MergeCandidate[] {
   const missed: string[] = [];
   const seen = new Set<string>();
   for (const p of prices.value) {
-    // 排除待归并模型自身：同名价格行不构成归并目标（后端同样拒绝自归并，issue #98），
-    // 它的正确出路是把生效日期补到最早记录日（见 activePriceByModel / extendRowPriceBack）
+
+
     if (!p.active || p.modelId === aliasModelId || seen.has(p.modelId)) continue;
     seen.add(p.modelId);
     const tokens = [...new Set(tokenizeModel(p.modelId))];
@@ -373,21 +373,18 @@ function mergeCandidates(aliasModelId: string): MergeCandidate[] {
     if (hitTokens.length) hits.push({ modelId: p.modelId, hit: hitTokens.length, total: tokens.length, tokens: hitTokens, source: info?.source, exactOnly: !!(info?.exact && !info?.generic) });
     else missed.push(p.modelId);
   }
-  // 命中占比高者优先；占比相同取关键字更多的（更精确，如 glm-5.3-flash 优于 glm-5.3）
+
   hits.sort((a, b) => b.hit / b.total - a.hit / a.total || b.total - a.total || a.modelId.localeCompare(b.modelId));
   return [...hits, ...missed.sort().map((m) => ({ modelId: m, hit: 0, total: 0, tokens: [] as string[], source: meta.get(m)?.source, exactOnly: !!(meta.get(m)?.exact && !meta.get(m)?.generic) }))];
 }
 
-/** 价格表里的同名现行行（按 modelId 取首个：通配组在前、来源优先级已由 listCurrentPrices 排好）。
- *  未配置模型命中它 = 有价格但没覆盖这些记录（生效日期晚于记录，或只有其它供应商的精确价）——
- *  出口是「补生效日期」，不是归并（issue #98） */
 const activePriceByModel = computed(() => {
   const m = new Map<string, PriceRow>();
   for (const p of prices.value) if (p.active && !m.has(p.modelId)) m.set(p.modelId, p);
   return m;
 });
 
-/** 未配置行内提示文案：已有同名现行价格（未覆盖历史记录） */
+
 function priceHint(u: UnpricedModel): string {
   const p = activePriceByModel.value.get(u.modelId);
   if (!p) return "";
@@ -401,7 +398,7 @@ const mergeModal = reactive({
   tokens: 0,
   firstSeen: 0,
   candidates: [] as MergeCandidate[],
-  selfPrice: null as PriceRow | null, // 本模型的现行价格行（存在 = 应走「补生效日期」，而不是归并）
+  selfPrice: null as PriceRow | null,
   target: "",
   submitting: false,
   extending: false,
@@ -415,29 +412,26 @@ function openMerge(u: UnpricedModel) {
   mergeModal.firstSeen = u.firstSeen;
   mergeModal.candidates = mergeCandidates(u.modelId);
   mergeModal.selfPrice = activePriceByModel.value.get(u.modelId) || null;
-  // 自有现行价格时不再默认选中「最像的」其它模型：自动归并过去会改错计费口径；
-  // 正确动作是给自有价格补生效日期，归并目标需用户显式改选
+
+
   mergeModal.target = mergeModal.selfPrice ? "" : mergeModal.candidates[0]?.modelId || "";
   mergeModal.error = "";
   mergeModal.show = true;
 }
 
-/** 是否为该别名的最优推荐（命中 > 0 即有资格标注「推荐」） */
+
 const bestMerge = computed(() => {
   const c = mergeModal.candidates[0];
   return c && c.hit > 0 ? c : null;
 });
 
-/** 「补生效日期」按钮文案：现行价确实晚于最早记录才说「提前」，否则说「补录」（供应商维度未覆盖的场景） */
+
 const extendLabel = computed(() => {
   const day = dateToStr(mergeModal.firstSeen);
   const sp = mergeModal.selfPrice;
   return sp && sp.effectiveFrom <= mergeModal.firstSeen ? `按现行价格补录历史记录（${day} 起生效）` : `生效日期提前到 ${day} 并重算`;
 });
 
-/** 让 modelId 的历史记录按现行价格计费：价格段起点补到最早记录日（与草稿行「生效日期默认最早记录日」同一口径）。
- *  写通配行（providerId=null）以同时兜住「只有其它供应商精确价」的场景；沿用原行来源（remote 保持随远程源更新）。
- *  savePrice 会把同来源同维度的后续段并入这一段——数值不变，只挪生效起点，历史费用随即重算 */
 function priceHistoryBack(modelId: string, firstSeen: number, sp: PriceRow) {
   return api.savePrice({
     providerId: null,
@@ -452,7 +446,7 @@ function priceHistoryBack(modelId: string, firstSeen: number, sp: PriceRow) {
   });
 }
 
-/** 归并弹窗顶部「补生效日期」：本模型已有现行价格时的一键出口（无需归并） */
+
 async function extendPriceBack() {
   const sp = mergeModal.selfPrice;
   if (!sp || mergeModal.extending) return;
@@ -474,7 +468,7 @@ async function extendPriceBack() {
   }
 }
 
-/** 未配置行内的「补生效日期」：同上，不经过弹窗 */
+
 async function extendRowPriceBack(u: UnpricedModel) {
   const sp = activePriceByModel.value.get(u.modelId);
   if (!sp) return;
@@ -490,7 +484,7 @@ async function submitMerge() {
   try {
     const r = await api.addAlias(mergeModal.aliasModelId, mergeModal.target);
     if (r.ok) {
-      // 提示走全局 toast：弹窗随即关闭，顶部 flash 会被遮罩挡住、3.6 秒自动消失，用户会以为「没反应」
+
       ElMessage.success(r.message || "已归并");
       mergeModal.show = false;
       await Promise.all([loadPrices(), loadAliases(), loadUnpriced()]);
@@ -506,7 +500,7 @@ async function submitMerge() {
   }
 }
 
-/** 目标模型 → 归并到它的别名列表（价格表模型列下展示） */
+
 const aliasesByTarget = computed(() => {
   const m = new Map<string, ModelAlias[]>();
   for (const a of aliases.value) {
@@ -543,7 +537,7 @@ async function saveDraft(u: UnpricedModel) {
   }
 }
 
-// ===== 价格源导入 =====
+
 const importModal = reactive({
   show: false,
   source: "litellm" as "litellm" | "openrouter",
@@ -595,8 +589,8 @@ function toggleCheck(key: string) {
 }
 async function applyImport() {
   if (!checkedItems.value.length) return;
-  // checkedItems 来自 reactive 的 preview，元素是响应式 Proxy；Electron IPC 结构化克隆
-  // 不支持 Proxy（DataCloneError 且异常静默），必须映射为纯字段普通对象再传（同 saveConfig 的脱壳口径）
+
+
   const items = checkedItems.value.map((it) => ({
     providerId: it.providerId ?? null,
     modelId: it.modelId,
@@ -622,7 +616,7 @@ onMounted(async () => {
   await Promise.all([loadPrices(), loadUnpriced(), loadRemoteStatus(), loadNaStatus(), loadAliases()]);
 });
 
-// 视图常驻：同步结束（他机价格表合并 / 价格源顺带拉取）或切回本页时刷新（仅前台激活时触发）
+
 let wasRunning = app.sync.running;
 watch(() => app.sync.running, (now) => {
   if (wasRunning && !now && active.value) { loadPrices(); loadUnpriced(); loadRemoteStatus(); loadNaStatus(); loadAliases(); }
@@ -637,7 +631,7 @@ watch(active, (on) => {
   <div class="sync-page">
     <div v-if="actionResult" class="save-line" :class="{ ok: actionResult.ok }">{{ actionResult.message }}</div>
 
-    <!-- ① 计费设置：与价格源解耦，单独成卡（三个字段并排，不再挤在右栏） -->
+
     <div class="card">
       <div class="card-head">
         <h2>计费设置</h2>
@@ -670,7 +664,7 @@ watch(active, (on) => {
       <div class="bs-note">两个价格源共用这个代理（拉取走独立网络会话，不影响主窗口）</div>
     </div>
 
-    <!-- ② 价格来源：主源（New API）与备源（远程价格表）并列，顶部是生效优先级链 -->
+
     <div class="card">
       <div class="card-head">
         <h2>价格来源</h2>
@@ -689,7 +683,7 @@ watch(active, (on) => {
       </div>
 
       <div class="src-grid">
-        <!-- New API 站点（主）：按倍率换算成实际付费单价 -->
+
         <section class="src-panel primary">
           <div class="sp-head">
             <div class="sp-title">
@@ -735,7 +729,7 @@ watch(active, (on) => {
           </div>
         </section>
 
-        <!-- 远程价格表（备）：公共价格表，兜底 New API 没收录的模型 -->
+
         <section class="src-panel">
           <div class="sp-head">
             <div class="sp-title">
@@ -774,7 +768,7 @@ watch(active, (on) => {
       </div>
     </div>
 
-    <!-- 模型价格表 -->
+
     <div class="card">
       <div class="card-head">
         <h2>模型价格</h2>
@@ -850,7 +844,7 @@ watch(active, (on) => {
       </div>
     </div>
 
-    <!-- 未配置模型（从用量生成草稿） -->
+
     <div class="card" v-if="unpriced.length">
       <div class="card-head">
         <h2>未配置价格的模型</h2>
@@ -891,7 +885,7 @@ watch(active, (on) => {
       </div>
     </div>
 
-    <!-- 计费口径 -->
+
     <div class="card footnote-card">
       <div class="formula-line">
         单条记录费用 = <code>净输入 × 输入价</code> + <code>缓存命中 × 缓存读价</code> + <code>缓存写入 × 缓存写价</code> + <code>(输出 + 推理) × 输出价</code>
@@ -921,10 +915,6 @@ watch(active, (on) => {
       </div>
     </div>
 
-    <!-- 改价 / 新增 弹层。Teleport 到 body 后就没有 .sync-scope 祖先了，
-         而 .overlay / .modal 的定位与显隐全部写在 sync.css 的 .sync-scope 作用域下，
-         漏掉这个类不只是"不好看"：.modal 会退回 static，变成一个常驻 body 文档流里的普通块，
-         给整个文档凭空加几百像素高度，外壳从此可被滚动/推走。改价与历史两个 Teleport 都要带上它 -->
     <Teleport to="body">
       <div class="overlay sync-scope" :class="{ show: editModal.show }" @click="editModal.show = false"></div>
       <div class="modal price-modal sync-scope" :class="{ show: editModal.show }">
@@ -974,7 +964,7 @@ watch(active, (on) => {
       </div>
     </Teleport>
 
-    <!-- 价格历史抽屉 -->
+
     <Teleport to="body">
       <div class="overlay sync-scope" :class="{ show: historyModal.show }" @click="historyModal.show = false"></div>
       <div class="drawer-panel" :class="{ show: historyModal.show }">
@@ -1001,7 +991,7 @@ watch(active, (on) => {
       </div>
     </Teleport>
 
-    <!-- New API 差异预览：只读拉取站点价，与本地现行价逐项比对，勾选后才写入 -->
+
     <el-dialog v-model="naPreview.show" class="settings-dialog sync-scope" width="640px" align-center append-to-body>
       <template #header>
         <div>
@@ -1075,9 +1065,6 @@ watch(active, (on) => {
       </div>
     </el-dialog>
 
-    <!-- 导入面板：与全局设置弹窗同一套 el-dialog 玻璃样式（settings-dialog）。
-         class 里的 sync-scope 必须保留：弹窗内容用的 .m-hint / .form-field / .f-input / .tabs / .btn-cta
-         全部写在 sync.css 的 .sync-scope 作用域下，Teleport 到 body 后漏掉它这些样式会整体失效 -->
     <el-dialog v-model="importModal.show" class="settings-dialog sync-scope" width="560px" align-center append-to-body>
       <template #header>
         <div>
@@ -1135,7 +1122,7 @@ watch(active, (on) => {
       </div>
     </el-dialog>
 
-    <!-- 归并弹窗：与设置弹窗同款 el-dialog；候选按关键字重合度排序，最优者默认选中 -->
+
     <el-dialog v-model="mergeModal.show" class="settings-dialog sync-scope" width="480px" align-center append-to-body>
       <template #header>
         <div>
@@ -1143,7 +1130,7 @@ watch(active, (on) => {
           <div class="sd-sub mono">{{ mergeModal.aliasModelId }} · {{ formatInteger(mergeModal.records) }} 条记录 · {{ formatToken(mergeModal.tokens) }} tokens</div>
         </div>
       </template>
-      <!-- 本模型在价格表里已有现行价格：正确出口是补生效日期（归并只用于渠道变体名），置顶为主动作 -->
+
       <div v-if="mergeModal.selfPrice" class="self-price-box">
         <p class="sp-line">
           本模型在价格表里已有现行价格：<b>{{ sourceLabel[mergeModal.selfPrice.source] || mergeModal.selfPrice.source }}</b>
@@ -1185,8 +1172,8 @@ watch(active, (on) => {
 
 <style scoped>
 .billing-form { padding: 4px 0 2px; }
-/* 计费设置：三字段并排（币种 / 汇率 / 代理）。
-   特异性要压过 sync.css 里的 .sync-scope .form-grid（0,2,0）与它的窄屏覆盖，否则三列不生效 */
+
+
 .sync-scope .form-grid.billing-form-3 { grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.8fr) minmax(0, 1.4fr); }
 @media (max-width: 1080px) {
   .sync-scope .form-grid.billing-form-3 { grid-template-columns: 1fr 1fr; }
@@ -1197,14 +1184,14 @@ watch(active, (on) => {
 }
 .bs-note { border-top: 1px solid var(--border); padding-top: 12px; font-size: 11.5px; color: var(--text-3); line-height: 1.6; }
 
-/* 价格来源：顶部优先级链 */
+
 .src-chain { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px 14px; margin-bottom: 14px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; }
 .chain-pill { font-size: 11.5px; padding: 2px 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: var(--text-2); white-space: nowrap; }
 .chain-pill.accent { background: var(--accent-soft); border-color: var(--accent-soft-2); color: var(--accent-strong); font-weight: 600; }
 .chain-arrow { color: var(--text-3); font-size: 12px; }
 .chain-note { font-size: 11.5px; color: var(--text-3); margin-left: auto; }
 
-/* 价格来源：主备两列（New API 主 / 远程价格表备） */
+
 .src-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
 @media (max-width: 1080px) { .src-grid { grid-template-columns: 1fr; } }
 .src-panel { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; background: var(--surface); }
@@ -1220,11 +1207,11 @@ watch(active, (on) => {
 .sp-status.err { color: var(--err); }
 .sp-actions { display: flex; gap: 8px; margin-top: 10px; }
 
-/* 价格表：被更高优先级盖住的来源提示 */
+
 .ver-sub { font-size: 11px; color: var(--text-3); margin-top: 2px; }
 .pill.src-newapi { color: var(--accent-strong); background: var(--accent-soft); border: 1px solid var(--accent-soft-2); }
 
-/* New API 差异预览 */
+
 .na-sum { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .na-chip { font-size: 11.5px; padding: 2px 10px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); }
 .na-chip.add { color: var(--ok); background: rgba(5, 150, 105, 0.1); }
@@ -1237,14 +1224,14 @@ watch(active, (on) => {
 th.op-cell { text-align: center; white-space: nowrap; }
 td.op-cell { text-align: right; white-space: nowrap; }
 .op-cell .btn-link + .btn-link { margin-left: 2px; }
-/* 保存结果提示：标题行已去除，改为卡片上方的独立反馈行 */
+
 .save-line { font-size: 12px; color: var(--err); margin-bottom: 14px; }
 .save-line.ok { color: var(--ok); }
-/* 归并弹窗内错误行：失败时留在弹窗里（全局 toast 3 秒消失，红字停留供重试时对照） */
+
 .m-error { font-size: 12px; color: var(--err); margin: 10px 0 0; line-height: 1.6; }
-/* 未配置行内提示：已有同名现行价格、未覆盖历史记录——出口是补生效日期而非归并 */
+
 .u-note { font-size: 11px; color: var(--text-3); font-weight: 400; margin-top: 2px; line-height: 1.5; }
-/* 归并弹窗的「补生效日期」提示块（本模型已有现行价格时置顶） */
+
 .self-price-box { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); padding: 10px 12px; margin-bottom: 12px; }
 .self-price-box .sp-line { font-size: 12.5px; color: var(--text-2); line-height: 1.6; margin-bottom: 4px; }
 .self-price-box .sp-line b { color: var(--text); }
@@ -1267,12 +1254,12 @@ td.op-cell { text-align: right; white-space: nowrap; }
 .cal-item b { color: var(--text); }
 .m-sub { font-size: 12px; color: var(--text-3); font-weight: 500; margin-left: 8px; }
 .price-modal { width: min(560px, 92vw); }
-/* 导入弹窗与全局设置弹窗同款 el-dialog：标题/副标题/宽度上限同值（源自 SettingsDialog） */
+
 .sd-title { font-size: 15px; font-weight: 700; }
 .sd-sub { font-size: 11px; color: var(--text-3); margin-top: 2px; }
 .settings-dialog { max-width: calc(100vw - 48px); }
 .settings-dialog :deep(.el-dialog__body) { padding: 14px 16px 16px; }
-/* 价格表模型名下方的归并别名行 */
+
 .alias-line { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-3); margin-top: 2px; }
 .alias-line .alias-del { border: none; background: none; color: var(--text-3); cursor: pointer; font-size: 13px; line-height: 1; padding: 0 2px; border-radius: 4px; }
 .alias-line .alias-del:hover { color: var(--err); }

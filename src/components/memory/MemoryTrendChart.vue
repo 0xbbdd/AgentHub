@@ -14,9 +14,7 @@
   https://github.com/0xbbdd/AgentHub
   本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
 -->
-<!-- 记忆中枢 · 增长趋势：与「用量统计」的用量趋势同一套观感（ECharts 渐变面积折线 + 毛玻璃悬停看板 +
-     区间分段筛选），区间档位与文案也与用量趋势一致。逐日序列由父级按区间取数并把空缺日补 0 后传入——
-     图上的零点与左上角合计始终是同一份数据，不会各算各的。 -->
+
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { graphic, init, type ECharts } from "../../utils/echarts";
@@ -25,9 +23,9 @@ import { formatInteger } from "../../composables/useFormat";
 import { glassTooltip, tooltipCard, markerColor, type TooltipParam } from "../../utils/chart-tooltip";
 
 const props = defineProps<{
-  /** 区间内已补齐的逐日序列（day 为 YYYY-MM-DD，无记录的日子 count=0）；长度即区间天数 */
+
   data: { day: string; count: number }[];
-  /** 当前区间天数，取 ranges 的 key */
+
   range: number;
 }>();
 const emit = defineEmits<{ (e: "change-range", days: number): void }>();
@@ -36,7 +34,7 @@ const ui = useAppStore();
 const el = ref<HTMLDivElement | null>(null);
 let chart: ECharts | null = null;
 
-// 与「用量统计」用量趋势同一套档位：label 给按钮，word 给左上角合计的小字
+
 const ranges = [
   { key: 7, label: "近七天", word: "近七天" },
   { key: 30, label: "月", word: "近 30 天" },
@@ -84,10 +82,10 @@ function render() {
     },
     yAxis: {
       type: "value",
-      // 一天就几条：不给 minInterval 会分出 0.5 条这种刻度
+
       minInterval: 1,
       min: 0,
-      // 顶格贴边难看：纵轴上限在数据峰值上方多留 15%（至少 +1，全 0 时给 4 格）
+
       max: (() => {
         const peak = Math.max(0, ...dataset.map((d) => d.count));
         return peak <= 0 ? 4 : Math.ceil(peak * 1.15);
@@ -116,8 +114,8 @@ function render() {
 }
 
 let resizeObserver: ResizeObserver | null = null;
-/** 卸载标记：echarts.init 在 nextTick 里才执行，卸载若发生在此之前，
- *  会 init 出一个永远不会被 dispose 的实例（泄漏）——用标记挡住。 */
+
+
 let disposed = false;
 
 function onResize() {
@@ -131,7 +129,7 @@ onMounted(() => {
     chart = init(el.value);
     render();
 
-    // 记忆页是 v-show 保活的隐藏页：容器在切回本页时由 0 变宽，靠 ResizeObserver 补一次 resize
+
     resizeObserver = new ResizeObserver(() => {
       chart?.resize();
     });

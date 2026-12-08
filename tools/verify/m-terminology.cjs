@@ -8,10 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-/**
- * 记忆中枢 · 术语降噪与白话文案静态扫描
- * 纯 Node.js，零 GUI
- */
+
 "use strict";
 
 const fs = require("fs");
@@ -56,8 +53,6 @@ function runCheck(isAssert = false) {
     ...getAllFiles(path.join(ROOT, "src/components/memory")),
   ];
 
-  // 1. 检查禁止裸露在 UI 模板文字中的晦涩底层词汇（排除注释与代码变量）
-  // 检查在 template 区域内的出现
   const forbiddenTerms = [
     { term: "bigram", name: "二元切分/分词" },
     { term: "tombstone", name: "墓碑/已删除标记" },
@@ -68,11 +63,11 @@ function runCheck(isAssert = false) {
     const hitLocations = [];
     for (const file of memoryVueFiles) {
       const content = fs.readFileSync(file, "utf8");
-      // 提取 template 区域
+
       const tmplMatch = content.match(/<template>([\s\S]*?)<\/template>/);
       if (!tmplMatch) continue;
       const tmpl = tmplMatch[1];
-      // 排除 class 或属性中的词，只检测展示文字
+
       const regex = new RegExp(`>([^<]*?${item.term}[^<]*?)<`, "gi");
       let m;
       while ((m = regex.exec(tmpl)) !== null) {
@@ -87,7 +82,7 @@ function runCheck(isAssert = false) {
     );
   }
 
-  // 2. 检查关键组件的 MemHelp 解释气泡覆盖（确保不再看不懂）
+
   const drawerFile = path.join(ROOT, "src/components/memory/MemoryDetailDrawer.vue");
   if (fs.existsSync(drawerFile)) {
     const drawerContent = fs.readFileSync(drawerFile, "utf8");

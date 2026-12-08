@@ -2,9 +2,6 @@
    Copyright (c) 2026 沐晖 (HUIdada1)
    https://github.com/0xbbdd/AgentHub
    本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。 */
-/* ===== 记忆中枢模块样式（命名空间即 mem- 前缀：规则为全局裸类，靠前缀约定与其它模块隔离；
-   新模块起名请避开 mem- 前缀，勿在本文件外复用这些类名）=====
-   设计刻度沿用框架 token：圆角 --r-md/--r-lg、控件高度 --ctl-h、间距 --gap-block；主色 --accent。 */
 
 .memory-scope {
   --mem-card: var(--panel);
@@ -17,8 +14,6 @@
   min-width: 0;
 }
 
-/* 页面壳：视图根元素同时带框架 .page（高度撑满 + 纵向滚动），这里只补页面留白。
-   抽屉/配置页里的 .memory-scope 不带 .page，不受影响。 */
 .memory-scope.page {
   padding: 18px var(--pad-page-x) 26px;
 }
@@ -29,13 +24,11 @@
   .memory-scope.page { padding: 10px 16px 16px; }
 }
 
-/* 记忆中枢的配置页（复用框架 .cfg-sec 版式）：纵向节奏交回 .memory-scope 的 gap，
-   避免 .cfg-sec > * + * 的 margin 与 gap 叠加成双倍间距 */
 .memory-scope.cfg-sec { gap: var(--gap-block); }
 .memory-scope.cfg-sec > * + * { margin-top: 0; }
 .memory-scope.cfg-sec .cfg-subtabs { gap: 6px; flex-wrap: wrap; }
 
-/* ---- 页面头部：单行工具栏（页面名由顶部 tab 条承担，这里只留状态与操作） ---- */
+
 .mem-head {
   display: flex;
   align-items: center;
@@ -63,9 +56,6 @@
 }
 .mem-head-actions .el-input__inner { min-width: 150px; }
 
-/* ---- 卡片：液态玻璃（与「用量统计」的 .card 同一套 token 与观感）----
-   顶层卡片（mem-card / mem-kpi / mem-tile / mem-toolbar）走玻璃；嵌套在卡片里的次级卡降级为
-   半透明实底（避免多层 backdrop-filter 叠加拖慢合成），仍靠 ::after 保留悬停聚光。 */
 .mem-card,
 .mem-kpi,
 .mem-tile,
@@ -80,14 +70,12 @@
   transition: border-color 0.2s var(--ease), box-shadow 0.2s var(--ease), background 0.3s var(--ease);
 }
 .mem-card { padding: 16px 18px; min-width: 0; }
-/* 需要撑满所在网格行高的卡片（趋势图/实时流）：内容纵向铺开，滚动区吃掉剩余高度
-   （上限仍是 .mem-scroll 的 460px，否则一列卡片会把整行撑得极高），
-   卡片高度始终跟随网格行，不会反过来把页面顶出窗口 */
+
 .mem-card-fill { display: flex; flex-direction: column; }
 .mem-card-fill > .mem-scroll { flex: 1 1 auto; min-height: 0; }
 .mem-card:hover,
 .mem-tile:hover { border-color: var(--line-strong); }
-/* 嵌套卡片（卡片套卡片、任务卡里的次级卡）：压成半透明实底，避免多层 backdrop-filter */
+
 .mem-card .mem-card,
 .mem-card .mem-tile,
 .mem-tile .mem-card {
@@ -103,7 +91,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  /* 标题行里现在会塞区间筛选（卡片窄时让它整体换到第二行，不把标题挤没） */
+
   flex-wrap: wrap;
   margin-bottom: 10px;
   font-size: 13.5px;
@@ -115,19 +103,12 @@
   color: var(--text-3);
   font-weight: 400;
 }
-/* 标题行里的行内小问号必须紧贴标题文字：.mem-card-title 是 space-between，若问号是独立子项
-   就会被推到卡片最右侧、离标题很远。给它一个 auto 右边距——自动外边距优先于 justify-content，
-   于是「标题 + 问号」整体靠左，后面的状态/操作才被推到右边。
-   标题行本身有 10px 列距，再叠上 .mem-qa 自带的 4px 会拉开 14px，这里回退掉，留 6px 的贴身间距。 */
+
 .mem-card-title > .mem-qa {
   margin-left: -4px;
   margin-right: auto;
 }
-/* 双列分组卡（自动化总控：左列状态 / 右列闸门设置）。
-   做法：外层是一条 4 列网格（标签|值|标签|值），每组的 .mem-kv 用 row 方向的 subgrid 横跨全部行、
-   列方向占前两列或后两列 —— 两组各占一半宽度，但共用同一批行轨道，所以左右两列的行严格对齐
-   （各列各自成网格时，一列的值换行会把另一列的节奏顶歪）。
-   窄窗口退回一列：两组恢复成常规 k/v 网格，纵向叠起来。 */
+
 .mem-two-col {
   display: grid;
   grid-template-columns: minmax(88px, 150px) minmax(0, 1fr) minmax(88px, 150px) minmax(0, 1fr);
@@ -139,7 +120,7 @@
   display: grid;
   grid-template-columns: subgrid;
   grid-template-rows: subgrid;
-  /* 横跨全部行轨道但不占位（只借行高），实际内容从第 1 行往下排 */
+
   grid-row: 1 / -1;
 }
 .mem-two-col > .mem-kv:first-child { grid-column: 1 / 3; }
@@ -159,15 +140,13 @@
   .mem-two-col > .mem-kv + .mem-kv { margin-top: 8px; }
 }
 
-/* ---- 栅格：按窗口宽度定档（不用 auto-fit：它能塞几个塞几个，末行常剩孤卡）----
-   默认窗口 1280 时主区约 980px，六列装不下（6×160+5×12=1020），故 1440 以下六列降为三列。 */
 .mem-grid { display: grid; gap: 12px; min-width: 0; }
 .mem-grid-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .mem-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .mem-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .mem-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-/* 2:1 分栏（左列图表 / 右列列表）：左列图表定高 --mem-panel-h，右列同类列表以它封顶，
-   两卡在列表够长时天然齐平；改图表高度只改这一个值 */
+
+
 .mem-split-2-1 { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; --mem-panel-h: 300px; }
 @media (max-width: 1440px) {
   .mem-grid-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -181,8 +160,6 @@
   .mem-grid { gap: 10px; }
 }
 
-/* 仪表盘顶部四张 KPI：恒定一行摆满（记忆总数 / 已连通 Agent / 今日新增 / 待确认）；
-   窄窗口按 2 列降档，而不是靠 auto-fit 自己决定塞几张 */
 .mem-grid-kpi { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .mem-grid-kpi .mem-kpi { padding: 10px 12px; gap: 2px; }
 .mem-grid-kpi .mem-kpi .k-label { font-size: 10.5px; }
@@ -191,9 +168,7 @@
 @media (max-width: 1180px) {
   .mem-grid-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-/* （原 880px 处还有一条完全相同的 mem-grid-kpi 两列规则，已删除：与 1180px 那条逐字重复） */
 
-/* ---- KPI（玻璃面来自上面的 .mem-kpi 组）---- */
 .mem-kpi {
   padding: 12px 14px;
   display: flex;
@@ -217,7 +192,7 @@
 }
 .mem-kpi.is-warn .k-value { color: var(--warn); }
 
-/* ---- 工具条（玻璃面来自上面的 .mem-toolbar 组） ---- */
+
 .mem-toolbar {
   display: flex;
   align-items: center;
@@ -228,15 +203,15 @@
 }
 .mem-toolbar .mem-grow { flex: 1 1 260px; min-width: 180px; }
 .mem-toolbar .mem-count { font-size: 11px; color: var(--text-3); white-space: nowrap; margin-left: auto; }
-/* 筛选行常显（记忆浏览）：没有展开/收起按钮，一行内自适应换行；搜索框吃掉剩余宽度，
-   其余控件保持固定宽度不被压扁，窄窗口整体换行而不是互相挤 */
+
+
 .mem-filter-bar { align-items: center; }
 .mem-filter-bar .mem-grow { flex: 1 1 300px; min-width: 220px; }
 .mem-filter-bar .f-el-select { flex: 0 0 auto; }
 .mem-filter-bar .mem-chip:disabled { opacity: 0.45; cursor: not-allowed; }
 .mem-filter-bar .mem-chip:disabled:hover { border-color: var(--mem-line-strong); color: var(--text-2); }
 
-/* ---- 标签 / 徽标 ---- */
+
 .mem-chip {
   display: inline-flex;
   align-items: center;
@@ -267,7 +242,7 @@
 .mem-dot.warn { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-dim); }
 .mem-dot.bad { background: var(--danger); box-shadow: 0 0 0 3px var(--danger-dim); }
 
-/* ---- 记忆卡片（列表项：轻量玻璃面，不加模糊，避免长列表的合成开销） ---- */
+
 .mem-item {
   border: 1px solid var(--glass-bd);
   border-radius: var(--r-md);
@@ -286,18 +261,16 @@
 .mem-item .mi-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11px; color: var(--text-3); }
 .mem-item.is-superseded { opacity: 0.72; }
 
-/* ---- 列表滚动容器 ---- */
+
 .mem-scroll { max-height: 460px; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
 .mem-scroll::-webkit-scrollbar { width: 8px; }
-/* 矮滚动盒：卡片内定高滚动（Agent 连接状态这类后续还会变长的列表，满了就滚，卡片不再跟着长高） */
+
 .mem-scroll-sm { max-height: 260px; }
-/* 按内容收高的卡片：不被同一网格行里更高的卡片（左侧趋势图）拉伸行高。
-   被拉伸时自身内容比行高矮，卡片底部就会留一块空白。列表长度仍以 --mem-panel-h 封顶，
-   于是列表够长时与左列图表等高、天然齐平，列表短时卡片收高也不留白 */
+
 .mem-card-hug { align-self: start; }
 .mem-card-hug > .mem-scroll-sm { max-height: var(--mem-panel-h, 300px); }
-/* 定「几行」高的滚动盒（仪表盘实时记忆流）：行高写死，可见高度 = 行数 × (行高 + 行距) − 行距，
-   超出在卡内上下滚动。行高统一后条数再多页面也不会被顶长，卡片与右侧「系统健康」保持齐平 */
+
+
 .mem-scroll-rows-5 {
   --mem-stream-row: 56px;
   max-height: calc(5 * (var(--mem-stream-row) + 8px) - 8px);
@@ -308,12 +281,9 @@
   flex: 0 0 auto;
   justify-content: center;
 }
-/* 卡片撑满网格行高时，定高列表不再参与拉伸（剩余空间留在卡片底部） */
+
 .mem-card-fill > .mem-scroll-rows-5 { flex: 0 0 auto; }
 
-/* ---- 视图切换：左右滑动的分段控件（列表 / 热力图 / 回收站）----
-   等宽列 + 绝对定位滑块；列数走 --sw-n（默认 2，.is-3 为三列），
-   位移量 = 一列宽 + 1 个间隙 × 第几项（--sw-i 由模板内联给出） */
 .mem-switch {
   --sw-n: 2;
   position: relative;
@@ -358,7 +328,7 @@
 }
 .mem-switch .sw-item:hover { color: var(--text); }
 .mem-switch .sw-item.active { color: var(--accent-strong); font-weight: 600; }
-/* 分段项上的待处理红点：右上角一枚小圆点（有东西等你处理才出现） */
+
 .mem-switch .sw-dot {
   position: absolute;
   top: 4px;
@@ -368,14 +338,14 @@
   border-radius: 50%;
   background: var(--danger);
 }
-/* 分段项上的计数（收件箱三个队列各有多少条） */
+
 .mem-switch .sw-n {
   margin-left: 4px;
   font-size: 10px;
   opacity: 0.75;
   font-variant-numeric: tabular-nums;
 }
-/* ---- 区间分段筛选（趋势图用；与「用量统计」的 .tabs 同款观感，只是类名带 mem- 前缀）---- */
+
 .mem-tabs {
   display: flex;
   gap: 2px;
@@ -402,11 +372,11 @@
 .mem-tab:hover { color: var(--text); }
 .mem-tab.active { background: var(--accent-dim); color: var(--accent-strong); font-weight: 600; }
 
-/* ---- 折线图容器（ECharts 自绘，高度与「用量统计」的 .chart 齐平）---- */
+
 .mem-chart-wrap { width: 100%; min-width: 0; }
 .mem-chart { width: 100%; height: var(--mem-panel-h, 300px); }
 
-/* 视图面板入场：往切换方向那一侧滑进来（滑块滑到右＝新面板从右侧进） */
+
 @media (prefers-reduced-motion: no-preference) {
   .memory-scope .mem-view.from-right { animation: memViewInRight 0.3s var(--ease) both; }
   .memory-scope .mem-view.from-left { animation: memViewInLeft 0.3s var(--ease) both; }
@@ -420,19 +390,16 @@
   }
 }
 
-/* ---- 表格：宽表在窄容器里横向滚动，不再把卡片撑破 ---- */
+
 .mem-table-wrap { overflow-x: auto; min-width: 0; max-width: 100%; }
 .mem-table th { text-align: center; padding: 6px 8px; border-bottom: 1px solid var(--mem-line); vertical-align: middle; color: var(--text-3); font-weight: 500; font-size: 11px; white-space: nowrap; }
 .mem-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--mem-line); vertical-align: middle; min-width: 0; }
 .mem-table td.num { font-variant-numeric: tabular-nums; text-align: right; }
 .mem-table tr:last-child td { border-bottom: none; }
 
-/* 定高滚动表格（与「用量统计」明细页同款）：只有内容区滚，表头粘顶不随内容走。
-   表头底色用面板实色——卡片是半透明玻璃，透明表头会被滚上来的行透出来；
-   border-collapse 下 sticky 的边框会被行盖住，分隔线改用 inset 阴影画 */
 .mem-table-scroll { max-height: min(480px, 62vh); overflow: auto; }
 .mem-table-scroll.is-short { max-height: min(300px, 46vh); }
-/* 行内 ⋯ 菜单（收藏/置顶/复制路径/删除）：触发器在表格单元格里不要撑高行 */
+
 .mem-table td.actions .el-dropdown { line-height: 1; }
 .mem-table td.actions { white-space: nowrap; }
 .mem-table-scroll .mem-table thead th {
@@ -443,7 +410,7 @@
   box-shadow: inset 0 -1px 0 var(--mem-line);
 }
 
-/* 记忆浏览的列表：整行可点（进详情抽屉），悬停给底色，行内只留 4 个高频动作开关 */
+
 .mem-table-list tbody tr { cursor: pointer; transition: background 0.12s var(--ease); }
 .mem-table-list tbody tr:hover { background: var(--accent-dim); }
 .mem-table-list tbody tr.is-new { background: var(--accent-dim); }
@@ -452,12 +419,9 @@
 .mem-table-list .t-title { display: block; max-width: 380px; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--text); }
 .mem-table-list .t-title:hover { color: var(--accent); }
 .mem-table-list .t-tags { display: block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); }
-/* 可点的筛选列（项目 / Agent）：点一下把该列的值填进左侧筛选 */
+
 .mem-table-list td.t-link:hover { color: var(--accent); text-decoration: underline; }
 
-/* 记忆浏览主表（用全局 .table 规范）的标题/项目列限宽 + 省略号：
-   长标题此前会把整行撑到横向滚动条，一屏看不到几列；悬停提示已能看全文，列表只需可扫读。
-   限宽做在单元格内的 span 上（不改 table-layout：八列定宽会牵连其它列的既有版式） */
 .browse-table .t-title {
   display: inline-block;
   max-width: 380px;
@@ -475,13 +439,10 @@
   vertical-align: bottom;
 }
 
-/* ---- 分页（与「用量统计」明细页同款：右侧一行「共 N 条 · 第 x / y 页」+ 上下页） ---- */
+
 .mem-pager { display: flex; align-items: center; gap: 10px; margin-top: 12px; justify-content: flex-end; }
 .mem-pager .pg-info { font-size: 12px; color: var(--text-3); }
 
-/* ---- 全年记录热力图（记忆浏览 · 热力图视图）----
-   与「用量统计」的全年用量热力图同一套写法：GitHub 式周列布局、月份标尺、
-   悬停毛玻璃看板、今日格子脉冲、右侧色阶图例；刻度同一套（12px 格 / 4px 列距 / 5px 行距）。 */
 .mem-heat-scroll { overflow-x: auto; padding-bottom: 6px; }
 .mem-heat-scroll::-webkit-scrollbar { height: 5px; }
 .mem-heat-scroll::-webkit-scrollbar-thumb { background: var(--accent-line); border-radius: var(--r-pill); }
@@ -503,9 +464,9 @@
 }
 .mem-heat-cell.is-empty { background: transparent !important; cursor: default; pointer-events: none; }
 .mem-heat-cell:hover { transform: scale(1.35); box-shadow: 0 0 6px var(--accent); z-index: 5; }
-/* 今日格子：光晕脉冲，一眼找到"现在" */
+
 .mem-heat-cell.is-today { animation: memTodayPulse 2.2s ease-in-out infinite; }
-/* 已选中（下方当日清单对应的那天）：常亮描边 */
+
 .mem-heat-cell.is-picked { box-shadow: 0 0 0 1.5px var(--accent); }
 @keyframes memCellIn {
   from { opacity: 0; transform: scale(0.6); }
@@ -518,8 +479,8 @@
 .mem-heat-legend { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 11px; color: var(--text-3); justify-content: flex-end; }
 .mem-heat-legend .cells { display: flex; gap: 2px; }
 .mem-heat-legend .cells i { width: 11px; height: 11px; border-radius: 3px; }
-/* 悬停看板：Teleport 到 body（无 .memory-scope 祖先），故这条规则不带作用域前缀，
-   与 sync.css 的 .heat-tip 同样处理；类名 mem- 前缀保证不与其它模块串味 */
+
+
 .mem-heat-tip {
   position: fixed;
   z-index: 3000;
@@ -542,10 +503,10 @@
 .mem-heat-tip .mh-date { font-size: 11px; color: var(--text-2); }
 .mem-heat-tip .mh-sep { width: 1px; height: 12px; background: var(--line); flex-shrink: 0; }
 .mem-heat-tip .mh-val { font-weight: 650; color: var(--accent-strong); }
-/* 当日清单（点热力图某天后在下方展开） */
+
 .mem-day-split { margin-top: 12px; border-top: 1px dashed var(--mem-line); padding-top: 10px; }
 
-/* ---- 代码/路径 ---- */
+
 .mem-mono {
   font-family: var(--font-code);
   font-size: 11px;
@@ -573,9 +534,6 @@
   margin: 0;
 }
 
-/* ---- 详情抽屉（本模块自带，含演化链/相关记忆等富内容）----
-   抽屉是"贴着边缘的详情面"，交互上与弹窗不同（不居中、不阻塞全屏），故不改成弹窗；
-   但表面材质与遮罩跟弹窗保持一套：同玻璃底 + 同遮罩模糊，视觉上仍是一个体系。 */
 .mem-drawer-mask {
   position: fixed;
   inset: 0;
@@ -610,13 +568,6 @@
 .mem-drawer-body { padding: 14px 18px; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
 .mem-drawer-foot { display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--mem-line); flex-wrap: wrap; }
 
-/* ---- 自绘弹窗（供应商编辑 / 网关详情 / 测试结果等历史页面）----
-   观感不再由这里定义：.mem-modal / .mem-modal-head / .mem-modal-mask 已并入 element.css 的
-   .el-dialog / .el-dialog__header / .el-overlay 规则组，与最外侧「设置」弹窗共用同一条样式
-   （同一份玻璃底、圆角、发丝边、遮罩模糊），改一处两边一起变。
-   这里只保留仍在使用的 .mem-modal 定位/开合与 .mem-modal-body 内边距；
-   已迁移完成的 .mem-modal-mask / .mem-modal-head / .mem-modal-foot / .mem-modal-lg 属死规则，已删除。
-   新弹窗请用 components/memory/MemDialog.vue，不要再新增自绘弹窗。 */
 .mem-modal {
   position: fixed;
   top: 50%;
@@ -634,19 +585,11 @@
 .mem-modal.show { transform: translate(-50%, -50%) scale(1); opacity: 1; pointer-events: auto; }
 .mem-modal-body { padding: 16px 18px 20px; overflow: auto; display: flex; flex-direction: column; gap: 12px; color: var(--text-2); }
 
-/* ✕ 在抽屉头里是 flex 行的普通成员（抽屉头不是弹窗头，没有给它留 32px 的右内距），
-   故把共用规则里的绝对定位还原成静态，只借用它的幽灵按钮外观 */
 .mem-drawer-head .mem-dlg-close {
   position: static;
   flex: 0 0 auto;
 }
 
-/* ---- 标准弹窗（MemDialog / MemProgressDialog）----
-   外观全部继承 element.css 的 .el-dialog（与「设置」弹窗同款），这里只补标题排版、
-   底部按钮行与进度弹窗内部的行式。两处的类名都带 md-/mpd- 前缀，不与别处串味。 */
-/* MemDialog 是 append-to-body：弹窗 DOM 挂在 body 下，脱离 .memory-scope 作用域，
-   mem-* 变量不会继承进来 —— 弹窗里的 .mem-chip / 分隔线会静默丢边框与底色。
-   这里按根级变量补一份，弹窗内可以照常用 --mem-line / --mem-soft。 */
 .el-dialog.mem-dialog {
   --mem-card: var(--panel);
   --mem-line: var(--line);
@@ -665,8 +608,8 @@
 .el-dialog.mem-dialog .el-dialog__body {
   padding: 14px 18px 14px;
 }
-/* 底部操作带：与头部那条分隔线对称，弹窗读起来是"标题 / 内容 / 操作"三段。
-   Element 自己给 footer 的 padding-top 会跟这里的间距叠成一大段空白，故清零后由本规则统一给。 */
+
+
 .el-dialog.mem-dialog .el-dialog__footer { padding: 0; }
 .el-dialog.mem-dialog .md-foot {
   display: flex;
@@ -679,7 +622,7 @@
   border-top: 1px solid var(--line);
 }
 
-/* 进度弹窗内部：结论行（转圈/结果 + 阶段 + 已用时长）→ 进度条 → 数字 → 阶段详情 → 计数 */
+
 .mpd { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .mpd-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .mpd-phase { font-size: 12.5px; font-weight: 600; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -687,7 +630,7 @@
 .mpd-ico { font-size: 12px; font-weight: 700; flex: 0 0 auto; }
 .mpd-ico.ok { color: var(--accent-strong); }
 .mpd-ico.bad { color: var(--danger); }
-/* 转圈：与 btn-cta 同一套"进行中"语义，动效关闭时由 global.css 白名单保留 */
+
 .mpd-spin {
   width: 13px;
   height: 13px;
@@ -709,7 +652,7 @@
   border: 1px solid var(--mem-line);
   overflow-wrap: anywhere;
 }
-/* 无总量时的"不确定进度"：一段横条来回扫，明确表示"在做但说不出还剩多少" */
+
 .mem-progress.is-busy > i {
   width: 38% !important;
   transition: none;
@@ -720,7 +663,7 @@
   100% { transform: translateX(264%); }
 }
 
-/* ---- 拖拽排序 ---- */
+
 .mem-draggable { cursor: grab; }
 .mem-draggable.is-dragging { opacity: 0.45; }
 .mem-drag-handle { color: var(--text-3); cursor: grab; user-select: none; }
@@ -734,7 +677,7 @@
   .mem-kv .k { margin-top: 6px; }
 }
 
-/* ---- 时间线（演化链） ---- */
+
 .mem-chain { display: flex; flex-direction: column; gap: 6px; }
 .mem-chain-node {
   display: flex;
@@ -751,11 +694,11 @@
 .mem-chain-node .n-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .mem-chain-node .n-title:hover { color: var(--accent); }
 
-/* ---- 进度条 ---- */
+
 .mem-progress { height: 6px; border-radius: var(--r-pill); background: var(--mem-soft); overflow: hidden; }
 .mem-progress > i { display: block; height: 100%; background: linear-gradient(90deg, var(--cta-1), var(--cta-2)); transition: width 0.25s var(--ease); }
 
-/* ---- 任务/供应商卡（玻璃面来自上面的 .mem-tile 组） ---- */
+
 .mem-tile {
   padding: 12px 14px;
   display: flex;
@@ -766,16 +709,16 @@
 .mem-tile-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mem-tile-head .t-name { font-size: 13px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mem-tile .t-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--text-3); }
-/* 左标签不参与压缩（否则窄卡里「路径」会被挤成竖排），右值占剩余空间并省略 */
+
 .mem-tile .t-row > :first-child { flex: 0 0 auto; white-space: nowrap; }
 .mem-tile .t-row > :last-child { min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 任务卡「上次 / 下次」一行两列：标签|值|标签|值 四列网格，偶数位是值（右对齐防溢出） */
+
 .mem-tile .t-dual { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); gap: 0 8px; align-items: center; font-size: 11.5px; color: var(--text-3); }
 .mem-tile .t-dual > span { white-space: nowrap; }
 .mem-tile .t-dual > span:nth-child(even) { color: var(--text-2); min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; }
 .mem-tile-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: auto; }
 
-/* ---- 漏斗条 ---- */
+
 .mem-funnel { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .mem-funnel-row { display: grid; grid-template-columns: minmax(96px, 132px) minmax(0, 1fr) 88px; align-items: center; gap: 10px; font-size: 12px; }
 .mem-funnel-row > :last-child { text-align: right; font-variant-numeric: tabular-nums; }
@@ -788,7 +731,7 @@
   .mem-funnel-row .mem-funnel-bar { grid-column: 1 / -1; order: 3; }
 }
 
-/* ---- 提示条 ---- */
+
 .mem-banner {
   display: flex;
   align-items: center;
@@ -803,23 +746,23 @@
 .mem-banner.info { border-color: var(--info); background: var(--info-dim); color: var(--info); }
 .mem-banner .b-grow { flex: 1; min-width: 0; }
 
-/* ---- 空态 ---- */
+
 .mem-empty { padding: 26px 14px; text-align: center; color: var(--text-3); font-size: 12px; }
 
-/* ---- 通用行列容器（替代视图里的内联 flex，窄屏换行行为统一） ---- */
+
 .mem-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .mem-row > .el-input__inner, .mem-row > select.el-input__inner { flex: 0 1 auto; width: auto; min-width: 146px; }
 .mem-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .mem-card-title > .mem-inline-ctl { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .mem-card-title > .mem-inline-ctl .el-input__inner { width: 84px; }
 
-/* 记忆卡片：顶部标题行窄屏可换行（标题 + 徽标组） */
+
 @media (max-width: 620px) {
   .mem-item .mi-top { flex-wrap: wrap; }
   .mem-item .mi-title { white-space: normal; }
 }
 
-/* ---- 表单行（配置页自动表单共用） ---- */
+
 .mem-field { display: grid; grid-template-columns: minmax(160px, 240px) minmax(0, 1fr); gap: 10px 14px; align-items: center; padding: 10px 0; border-bottom: 1px dashed var(--mem-line); }
 .mem-field:last-child { border-bottom: none; }
 .mem-field .f-label { font-size: 12px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -830,7 +773,7 @@
   .mem-field { grid-template-columns: minmax(0, 1fr); gap: 6px; }
 }
 
-/* ---- 行内小问号（MemHelp）：静态低调，悬停点亮；气泡在 body（Teleport），故用全局选择器但带 mem-tip 前缀防串味 ---- */
+
 .mem-qa {
   font-size: 12px;
   line-height: 1;
@@ -845,7 +788,7 @@
   transform: translateY(-1px);
 }
 
-/* 提示气泡：复用 glass-popper + qa-tip（毛玻璃底、--text 文字色、12px/1.7 行高），这里只放宽宽度并保证换行 */
+
 .el-popper.glass-popper.mem-tip {
   max-width: 340px;
   padding: 10px 12px;
@@ -859,7 +802,7 @@
   word-break: break-word;
 }
 
-/* ---- 来源优先级双栏（左：拖拽小卡 / 右：说明与操作） ---- */
+
 .mem-src-grid {
   display: grid;
   grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
@@ -877,7 +820,7 @@
   .mem-src-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* ---- 供应商紧凑列表（名称/调用信息/模型/操作） ---- */
+
 .p-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .p-name b { font-size: 12.5px; }
 .p-sub { display: block; font-size: 10.5px; color: var(--text-3); margin: 2px 0 0 14px; }
@@ -885,18 +828,18 @@
 .p-models { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .prov-tbl .th-actions { text-align: center; }
 .prov-tbl td.actions { text-align: right; }
-/* 行尾启用开关：与文字按钮同一行、垂直居中（.switch 是块级 div，默认会换行） */
+
 .prov-tbl td.actions .switch { display: inline-block; vertical-align: middle; margin-left: 8px; }
-/* 落盘往返期间禁止二次点击（开关已乐观翻转，视觉上不必再变） */
+
 .prov-tbl td.actions .switch.pending { pointer-events: none; }
-/* 停用态整行弱化（开关保持原样——它是恢复入口，不该跟着变灰） */
+
 .prov-tbl tr.is-off td:first-child .p-name b,
 .prov-tbl tr.is-off td:first-child .p-sub { color: var(--text-3); }
 
-/* ---- 供应商编辑弹窗（头部名称行 + Key 行 + 模型列表） ---- */
+
 .prov-edit-head { display: flex; align-items: center; gap: 8px; }
 .prov-edit-icon { font-size: 17px; color: var(--accent); flex-shrink: 0; }
-/* 名称即标题：常态无边框、悬停/聚焦才给底与描边，提示"这里可以直接改名" */
+
 .prov-name-input {
   flex: 1;
   min-width: 0;
@@ -917,7 +860,7 @@
 .prov-name-input::placeholder { color: var(--text-3); font-weight: 600; }
 .prov-key-row { display: flex; align-items: center; gap: 6px; }
 .prov-key-row .f-input { flex: 1; min-width: 0; }
-/* 图标按钮：与号池/技能库的 icon-btn 同规格（本模块此前没有，补一份局部定义） */
+
 .prov-key-row .icon-btn {
   width: var(--ctl-h);
   height: var(--ctl-h);
@@ -950,8 +893,8 @@
   background: var(--accent-dim);
 }
 .pm-fetched-head { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
-/* 用结构选择器而不是按钮类选择器：本文件既有约束是"按钮样式只来自 global.css"，
-   memory-ui-round4 探针会扫描本文件里的按钮类选择器，注释里也别写出那个类名 */
+
+
 .pm-fetched-head > button:first-of-type { margin-left: auto; }
 .pm-fetched-list { display: flex; flex-wrap: wrap; gap: 4px; max-height: 150px; overflow: auto; }
 .pm-list { display: flex; flex-direction: column; }
@@ -961,13 +904,13 @@
 .pm-name { font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pm-alias { font-size: 11px; color: var(--text-3); flex-shrink: 0; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pm-caps { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
-/* 行尾操作与开关靠右：连接测试 / 编辑 / 删除为图标按钮，开关与列表行同规格 40×22 */
+
 .pm-ops { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; flex-shrink: 0; }
 .pm-ico { font-size: 13px; }
 .pm-ops .switch { margin-left: 6px; }
 .pm-row.is-off .pm-name { color: var(--text-3); }
 
-/* ---- 可点击联动查看记忆链接 ---- */
+
 .mem-link {
   color: var(--accent);
   cursor: pointer;
@@ -979,7 +922,7 @@
   text-decoration: underline;
 }
 
-/* ---- 跨电脑/不同屏幕长路径弹性截断 ---- */
+
 .mem-path-text {
   display: inline-block;
   max-width: min(460px, 45vw);

@@ -8,20 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 用量统计「改名后仍显示当前名」回归守卫（PR #149 的行为锁）
-//
-// 背景：usage_requests 存的是请求落库那一刻的名字快照（key_name / account_name）。
-// 号池改名只更新实体表，于是出现两种走样：
-//   L1. TOP 排行按 key_name / account_name 分组 → 改名前后的流水分裂成两行，用量被拆散
-//   L2. 明细 / 最近请求 / 各 Key 用量直接透出快照 → 改名后仍显示旧名
-// 新口径（本守卫锁住）：
-//   L1. TOP 的 key / account 维度改按 key_id / account_id 分组，名字透出时映射当前名
-//   L2. 四处统一「当前名优先、快照兜底」——实体还在就显示当前名；已删则回退最后一次请求的快照名
-//       （裸列随唯一聚合 MAX(ts) 所在行取值，是 SQLite 的文档化行为）
-//   L3. 明细是逐行快照：实体已删时，每行显示各自「请求发生时」的名字，事后可追溯
-//   L4. 流水表零写入：以上全部是查询侧映射，历史记录不回填
-//
-// 沙箱：AGENTHUB_DATA_DIR 隔离 + 路径闸门，绝不触碰真实 stats.db 与 config.json。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -51,7 +38,7 @@ const to = now + 1000;
 const key = store.createKey({ name: "老名字", route: "auto" });
 const acc = store.addAccount({ channel: "trae", uid: "u1", name: "老账号", token: "t" });
 
-/** 一条流水：名字是「请求发生时」的快照，与实体当前名刻意分开 */
+
 function put(keyName, accountName, ts) {
   store.insertUsage({
     ts, reqId: "r" + ts, keyId: key.id, keyName, channel: "trae",
@@ -77,7 +64,7 @@ ok("改名后 TOP.key 跟随当前名", ov.tops.key[0].name === "新名字", ov.
 ok("改名后 TOP.key 用量未被打散（req=2）", ov.tops.key[0].req === 2, ov.tops.key[0].req);
 ok("改名后 TOP.account 仍是 1 行且跟随当前名", ov.tops.account.length === 1 && ov.tops.account[0].name === "新账号", ov.tops.account.map((r) => r.name));
 
-// 改名后再落一条：老快照与新快照必须合并成一行，而不是并排两行
+
 put("新名字", "新账号", now - 1000);
 ov = store.statsOverview({ from, to });
 ok("改名前后混合快照仍合并为 1 行", ov.tops.key.length === 1, ov.tops.key.map((r) => ({ id: r.id, name: r.name, req: r.req })));

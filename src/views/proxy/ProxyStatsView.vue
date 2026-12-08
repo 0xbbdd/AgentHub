@@ -8,10 +8,7 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 反代网关 · 用量统计（方案《反代网关-用量统计增强方案.md》）
-     口径：不建日聚合冗余表，全部由 usage_requests 流水直查 GROUP BY；流水保留期可配
-     （设置 · 反代网关「余额历史 / 请求流水保留」，默认 90 天），本页「清理」按当前值立即删一轮。
-     时间区间统摄全页：KPI / 趋势 / 排行 / 各 Key / 明细全部吃同一个 { from, to }。 -->
+
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import * as api from "../../api/ipc";
@@ -25,7 +22,7 @@ import StatsDonutChart from "../../components/proxy/StatsDonutChart.vue";
 
 const app = useAppStore();
 
-// ===== 时间区间 =====
+
 const PRESETS = [
   { key: "today", label: "今天" },
   { key: "7d", label: "近 7 天" },
@@ -38,9 +35,7 @@ type Preset = (typeof PRESETS)[number]["key"];
 const DAY_MS = 86400000;
 const preset = ref<Preset>("7d");
 const customRange = ref<[string, string] | null>(null);
-// 响应式时间锚：Date.now() 不是响应式依赖，直接在 range computed 里取会让区间冻结在
-// 页面挂载时刻——「今天」档的 to 停在那一刻，之后的新请求 ts > to 永远查不到（点刷新
-// 也没用，重启组件重建才好）。每次刷新前先推进 nowTick，让区间跟着当下时刻走。
+
 const nowTick = ref(Date.now());
 
 function dayStart(ts: number): number {
@@ -54,7 +49,7 @@ function dateInput(ts: number): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-/** 当前生效区间（毫秒闭区间）：档位、自定义日期或时间锚变化时自动重算 */
+
 const range = computed<{ from: number; to: number }>(() => {
   const now = nowTick.value;
   if (preset.value === "custom") {
@@ -68,7 +63,7 @@ const range = computed<{ from: number; to: number }>(() => {
   }
   const days = preset.value === "today" ? 1 : preset.value === "7d" ? 7 : preset.value === "30d" ? 30 : 90;
   const from = dayStart(now) - (days - 1) * DAY_MS;
-  // 「今天」档到此刻为止；其余档到今天 23:59:59.999（含当天全部流水）
+
   const to = days === 1 ? now : dayStart(now) + DAY_MS - 1;
   return { from, to };
 });
@@ -80,7 +75,7 @@ const rangeLabel = computed(() => {
 });
 
 function pickPreset(p: Preset) {
-  // 首次切到自定义时给个「近 7 天」的初值，避免选择器空着
+
   if (p === "custom" && !customRange.value) {
     const now = Date.now();
     customRange.value = [dateInput(dayStart(now) - 6 * DAY_MS), dateInput(now)];
@@ -94,7 +89,7 @@ function pickCustomRange(v: [string, string] | null) {
   }
 }
 
-// ===== 维度 / 指标 / 排序 =====
+
 const DIMS = [
   { value: "channel", label: "渠道" },
   { value: "model", label: "模型" },
@@ -106,17 +101,17 @@ const topBy = ref<"req" | "tokens">("req");
 const metric = ref<"req" | "tokens" | "success" | "latency">("req");
 const dimLabel = computed(() => DIMS.find((d) => d.value === dim.value)?.label || "维度");
 
-// ===== 数据 =====
+
 const ov = ref<ProxyStatsOverview | null>(null);
 const detail = ref<ProxyStatsDetail | null>(null);
 const page = ref(1);
 const pageSize = 15;
 const err = ref("");
-const filters = reactive({key: "", model: "", channel: "", status: ""}); // key 存 Key 的 keyId（明细筛选是下拉精确选择）
+const filters = reactive({key: "", model: "", channel: "", status: ""});
 
 const s = computed(() => ov.value?.summary);
 const successCls = computed(() => ((s.value?.successRate ?? 100) < 99 ? "err" : "acc"));
-/** 缓存命中率 = 缓存读 ÷ 输入（缓存读是 prompt_tokens 的子集，不能与输入并列进总量） */
+
 const cacheHit = computed(() => {
   const v = ov.value?.summary;
   if (!v || !v.promptTokens) return 0;
@@ -143,7 +138,7 @@ const totalPages = computed(() => Math.max(1, Math.ceil((detail.value?.total || 
 
 const rateCls = (r: number) => (r < 95 ? "rate-bad" : r < 99 ? "rate-warn" : "");
 
-// ===== 取数 =====
+
 let ovSeq = 0;
 let detailSeq = 0;
 
@@ -184,7 +179,7 @@ async function loadDetail() {
 }
 
 async function reload() {
-  nowTick.value = Date.now(); // 先推进时间锚再取数：手动刷新要看到「此刻」为止的数据
+  nowTick.value = Date.now();
   await Promise.all([refresh(), loadDetail()]);
 }
 
@@ -193,7 +188,7 @@ function goPage(p: number) {
   loadDetail();
 }
 
-// ===== 明细筛选 =====
+
 const detailRef = ref<HTMLElement | null>(null);
 let searchTimer = 0;
 
@@ -214,7 +209,7 @@ function resetFilters() {
   applyFilter();
 }
 
-/** 从各 Key 用量表下钻：把 Key 的 keyId 灌进明细筛选下拉并滚过去 */
+
 function drillToKey(k: ProxyStatsKeyRow) {
   suppressFilterWatch = true;
   filters.key = k.keyId;
@@ -225,12 +220,12 @@ function drillToKey(k: ProxyStatsKeyRow) {
   detailRef.value?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-// ===== 清理流水：范围二选一（仅超期=按设置页保留期删旧 / 全部=清空整表），不可恢复所以先问一道 =====
+
 const cleanOpen = ref(false);
 const cleanScope = ref<"expired" | "all">("expired");
 const cleaning = ref(false);
 function openClean() {
-  cleanScope.value = "expired"; // 每次打开回默认档，防上次选的「全部」被顺手确认
+  cleanScope.value = "expired";
   cleanOpen.value = true;
 }
 async function doCleanup() {
@@ -253,28 +248,26 @@ async function doCleanup() {
   }
 }
 
-/** 本页是否处于前台：页面经 v-show 保活，事件刷新只在激活时跑，切走即停 */
+
 const active = computed(() => app.activeModule === "proxy" && app.activePage === "stats");
 
-// 事件合流：概览 + 明细一起拉，1s 窗口合并防重入；先推进时间锚，让 range 拿到当下区间
+
 const scheduleRefresh = coalesceAsync(() => {
   nowTick.value = Date.now();
   return Promise.all([refresh(), loadDetail()]);
 }, 1000);
 
-// 档位/自定义日期变化：回到第 1 页并整体重拉。监听源头而不是 range 本身——
-// nowTick 推进也会重算 range，若 watch(range) 会造成「刷新→重算→再刷新」的循环
 watch([preset, customRange], () => {
   page.value = 1;
   scheduleRefresh();
 });
-// 文本搜索防抖 300ms（每次敲键都打一次 IPC 太浪费）
+
 watch(() => filters.model, () => {
   if (suppressFilterWatch) return;
   window.clearTimeout(searchTimer);
   searchTimer = window.setTimeout(applyFilter, 300);
 });
-// 下拉筛选（Key / 渠道 / 状态）都是点选，选中立即刷新
+
 watch([() => filters.key, () => filters.channel, () => filters.status], () => {
   if (suppressFilterWatch) return;
   applyFilter();
@@ -289,8 +282,8 @@ let offEvent: (() => void) | undefined;
 
 onMounted(() => {
   reload();
-  // 请求流水变化（后端已节流为每 2s 至多一条）驱动本页刷新，无需轮询；
-  // 明细/趋势/排行全部实时直查 usage_requests 流水，事件即变更信号
+
+
   offEvent = api.onUpdateEvent((e) => {
     const p = e as { event?: string; type?: string };
     if (p.event !== "proxy" || p.type !== "request") return;
@@ -309,7 +302,7 @@ onUnmounted(() => {
 <template>
   <section class="page">
     <div class="page-body">
-      <!-- 顶部筛选栏：档位 + 自定义区间 + 生效范围（sticky，滚动只发生在下方内容区） -->
+
       <div class="stats-filters">
         <div class="chips">
           <button v-for="p in PRESETS" :key="p.key" class="chip" :class="{ active: preset === p.key }" @click="pickPreset(p.key)">
@@ -336,7 +329,7 @@ onUnmounted(() => {
 
       <div v-if="err" class="card err-card"><div class="set-desc err-text">{{ err }}</div></div>
 
-      <!-- KPI：区间口径（与下方所有模块同一区间） -->
+
       <div class="kpis kpis-6">
         <div class="kpi" :title="`成功 ${fmtInt(s?.ok || 0)} · 失败 ${fmtInt(s?.err || 0)}`">
           <span>总请求</span><b class="acc">{{ fmtInt(s?.req || 0) }}</b>
@@ -358,12 +351,12 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 趋势：多指标切换 + 点上数值 + 悬停看板 -->
+
       <div style="margin-top: 12px">
         <StatsTrendChart :points="ov?.series || []" :metric="metric" :granularity="ov?.range.granularity || 'day'" @change-metric="metric = $event" />
       </div>
 
-      <!-- Token 构成 / 请求状态 -->
+
       <div class="grid-2" style="margin-top: 12px">
         <div class="card anim">
           <div class="card-title">Token 构成 <span class="right">缓存命中率 {{ cacheHit }}%</span></div>
@@ -380,7 +373,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 用量占比 TOP：维度 × 排序双切换，含请求/响应 token 分列 -->
+
       <div class="card anim" style="margin-top: 12px">
         <div class="card-title">
           用量占比 TOP
@@ -424,7 +417,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 各 Key 用量：一眼看出哪把 Key 在烧 Token，点「筛选」直接下钻到明细 -->
+
       <div class="card anim" style="margin-top: 12px">
         <div class="card-title">各 Key 用量 <span class="right">按总 Token 倒序 · 共 {{ keyRows.length }} 把</span></div>
         <div class="tbl-wrap">
@@ -460,7 +453,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 请求明细：Key 下拉选择 + 模型模糊搜索 + 渠道 / 状态过滤 + 筛选汇总 -->
+
       <div ref="detailRef" class="card anim" style="margin-top: 12px">
         <div class="card-title">
           请求明细
@@ -530,7 +523,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 清理确认弹窗：删的是不可恢复的历史，范围与后果都写明白 -->
+
       <Teleport to="body">
         <div v-if="cleanOpen" class="p-mask" @click.self="cleanOpen = false">
           <div class="p-dlg glass">
@@ -559,7 +552,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-/* 筛选栏固定在页面顶部：滚动只发生在下方内容区（对齐操作日志页的筛选栏配方） */
+
 .stats-filters {
   position: sticky;
   top: 0;
@@ -583,7 +576,7 @@ onUnmounted(() => {
   color: var(--text-3);
   font-family: var(--font-mono);
 }
-/* el 组件模板根是多节点结构，scoped 的 data-v 透传不到根上，必须 :deep 穿透 */
+
 .stats-filters :deep(.f-date-range) {
   width: 260px;
 }
@@ -601,7 +594,7 @@ onUnmounted(() => {
   color: var(--err, #e05555);
 }
 
-/* 明细筛选行 */
+
 .detail-filters {
   display: flex;
   flex-wrap: wrap;
@@ -627,13 +620,13 @@ onUnmounted(() => {
   font-family: var(--font-mono);
 }
 
-/* 三个表（TOP / 各 Key / 明细）字段值居中；th 全局 .tbl 已居中，这里覆盖默认左对齐的 td */
+
 .tbl-c th,
 .tbl-c td {
   text-align: center;
 }
 
-/* 成功率低于阈值时着色（TOP / Key 表共用） */
+
 .rate-warn {
   color: var(--warn);
 }

@@ -8,28 +8,13 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · Loomy 每日签到 = 每日首次登录刷新赠送积分（逆向确认）
-//
-// 上游是什么（安装包全包检索 + points-service.js 对照）：Loomy 没有独立的签到 / 领取接口，
-// 客户端全包检索「签到 / checkin / 每日任务」零命中。它每天把「每日赠送积分」刷回 5000 的机制是：
-//   POST {集成网关}/api/v1/points/first-login      header: token: <session>
-//   body: {}（可带 inviteCode / deviceId / channel，签到场景都不需要）   → {code:"000000", desc, data:{…}}
-// 客户端每次登录成功后都会调它（短信登录与微信绑定两条路径都调），服务端以「当天是否第一次」
-// 决定是否把赠送额度刷回 5000。这里把同一个调用接进自动签到框架，让长期不登录的账号也能每天续上。
-//
-// 判成功口径（与别家对齐）：HTTP 通了且业务码 000000 才算 success。重复调用是按天幂等的
-// （服务端当天已刷过就原样返回成功），所以「今天已刷过」不算失败 —— 与 AutoClaw 不同，
-// 这里没有可区分的返回字段，如实报成功并说明「每日赠送积分已刷新」。
+
 "use strict";
 
 const client = require("./client.cjs");
 
 const FIRST_LOGIN_PATH = "/api/v1/points/first-login";
 
-/**
- * Loomy 账号的每日积分刷新（自动签到框架的 claim）。
- * env = { session }；返回 { ok, already?, message, credit?, reward? }，对齐 AgentHub 签到契约。
- */
 async function checkin(env, fetchImpl) {
   const session = String((env && env.session) || "").trim();
   if (!session) return { ok: false, authError: true, message: "Loomy 账号缺少 session" };
@@ -48,7 +33,7 @@ async function checkin(env, fetchImpl) {
     const msg = client.upstreamMessage(payload);
     return { ok: false, message: msg ? `每日积分刷新失败：${msg}` : `每日积分刷新失败（上游 code=${code}）` };
   }
-  // 响应里可能带今日的赠送额度（字段名未在客户端硬编码，取到就播报）
+
   const data = (payload && payload.data) || {};
   const inner = data && typeof data.data === "object" && data.data ? data.data : data;
   const daily = typeof inner.dailyBalance === "number" ? inner.dailyBalance : null;

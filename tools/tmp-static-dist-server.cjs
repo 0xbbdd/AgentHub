@@ -8,10 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 极简静态 dist 服务器：供 tools/window-mode-main-e2e.cjs 喂真实 main.cjs 用。
-// 用法：node tools/tmp-static-dist-server.cjs <port>
-// 行为：把 dist/ 目录当站点根目录提供；主进程经 VITE_DEV_SERVER_URL 指到它即可
-// 加载构建产物，不必真的起 vite（vite 启动慢且依赖 dev 依赖树）。
+
 "use strict";
 const http = require("node:http");
 const fs = require("node:fs");
@@ -37,7 +34,7 @@ const MIME = {
 
 const server = http.createServer((req, res) => {
   try {
-    // SPA：无后缀或路径不存在时回退 index.html（前端路由走 hash，其实用不到，但稳妥）
+
     let urlPath = decodeURIComponent((req.url || "/").split("?")[0]);
     if (urlPath === "/") urlPath = "/index.html";
     let file = path.join(ROOT, urlPath);

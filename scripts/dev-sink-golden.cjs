@@ -8,20 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 网关调度核心的「黄金字节等值」闸：node scripts/dev-sink-golden.cjs
-//
-// 用途：server.cjs 的 handleChat 即将拆成「调度核心 + 协议 sink」（零语义改动）。
-// 这种搬家只靠"看着没改"是守不住的——它内部有四个共享闭包变量的耦合点
-// （sentDelta ↔ resetAttemptState ↔ planLimit 出线后短路 ↔ catch 的 sentDelta||ttftMs 禁令），
-// 挪错一处的表现是「非流式换号把两个账号的正文拼成一条」或「流中错误被误判成已出线而废掉换号」，
-// 都很难靠读代码发现。所以先把重构前的逐字节输出与冷却决策录成基线，重构后必须逐字相等。
-//
-// 用法：
-//   node scripts/dev-sink-golden.cjs --write   # 重构前录基线（写 scripts/fixtures/gateway-sink-baseline.json）
-//   node scripts/dev-sink-golden.cjs           # 之后每次都比对
-//
-// 每个场景单独起一个子进程跑：渠道级退避（channelBackoff）与软限流 streak 是模块内的内存态，
-// 同进程连跑多个场景会互相污染，那样基线就不可复现了。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -32,9 +19,6 @@ const FIXTURE = path.join(__dirname, "fixtures", "gateway-sink-baseline.json");
 const PORT = 19551;
 const UP = 19552;
 
-// ===== 场景表（父进程与子进程共用一份） =====
-// steps 是假适配器的剧本：emit 一个事件 / throw 一个上游错误 / return 一个结果，按顺序走
-// （同一场景被换号重发时会再走一遍剧本，所以剧本按"第 N 次调用"分桶）
 const SCENARIOS = {
   "stream-ok": {
     desc: "流式正常：role→正文→usage→finish→[DONE]",
@@ -230,12 +214,6 @@ const SCENARIOS = {
   },
 };
 
-// 客户端刻意用 node:http 而不是 fetch：undici 的全局连接池在 Windows 上退出时会踩
-// libuv 的 `!(handle->flags & UV_HANDLE_CLOSING)` 断言（实测把子进程打成 0xC0000409 崩溃，
-// 而崩溃发生在 stdout 已经写完之后——基线反而落不了盘）。自建 Agent 可以显式销毁干净。
-/** 冷却时长只记量级，不记精确秒数：6004 那类墙钟冷却的目标时刻是固定的，
- *  但 `until - Date.now()` 每次跑都漂几秒，逐字比对会把闸自己跑成随机失败。
- *  真正要守的语义是「罚的是账号还是账号×模型」，不是还剩多少秒。 */
 function coolBucket(sec) {
   const n = Math.max(0, Math.round(Number(sec) || 0));
   if (n >= 86400) return "1d+";
@@ -272,11 +250,11 @@ function normalize(text) {
     .replace(/chatcmpl-[0-9a-f]{24}/g, "chatcmpl-REQID")
     .replace(/"created":\d+/g, '"created":CREATED')
     .replace(/"id":"[0-9a-f-]{36}"/g, '"id":"UUID"')
-    // 上游 v1.50.2 给失败响应加了 [ah:xxxxxxxx] 请求 id 前缀（= 每次请求随机的 24 位 id 取前 8 位）。
-    // 不抹掉的话基线会把一次运行的随机值钉死，下必红——它承载的是取证信息，不是调度语义。
+
+
     .replace(/\[ah:[0-9a-f]{8}\]/g, "[ah:REQID]")
-    // 渠道退避倒计时按墙钟算秒数，逐次运行会跳一两个字：抹成常数，
-    // 但保留「有没有这句话」——那才是"走了渠道级退避而不是罚账号"的判据
+
+
     .replace(/，\s*\d+\s*s?\s*后重试/g, "，Ns 后重试");
 }
 
@@ -291,7 +269,7 @@ function runScenario(id) {
   store.open();
   const gwKey = store.createKey({ name: "golden", route: "auto", dailyQuota: 0, rateLimit: 0 });
 
-  // 观测记录：冷却决策与选号顺序，和字节流同等重要（重构最容易悄悄改掉的就是这两条）
+
   const coolLog = [];
   const pickLog = [];
   const usageRows = [];
@@ -301,18 +279,18 @@ function runScenario(id) {
     acc2: { id: "acc2", channel: sc.channel || "trae", name: "二号", status: "online" },
   };
 
-  // —— 打桩：把调度核心与外界的所有接缝接管，场景剧本因此完全确定 ——
+
   const raw = {
     adaptersGet: adapters.get,
     adaptersRefresh: adapters.refreshTokenLocked,
     adaptersOwners: adapters.modelOwners,
     poolPick: pool.pickAccount,
   };
-  // 给了 owners 就只认 owners（回退场景要的就是「请求模型无人拥有、回退模型有人拥有」）；
-  // 没给则沿用「请求模型即命中渠道」的旧口径，不影响既有场景。
+
+
   adapters.modelOwners = (model) => (sc.channel && (sc.owners ? sc.owners.includes(String(model)) : String(model) === sc.model) ? [sc.channel] : raw.adaptersOwners(model));
-  // 游标必须在 get() 外面：attemptChat 每次尝试都会重新 adapters.get(channel)，
-  // 计数跟着归零就会让"第二次尝试"重播第一份剧本 —— 多账号场景于是全部失真。
+
+
   let call = 0;
   adapters.get = (channel) => {
     const real = raw.adaptersGet(channel);
@@ -379,9 +357,7 @@ function runScenario(id) {
       const doRequest = () => client.req();
 
       const first = await doRequest();
-      // followups：渠道级退避（channelBackoff）是 server 的模块私有态，桩打不进去。
-      // 唯一的可观测证据是"紧接着再发一次：应当直接 503 且一个号都不选"——
-      // 所以 WAF 场景必须带 followups:1，否则这条闸只是在自我宣布成功。
+
       const follow = [];
       for (let i = 0; i < (sc.followups || 0); i++) {
         const picksFrom = pickLog.length;
@@ -399,7 +375,7 @@ function runScenario(id) {
     });
 }
 
-const MARK = "@@GOLDEN@@"; // 子进程结果的前缀标记：产品代码偶尔会往 stdout 打日志，靠它把 JSON 择出来
+const MARK = "@@GOLDEN@@";
 
 function main() {
   const arg = process.argv[2] || "";

@@ -8,16 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-/**
- * 待确认队列「引用失效」专项验证（2026-10-16 修复）：
- *   现象：收件箱里偶现"处理必失败 + 查看此记忆提示不存在"的死项（AI 复述长 id 时日期漂移，
- *         如 mem_20260822_476a5e816593 写成 mem_20260817_476a5e816593；以及记忆删除后的残留）。
- *   修复：① 生产端校验模型返回的 id 必须逐字命中素材 ② 消费端引用缺失 → 自动作废收口
- *         ③ 列表拉取时惰性清扫历史残留 ④ 顺手修 classify/merge 的"假成功"
- * 用法：node tools/verify/m-review-stale.cjs
- *   需 Node ≥ 22（indexer 依赖 node:sqlite）；本机 nvm 的 C:\nvm4w\nodejs 可能被切到 v16，
- *   报 ERR_UNKNOWN_BUILTIN_MODULE: node:sqlite 时改用绝对路径 E:\nvm\v22.22.0\node.exe。
- */
+
 "use strict";
 
 const os = require("os");
@@ -46,7 +37,7 @@ async function checkAsync(name, fn) {
     svc.init();
     const idx = svc.index;
 
-    // 两条"活着"的记忆（只进索引；markSuperseded 对缺失文件有保护，走 DB 侧收口）
+
     idx.upsertOne({ id: "mem_alive_1", path: "notes/alive1.md", title: "活着的旧事实", layer: "l1", type: "knowledge", hash: "h1", summary: "s1", created: Date.now() });
     idx.upsertOne({ id: "mem_alive_2", path: "notes/alive2.md", title: "活着的新事实", layer: "l1", type: "knowledge", hash: "h2", summary: "s2", created: Date.now() });
 
@@ -150,7 +141,7 @@ async function checkAsync(name, fn) {
     check("review list IPC 挂上惰性清扫", () =>
       assert.ok(idxSrc.includes("need().index.sweepStaleReview();"), "两个 review list handler 应调用 sweepStaleReview"));
   } finally {
-    try { fs.rmSync(rootDir, { recursive: true, force: true }); } catch { /* 忽略 */ }
+    try { fs.rmSync(rootDir, { recursive: true, force: true }); } catch {   }
   }
 
   console.log("\n=================================================");

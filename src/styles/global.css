@@ -1,14 +1,7 @@
-/* ===== AgentHub 设计 token =====
-   方向：深色 / 浅色双主题，静态面板与清晰的信息层级。
-   尺寸刻度收敛成三套，新元素一律从中取值，不再出现散值：
-   - 圆角四档：壳 18 / 卡片 12 / 控件与外嵌面 8 / 胶囊 999
-   - 控件两档高度：常规 30 / 小号 24（按钮、输入框、chip、pill 共用）
-   - 间距一套 4 的倍数：壳间距 14 / 区块间距 12 / 页面左右内边距 22 */
 
-/* ===== 统一 token：暗色（默认） ===== */
 :root {
   --bg: #0a0c0f;
-  /* 卡片/表格底：叠在玻璃壳上的轻纱（半透明白，深度靠堆叠自然形成） */
+
   --bg-soft: rgba(255, 255, 255, 0.03);
   --panel: #10141a;
   --line: rgba(255, 255, 255, 0.07);
@@ -20,7 +13,7 @@
   --accent-strong: #6ae89c;
   --accent-dim: rgba(68, 224, 127, 0.12);
   --accent-line: rgba(68, 224, 127, 0.35);
-  /* 主行动按钮（.btn-cta）三段渐变：深绿 → 主色 → 高光带，亮斑横移做均匀渐变动效 */
+
   --cta-1: #12a150;
   --cta-2: #3ddc84;
   --cta-3: #a5f8c9;
@@ -30,18 +23,18 @@
   --warn-dim: rgba(229, 180, 84, 0.13);
   --danger: #f26d6d;
   --danger-dim: rgba(242, 109, 109, 0.13);
-  /* 圆角刻度：壳 18 / 卡片 12 / 内嵌面与控件 8 / 胶囊 999。
-     只此四档，任何新元素都从这四档里挑，不再出现 7px、9px 这类散值 */
+
+
   --r-sm: 8px;
   --r-md: 12px;
   --r-lg: 18px;
   --r-pill: 999px;
   --r-panel: var(--r-lg);
   --r-ctl: var(--r-md);
-  /* 控件统一高度：常规按钮 / 输入框 / 图标按钮 30，小号按钮 / chip / pill 24 */
+
   --ctl-h: 30px;
   --ctl-h-sm: 24px;
-  /* 间距刻度（4 的倍数）：壳间距 / 卡片间距 / 页面左右内边距 */
+
   --gap-shell: 14px;
   --gap-block: 12px;
   --pad-page-x: 22px;
@@ -50,23 +43,18 @@
   --glass-bd: rgba(255, 255, 255, 0.09);
   --glass-hi: rgba(255, 255, 255, 0.09);
   --glass-shadow: inset 0 1px 0 var(--glass-hi), 0 24px 56px -16px rgba(0, 0, 0, 0.55);
-  /* 弹窗玻璃面：比普通玻璃更实，保证盖住底下内容后文字可读 */
+
   --modal-a: rgba(22, 27, 34, 0.95);
   --modal-b: rgba(11, 14, 18, 0.97);
   --code-bg: #0c0f12;
   --font-ui: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, -apple-system, sans-serif;
-  /* 全站统一字体：字体族只有 --font-ui 一套（就是左下角「渠道额度」面板用的那套）。
-     --font-mono 保留为别名，让历史样式里的引用一并收敛过来，不再出现第二种字形；
-     真正需要等宽对齐的内容（代码块 / diff / 路径与密钥输入框）显式走 --font-code，
-     并靠 tabular-nums 让数字仍然等宽不跳动 */
+
   --font-mono: var(--font-ui);
   --font-code: "JetBrains Mono", "Cascadia Code", "SF Mono", Consolas, monospace;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
-  /* 弹性缓动：悬停放大 / 小球回弹用，轻微过冲让动效有"活"感 */
+
   --ease-spring: cubic-bezier(0.34, 1.45, 0.5, 1);
-  /* ===== Element Plus 主题桥（styles/element.css）用的命名别名 =====
-     element.css 里大量 color-mix() 取这些变量，缺一个整条声明就会失效，
-     所以这里必须给全；实心面板色单独给一套，玻璃壳走上面的半透明 token */
+
   --panel-2: #161c24;
   --panel-3: #1d242e;
   --border: var(--line);
@@ -74,14 +62,14 @@
   --border-soft: rgba(255, 255, 255, 0.05);
   --accent-ink: #06130b;
   --switch-knob: #8b94a6;
-  /* 代码块配色（技能仓库 sk-code / 日志 / diff 用） */
+
   --code-text: #b7c0d0;
   --code-k: var(--accent);
   --code-c: var(--text-3);
   --code-s: #d8b4fe;
   --code-w: var(--warn);
 }
-/* ===== 亮色 token ===== */
+
 :root[data-theme="light"] {
   --bg: #f4f6f9;
   --bg-soft: #ffffff;
@@ -112,7 +100,7 @@
   --modal-a: rgba(255, 255, 255, 0.96);
   --modal-b: rgba(243, 246, 250, 0.98);
   --code-bg: #eef1f5;
-  /* Element Plus 主题桥的别名（亮色一套） */
+
   --panel-2: #f1f4f8;
   --panel-3: #e7ecf3;
   --border: var(--line);
@@ -152,7 +140,7 @@ body {
   color: var(--text);
 }
 
-/* 静态面板外壳：当前视觉不包含液态背景或光标驱动的光影层。 */
+
 .glass {
   position: relative;
   background: var(--panel);
@@ -160,7 +148,7 @@ body {
   transition: background 0.35s ease, border-color 0.35s ease;
 }
 
-/* ===== 骨架：左栏 + 顶部横条（子页面切换）+ 主舞台 ===== */
+
 .app {
   display: grid;
   grid-template-columns: 258px 1fr;
@@ -171,22 +159,20 @@ body {
   gap: var(--gap-shell);
 }
 
-/* ===== 主舞台 ===== */
+
 .main {
   grid-area: main;
   border-radius: var(--r-panel);
   display: flex;
   flex-direction: column;
-  /* 必须留 hidden 而不是 clip：外层 .app 是 grid，主舞台所在轨道是 1fr = minmax(auto,1fr)，
-     只有"可滚动容器"（hidden/auto/scroll）才会把自动最小尺寸压成 0。改成 clip 后它不再算滚动容器，
-     轨道被内容撑到内容高度（实测 812 → 928），主舞台整体溢出窗口下方与右侧 —— 这一条踩过一次，别再动 */
+
   overflow: hidden;
 }
 .pages {
   flex: 1;
   min-height: 0;
 }
-/* .page 的显隐由 v-show 控制（inline style），这里只管布局 */
+
 .page {
   display: flex;
   height: 100%;
@@ -221,12 +207,12 @@ body {
 .page-body {
   padding: 18px var(--pad-page-x) 22px;
 }
-/* 页面纵向节奏统一在这里：相邻区块固定 12px，视图里不必再写 style="margin-top:12px" */
+
 .page-body > * + * {
   margin-top: var(--gap-block);
 }
 
-/* ===== 按钮：全站只有 30 / 24 两个高度，横向内边距也各只有一个值 ===== */
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -280,7 +266,7 @@ body {
   border-color: var(--accent-strong);
   box-shadow: 0 0 22px -4px var(--accent-line), 0 6px 20px -8px var(--accent-line);
 }
-/* 表格/列表行内文字操作按钮（改价/历史/删除等）：不占按钮高度 */
+
 .btn-link {
   display: inline-flex;
   align-items: center;
@@ -327,9 +313,6 @@ body {
   font-size: 11.5px;
 }
 
-/* ===== 主行动按钮（CTA）：顶栏「立即同步」与各配置页「保存配置」等主操作统一用它 =====
-   与 .btn 组合（继承高度 / 圆角 / 涟漪 / 禁用态），只覆盖配色与过渡：
-   背景做 200% 宽的三段渐变，靠 background-position 位移让亮斑匀速横扫，悬停过渡不生硬也不跳色 */
 .btn-cta {
   --cta-grad: linear-gradient(100deg, var(--cta-1) 0%, var(--cta-2) 30%, var(--cta-3) 50%, var(--cta-2) 70%, var(--cta-1) 100%);
   --ripple: rgba(4, 32, 16, 0.26);
@@ -350,7 +333,7 @@ body {
   background-position: 100% 50%;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 10px 24px -10px var(--cta-1), 0 0 0 1px var(--accent-line);
 }
-/* 亮色主题的 .btn:hover 规则带 [data-theme] 前缀，特异性更高，这里补一条同级的把它压回去 */
+
 :root[data-theme="light"] .btn-cta:hover {
   border-color: transparent;
   background-color: transparent;
@@ -370,7 +353,7 @@ body {
   height: 14px;
   flex-shrink: 0;
 }
-/* 进行中图标转圈（顶栏同步按钮） */
+
 .btn-cta.is-loading svg {
   animation: ctaSpin 1.2s linear infinite;
 }
@@ -380,7 +363,7 @@ body {
   }
 }
 
-/* 键盘可达性：统一 focus ring（鼠标点击不触发 outline） */
+
 .btn:focus-visible,
 .btn-link:focus-visible,
 .chip:focus-visible,
@@ -389,8 +372,6 @@ body {
   outline-offset: 2px;
 }
 
-/* ===== KPI ===== */
-/* minmax(0,1fr)：内容含 nowrap 的等宽数字时防止网格轨道撑破 */
 .kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -445,7 +426,7 @@ body {
   gap: var(--gap-block);
   margin-top: 0;
 }
-/* 卡片：全站统一的静态面板 */
+
 .card {
   border-radius: var(--r-lg);
   border: 1px solid var(--glass-bd);
@@ -467,7 +448,7 @@ body {
   align-items: center;
   gap: 8px;
 }
-/* 标题前一小段主题色刻度条：给卡片一个被"点亮"的视觉锚点 */
+
 .card-title::before {
   content: "";
   width: 3px;
@@ -486,7 +467,7 @@ body {
   font-family: var(--font-mono);
 }
 
-/* ===== 表格 ===== */
+
 .tbl {
   width: 100%;
   border-collapse: collapse;
@@ -519,7 +500,7 @@ body {
   font-family: var(--font-mono);
   font-size: 11.5px;
 }
-/* 等宽字工具类：Key / 价格 / 时长这类内容直接用，Element 表格的 class-name 也吃它 */
+
 .mono {
   font-family: var(--font-mono);
   font-size: 11.5px;
@@ -527,12 +508,12 @@ body {
 .tbl-wrap {
   overflow: auto;
   border: 1px solid var(--line);
-  /* 嵌在卡片里的面用更紧的圆角，视觉上"退后一层" */
+
   border-radius: var(--r-sm);
   background: var(--bg-soft);
 }
 
-/* ===== 标签 ===== */
+
 .tag {
   font-size: 10.5px;
   font-family: var(--font-mono);
@@ -564,7 +545,7 @@ body {
   background: rgba(15, 23, 42, 0.05);
 }
 
-/* ===== 行列表 ===== */
+
 .rows {
   display: flex;
   flex-direction: column;
@@ -598,7 +579,7 @@ body {
   color: var(--text-2);
 }
 
-/* ===== chips / pills ===== */
+
 .chips {
   display: flex;
   align-items: center;
@@ -649,19 +630,19 @@ body {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  /* 状态点多色同源：底色 / 辉光 / 涟漪三处统一读 --dot-c（缺省回落主绿）。
-     需要换色时在 .pill（或任意祖先）上设 --dot-c: var(--warn) 即可整套跟随 */
+
+
   background: var(--dot-c, var(--accent));
   box-shadow: 0 0 6px var(--dot-c, var(--accent));
   position: relative;
 }
-/* 圆形小扩散：圆点外圈一圈涟漪持续荡开 */
+
 .pill .dot::after {
   content: "";
   position: absolute;
   inset: -1px;
   border-radius: 50%;
-  /* 涟漪描边与状态点颜色一致（--dot-c 多色同源） */
+
   border: 1px solid var(--dot-c, var(--accent));
   opacity: 0;
 }
@@ -693,7 +674,7 @@ body {
   white-space: pre;
 }
 
-/* ===== 简易图 ===== */
+
 .bars {
   display: flex;
   align-items: flex-end;
@@ -765,7 +746,7 @@ body {
   background: var(--accent);
 }
 
-/* ===== 设置行 ===== */
+
 .set-row {
   display: flex;
   align-items: center;
@@ -787,7 +768,7 @@ body {
   font-size: 11.5px;
   color: var(--text-2);
   margin-top: 1px;
-  /* 长路径 / URL 无空格也能强制换行，不撑破行 */
+
   overflow-wrap: anywhere;
 }
 .input,
@@ -812,7 +793,7 @@ body {
   font-family: var(--font-code);
   font-size: 11.5px;
 }
-/* 数字对齐：等宽字形统一掉之后，数字宽度靠 tabular-nums 兜住，数值刷新时不左右抖 */
+
 .mono,
 .num,
 .tag,
@@ -834,7 +815,7 @@ body {
 .dm-cell-foot {
   font-variant-numeric: tabular-nums;
 }
-/* 开关：全站统一 40×22 胶囊（原用量统计规范；开态主题绿 + 光晕） */
+
 .switch {
   width: 40px;
   height: 22px;
@@ -867,9 +848,6 @@ body {
   transform: translateX(18px);
 }
 
-/* ===== 滚动条：全局统一主题绿（滑块走 accent token，亮暗主题自动跟随） =====
-   注意：容器上不要再写 scrollbar-color/scrollbar-width:thin，Chromium 一旦读到
-   这两个属性就改用标准滚动条渲染，本文件的 ::-webkit-scrollbar 全部失效（宽度也会变） */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -885,10 +863,6 @@ body {
   background: transparent;
 }
 
-/* ===== 自适应兜底 =====
-   Electron 下主进程按窗口宽度整页缩放（1280 基准、0.7~1.25 钳制），
-   常态有效布局宽度恒为 1280，不会触发以下断点；这里的断点只服务
-   浏览器预览（dev:web 不走 zoomFactor）与大窗口拉伸的边界保护 */
 @media (max-width: 1100px) {
   .app {
     grid-template-columns: 224px 1fr;
@@ -926,8 +900,6 @@ body {
   }
 }
 
-/* ===== 设置：配置页 / 设置弹窗共用的 section 版式（各 Config*Section 与 SkillsWebdavView 外的配置页） ===== */
-/* section 的标题行：标题 + 说明 + 右侧动作（保存 / 状态标签） */
 .cfg-sec-head {
   display: flex;
   align-items: flex-start;
@@ -953,14 +925,11 @@ body {
   align-items: center;
   flex-shrink: 0;
 }
-/* section 内纵向节奏：相邻块固定 12px（与 .page-body 一致） */
+
 .cfg-sec > * + * {
   margin-top: 12px;
 }
 
-/* ===== 更新提醒红点：红色小圆点 + 微微向外扩散（侧栏设置齿轮与「检测到新版本」按钮右上角共用） =====
-   宿主需要 position:relative。注意：el-button 自带 overflow:hidden（裁涟漪/光效），
-   红点不能直接挂它里面（溢出角会被裁一半），须用 .dot-host 包一层承载定位 */
 .dot-ping {
   position: absolute;
   top: -3px;
@@ -971,8 +940,8 @@ body {
   background: var(--danger);
   pointer-events: none;
 }
-/* 红点宿主：包住按钮并承载红点定位。尺寸贴齐按钮（inline-flex），红点相对宿主
-   右上角 = 相对按钮右上角，视觉与直接挂按钮一致，但不吃按钮的 overflow 裁剪 */
+
+
 .dot-host {
   position: relative;
   display: inline-flex;
@@ -992,11 +961,11 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .dot-ping::after { animation: none; }
 }
-/* 配置页主体：与 .page-body 同宽同节奏（App.vue 里与 .page 组合成页壳） */
+
 .cfg-body {
   padding: 18px var(--pad-page-x) 26px;
 }
-/* 模块配置页内的二级子板块 tab：页面顶部切换，不占横条菜单的位置（视觉与横条 .tab 一致，多一道描边） */
+
 .cfg-subtabs {
   display: flex;
   flex-wrap: wrap;
@@ -1040,8 +1009,6 @@ body {
   outline-offset: 2px;
 }
 
-/* ===== 模块内弹窗（反代网关的添加账号 / 生成 Key / 移出确认等）：遮罩 + 液态玻璃对话框 =====
-   全站共用这一套，各视图不再各写一份（写两份必然会走形） */
 .p-mask {
   position: fixed;
   inset: 0;
@@ -1055,12 +1022,12 @@ body {
   width: 480px;
   max-width: 100%;
   max-height: 100%;
-  /* overflow: hidden 不能少：.glass::before 反光层 inset 是 -30%，
-     留成 auto 会把它算进滚动区（弹窗凭空多一条横向滚动条），visible 则漫出圆角 */
+
+
   overflow: hidden;
   border-radius: var(--r-panel);
   padding: 16px 18px;
-  /* 弹窗要盖住底下内容，用比普通玻璃更实的玻璃面 */
+
   background: linear-gradient(165deg, var(--modal-a), var(--modal-b));
 }
 .p-title {
@@ -1086,10 +1053,6 @@ body {
   color: #fff;
 }
 
-/* ===== 动效增强（v3.1 增量，只加不改，不影响既有功能） ===== */
-
-/* --- 1) 模块内弹窗的"玻璃弹出"：遮罩淡入 + 对话框模糊消散 + 弹簧缩放 ---
-   .p-mask / .p-dlg 由 v-if 挂载，animation 在挂载帧自动播放，无需任何模板改动 */
 @media (prefers-reduced-motion: no-preference) {
   .p-mask {
     animation: pMaskIn 0.25s var(--ease) both;
@@ -1119,8 +1082,6 @@ body {
   }
 }
 
-/* --- 2) 状态点颜色档位：配合上面 --dot-c 多色同源，语义色一键切换 ---
-   用法：.pill.ok / .pill.warn / .pill.err / .pill.info，或直接内联 --dot-c */
 .pill.ok {
   --dot-c: var(--accent);
 }
@@ -1134,15 +1095,11 @@ body {
   --dot-c: var(--info);
 }
 
-/* --- 4) 表格行悬停平滑：底色由瞬时跳变改为渐变过渡（只动 background，行不位移防读数错行） --- */
+
 .tbl tbody tr td {
   transition: background 0.18s ease;
 }
 
-/* --- 5) prefers-reduced-motion 全局兜底 ---
-   global.css 自身的动效均已按 no-preference 门控，但 sync.css / skills.css / element.css
-   存在十余个未约束的 infinite 动画（shimmer / pulse / sheen 等），这里统一收口：
-   时长压到近零且只播一次，动画结束态与静态样式一致。加载转圈（功能语义）豁免 */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1150,14 +1107,14 @@ body {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }
-  /* 转圈属于"进行中"的功能提示而非装饰动效，reduced 下保留以免状态不可读 */
+
   .btn-cta.is-loading svg {
     animation-duration: 1.2s !important;
     animation-iteration-count: infinite !important;
   }
 }
 
-/* ===== 统一表单控件（原用量统计规范，全站共用；作用域副本已收编于此） ===== */
+
 .f-select,
 .f-input {
   height: var(--ctl-h);
@@ -1190,15 +1147,12 @@ body {
   cursor: not-allowed;
 }
 
-/* 下拉选择器（Element 版）：全站下拉一律用 el-select + popper-class="glass-popper" + 本类，
-   观感与用量统计板块的下拉完全一致（同一套玻璃弹层与尺寸刻度）。原生 select 只在没有
-   Element 依赖的极简场景用，新增控件不要再写原生 select。 */
 .f-el-select .el-select__wrapper {
   min-height: 34px;
   font-size: 13px;
 }
 
-/* 左文右控的设置行（标题+描述 / 右侧控件） */
+
 .switch-row {
   display: flex;
   align-items: center;
@@ -1228,7 +1182,7 @@ body {
   padding-right: 6px;
 }
 
-/* 次级幽灵按钮（与 .btn 基底同形，可独立使用） */
+
 .btn-ghost {
   display: inline-flex;
   align-items: center;
@@ -1265,7 +1219,7 @@ body {
   cursor: not-allowed;
 }
 
-/* 描边强调按钮（次级里的强调位） */
+
 .btn-outline {
   display: inline-flex;
   align-items: center;
@@ -1295,14 +1249,14 @@ body {
   opacity: 0.5;
   cursor: not-allowed;
 }
-/* 紧凑尺寸（表格行内等窄场景） */
+
 .btn-outline.sm {
   height: var(--ctl-h-sm);
   padding: 0 9px;
   font-size: 11px;
   gap: 5px;
 }
-/* 危险动作（删除等） */
+
 .btn-outline.danger {
   border-color: rgba(242, 109, 109, 0.45);
   color: var(--danger);
@@ -1312,9 +1266,6 @@ body {
   box-shadow: 0 0 10px var(--danger-dim);
 }
 
-/* ===== 全站顶部悬浮提示（toast.ts 统一出口） =====
-   所有 ElMessage 类提示统一玻璃面 + 单一圆角刻度；时长 3s / offset 64 在 toast.ts 收口。
-   element-plus 会把类型图标着色（success/info/warning/error 各自的 --el-message-*-text-color），这里只管面。 */
 .el-message.ah-toast {
   --el-message-bg-color: var(--glass-a);
   --el-message-border-color: var(--glass-bd);
@@ -1333,7 +1284,7 @@ body {
   background: rgba(255, 255, 255, 0.82);
 }
 
-/* ===== 全局统一明细表格规范（对齐用量统计-用量明细 table-bare 标准） ===== */
+
 .table {
   width: 100%;
   border-collapse: collapse;
@@ -1399,7 +1350,7 @@ body {
   text-align: center;
 }
 
-/* 全站所有列表/表格表头文字统一定义：全部居中显示 */
+
 th,
 table thead th,
 table th,
@@ -1413,7 +1364,7 @@ table th,
   text-align: center !important;
 }
 
-/* 表格行动画 */
+
 @keyframes rowIn {
   from {
     opacity: 0;
@@ -1423,7 +1374,7 @@ table th,
   }
 }
 
-/* 分页条规范 */
+
 .pager {
   display: flex;
   align-items: center;
@@ -1437,7 +1388,7 @@ table th,
   color: var(--text-3);
 }
 
-/* 统一骨架屏加载规范 */
+
 .skeleton {
   position: relative;
   overflow: hidden;
@@ -1461,7 +1412,7 @@ table th,
   }
 }
 
-/* 徽章样式 pill */
+
 .pill {
   display: inline-block;
   font-size: 10.5px;
@@ -1490,4 +1441,3 @@ table th,
   color: var(--accent-strong, var(--accent));
   background: var(--accent-dim);
 }
-

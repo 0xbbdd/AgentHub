@@ -8,14 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · Accio 请求封装与用户资料查询
-//
-// 与另外几家的差别：token 不进请求头。桌面端业务接口不走 Authorization ——
-// GET 把 accessToken 拼进 query（GET /api/entitlement/quota?accessToken=…），
-// POST 放进 JSON body（POST /api/auth/refresh_token {accessToken, refreshToken}）。
-// 本模块把这个约定收在两处构造里（getWithToken / postJson），别处不再各写。
-//
-// 请求超时：业务接口（非转发）与另外几家同量级取 15s。
+
 "use strict";
 
 const endpoints = require("./endpoints.cjs");
@@ -44,11 +37,11 @@ async function request(method, url, body, headers) {
   }
   const text = await resp.text().catch(() => "");
   let data = null;
-  try { data = text ? JSON.parse(text) : null; } catch { /* 非 JSON */ }
+  try { data = text ? JSON.parse(text) : null; } catch {   }
   return { ok: resp.ok, status: resp.status, data, text };
 }
 
-// GET + token 进 query（业务接口的约定之一）
+
 async function getWithToken(channel, path, token, query) {
   const region = endpoints.regionOf(channel);
   const url = new URL(`${endpoints.gatewayBase()}${path}`);
@@ -57,19 +50,19 @@ async function getWithToken(channel, path, token, query) {
   return request("GET", url.toString(), null, endpoints.apiHeaders(region));
 }
 
-// POST + JSON body（业务接口的约定之二）
+
 async function postJson(channel, path, body) {
   const region = endpoints.regionOf(channel);
   return request("POST", `${endpoints.gatewayBase()}${path}`, body, endpoints.apiHeaders(region));
 }
 
-// 上游响应常见两层信封（{success, data:{…}}）；取内层
+
 function unwrapData(payload) {
   const d = payload && payload.data;
   return d && typeof d === "object" && !Array.isArray(d) ? d : payload;
 }
 
-// 查用户资料（GET /api/auth/userinfo?accessToken=…）；资料在 data 里还是顶层两种形态都接受
+
 async function fetchProfile(channel, token) {
   const response = await getWithToken(channel, endpoints.USER_INFO_PATH, token, {});
   if (!response.ok) {
@@ -78,7 +71,7 @@ async function fetchProfile(channel, token) {
   return unwrapData(response.data);
 }
 
-// 把资料里的身份/名字取出来（宽键名）
+
 function profileIdentity(profile) {
   const p = profile || {};
   const pick = (keys) => {

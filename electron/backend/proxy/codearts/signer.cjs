@@ -8,24 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · 华为云 SDK-HMAC-SHA256 请求签名（CodeArts Agent 上游那套 AK/SK/STS 签名）
-//
-// 算法：
-//   canonicalRequest = method \n canonicalURI \n canonicalQuery \n canonicalHeaders \n signedHeaders \n payloadHash
-//   stringToSign     = "SDK-HMAC-SHA256" \n X-Sdk-Date \n sha256hex(canonicalRequest)
-//   signature        = hmacSHA256hex(secretKey, stringToSign)
-//   Authorization    = SDK-HMAC-SHA256 Access=<AK>, SignedHeaders=<…>, Signature=<…>
-//
-// 为什么这里有一整套 URL 解析，而不是直接用 Node 的 URL/URLSearchParams：签名要对字节负责，
-// 而参考实现（cpa-codearts-plugin signer.go）走 Go net/url —— 路径先按 % 解码再由 canonicalURI 重编码
-// （于是 %2F 会变成真分隔符），query 先按 ParseQuery 解码（+ 是空格、坏 % 让那一对键值整个丢掉）再重编码。
-// Node 的规范化规则与这些不同，照它算出来的规范串与上游对不上就是 401 且错得毫无提示，所以按 Go 语义手写。
-//
-// 三条容易写错的细节：
-//   1. canonicalURI 强制补尾斜杠（/api/v2/chat/completions 签的是 /api/v2/chat/completions/，少这个斜杠直接 401）；
-//   2. 未保留字符集是 JS encodeURIComponent 那一组（含 !'()* 这三个），不是 RFC3986 的 A-Za-z0-9-_.~；
-//   3. 参与签名的头集合 = 发出去的全部头（X-Sdk-Date / X-Security-Token / X-Domain-Id / 可选 Host 都在内），
-//      Authorization 本身不参与。
+
 "use strict";
 
 const crypto = require("node:crypto");
@@ -38,14 +21,14 @@ const HEADER_SECURITY_TOKEN = "X-Security-Token";
 const HEADER_DOMAIN_ID = "X-Domain-Id";
 const EMPTY_BODY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
-// JS encodeURIComponent 的未保留集（= 参考实现 signer.go 的 unreserved）
+
 function unreserved(byte) {
   return (byte >= 0x30 && byte <= 0x39) || (byte >= 0x41 && byte <= 0x5a) || (byte >= 0x61 && byte <= 0x7a)
     || byte === 0x2d || byte === 0x5f || byte === 0x2e || byte === 0x21 || byte === 0x7e
     || byte === 0x2a || byte === 0x27 || byte === 0x28 || byte === 0x29;
 }
 
-// 按字节百分号编码、大写十六进制
+
 function encodeComponent(bytes) {
   const HEX = "0123456789ABCDEF";
   let out = "";
@@ -63,7 +46,7 @@ function unhex(byte) {
   return -1;
 }
 
-// Go net/url.unescape 的 query 分量语义：+ 当空格，%XX 解一个字节，转义坏了返回 null（调用方丢这一对键值）
+
 function queryUnescape(input) {
   const bytes = Buffer.from(input, "latin1");
   const out = [];
@@ -88,7 +71,7 @@ function queryUnescape(input) {
   return Buffer.from(out);
 }
 
-// Go net/url.unescape(encodePath) 的语义：按 %XX 解字节，但 + 是字面量（不折成空格）
+
 function pathUnescape(input) {
   const bytes = Buffer.from(input, "latin1");
   const out = [];
@@ -110,7 +93,7 @@ function pathUnescape(input) {
   return Buffer.from(out);
 }
 
-// 拆出 scheme://authority 之后的 path 与 raw query
+
 function parseUrl(url) {
   const schemeIdx = url.indexOf("://");
   if (schemeIdx < 0) throw new Error(`上游地址缺少 scheme：${url}`);
@@ -132,7 +115,7 @@ function parseUrl(url) {
   return { authority, path, rawQuery };
 }
 
-// canonicalURI：逐段按未保留集重编码，并保证以 / 结尾（空路径给 /）
+
 function canonicalUri(pathBytes) {
   if (!pathBytes || !pathBytes.length) return "/";
   const segments = [];
@@ -151,7 +134,7 @@ function canonicalUri(pathBytes) {
   return escaped;
 }
 
-// Go net/url.ParseQuery 的逐对语义：含 ; 的那对丢弃、空串丢弃、第一个 = 分键值、解不开就丢这一对
+
 function queryPairs(raw) {
   const pairs = [];
   for (const part of raw.split("&")) {
@@ -168,7 +151,7 @@ function queryPairs(raw) {
   return pairs;
 }
 
-// canonicalQueryString：按键排序、同键多值再按值排序、键与值都用未保留集编码
+
 function canonicalQueryString(raw) {
   const pairs = queryPairs(raw);
   if (!pairs.length) return "";
@@ -193,7 +176,7 @@ function requestCarriesBody(method) {
   return ["PUT", "PATCH", "POST"].includes(String(method).toUpperCase());
 }
 
-// 头集合：按插入顺序保名值，同名（大小写无关）覆盖前值、位置不变
+
 class Headers {
   constructor(input) {
     this.items = [];
@@ -220,7 +203,7 @@ class Headers {
   }
 }
 
-// 一次签名的全部中间量（canonical_request / string_to_sign 只为排障对账用）
+
 function signMaterial(method, url, headers, body, credential, includeHost) {
   if (!credential || !credential.access_key_id || !credential.secret_access_key) {
     throw new Error("凭据不完整：access key 与 secret key 都得有");
@@ -261,7 +244,7 @@ function signMaterial(method, url, headers, body, credential, includeHost) {
   return { headers: out.items.map((i) => [i.name, i.value]), canonicalRequest, stringToSign, signedHeaders, signature };
 }
 
-// 给请求签名，返回应当发出去的头集合（入参头 + 注入项 + Authorization）
+
 function sign(method, url, headers, body, credential, includeHost) {
   return signMaterial(method, url, headers, body, credential, includeHost).headers;
 }

@@ -8,25 +8,13 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · Accio 额度查询：归一成账号页统一形状
-//
-// 上游给的是什么：GET /api/entitlement/quota?accessToken=… → {usagePercent, refreshCountdownSeconds}
-// （桌面端本地路由 /auth/quota 就是把它算成这两个数给界面用）。另有
-// GET /api/entitlement/currentSubscription?accessToken=… 给订阅详情（套餐名 / 到期 / 剩余），可能不存在（免费账号）。
-//
-// 为什么 available 给 null：Accio 不暴露「还剩多少积分」的绝对数，只有一个已用百分比。
-// 把百分比伪装成积分数会误导（用户看到「还剩 37」不知道是什么单位）。处置：
-//   - available = null；unit = "%"；
-//   - wallets 里给一条「额度余量」= 100 - usagePercent，把重置倒计时写进 detail；
-//   - subscription 用 remainQuota / totalQuota（都是百分比）承载同一件事，免得前端只认 subscription 时什么都显示不出来。
-//
-// 401 原样透出：调用方据此走「刷新后重试一次」链路。
+
 "use strict";
 
 const auth = require("./auth.cjs");
 const endpoints = require("./endpoints.cjs");
 
-// 秒 → 「3 小时 20 分」这类人话
+
 function humanizeSeconds(seconds) {
   const total = Math.max(0, Math.floor(Number(seconds) || 0));
   const days = Math.floor(total / 86400);
@@ -38,7 +26,7 @@ function humanizeSeconds(seconds) {
   return `${total} 秒`;
 }
 
-// 订阅响应 → 统一 subscription 形状（宽键名）
+
 function subscriptionShape(payload) {
   const p = payload || {};
   const text = (keys) => {
@@ -68,15 +56,11 @@ function subscriptionShape(payload) {
   };
 }
 
-/**
- * 查一个渠道的额度 / 订阅，归一成统一形状。
- * env = { token }（accessToken）。
- */
 async function queryBalance(channel, env) {
   const token = String((env && env.token) || "").trim();
   if (!token) return { authError: true, message: "该账号没有凭据" };
 
-  // ── 额度用量 ──
+
   let quotaResponse;
   try {
     quotaResponse = await auth.getWithToken(channel, endpoints.QUOTA_PATH, token, {});
@@ -96,14 +80,14 @@ async function queryBalance(channel, env) {
   const countdown = Number.isFinite(countdownRaw) ? countdownRaw : null;
   const remain = Math.max(0, 100 - usagePercent);
 
-  // ── 订阅（可选，失败不影响额度展示）──
+
   let subscription = null;
   try {
     const subResponse = await auth.getWithToken(channel, endpoints.SUBSCRIPTION_PATH, token, {});
     if (subResponse.ok && subResponse.data) {
       subscription = subscriptionShape(auth.unwrapData(subResponse.data));
     }
-  } catch { /* 免费账号没有订阅：失败当「没有」 */ }
+  } catch {   }
 
   const wallet = {
     type: "entitlement",
@@ -116,7 +100,7 @@ async function queryBalance(channel, env) {
 
   return {
     credits: typeof remain === "number" ? remain : -1,
-    available: null, // 上游只有百分比，没有绝对剩余量（按契约给 null）
+    available: null,
     unit: "%",
     wallets: [wallet],
     subscription,

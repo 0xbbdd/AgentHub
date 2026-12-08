@@ -8,10 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · Accio / CodeArts / Loomy 三渠道纯函数自测（离线可跑，不打真上游）
-// 覆盖：签名向量（CodeArts 尾斜杠 / 字符集 / Go 语义 URL 解析；Loomy 9 段拼接）、
-//       Accio 协议翻译（Gemini 信封 / 思考档位落点 / sg_k）、SSE 首帧预读与流内错误、
-//       CodeArts 流内错误信封与脱敏、目录归一与大小写查找。
+
 "use strict";
 
 let pass = 0, fail = 0;
@@ -32,26 +29,26 @@ const caRedact = require("../electron/backend/proxy/codearts/redact.cjs");
 const caModels = require("../electron/backend/proxy/codearts/models.cjs");
 const loomyImages = require("../electron/backend/proxy/loomy/images.cjs");
 
-// ===== CodeArts 签名：尾斜杠 + 字符集 + Go 语义 =====
+
 (function testCodeArtsSigner() {
   const cred = { access_key_id: "AK", secret_access_key: "SK", security_token: "STS", domain_id: "" };
   const url = "https://snap-access.cn-north-4.myhuaweicloud.com/api/v2/chat/completions";
   const m = signer.signMaterial("POST", url, [["Content-Type", "application/json"]], Buffer.from("{}"), cred, false);
-  // canonicalURI 强制补尾斜杠
+
   ok(m.canonicalRequest.split("\n")[1].endsWith("/"), "CodeArts canonicalURI 补尾斜杠");
   ok(m.canonicalRequest.split("\n")[1] === "/api/v2/chat/completions/", "CodeArts canonicalURI 值");
-  // Authorization 头格式
+
   const auth = m.headers.find(([k]) => k === "Authorization");
   ok(auth && auth[1].startsWith("SDK-HMAC-SHA256 Access=AK, SignedHeaders=") && auth[1].includes("Signature="),
     "CodeArts Authorization 头格式");
-  // 空值不进头：domain_id 为空不带 X-Domain-Id
+
   ok(!m.headers.some(([k]) => k === "X-Domain-Id"), "CodeArts 空 domain_id 不进头");
-  // Go 语义 query 解析：+ 是空格
+
   const q = signer.canonicalQueryString("a=1&b=x+y");
   ok(q.includes("b=x%20y"), "CodeArts query + 折成空格");
 })();
 
-// ===== Loomy 签名：9 段拼接 + 路径去尾斜杠 =====
+
 (function testLoomySign() {
   eq(loomySign.buildEscapedPath("/login/phone/checkCode/"), "/login/phone/checkCode", "Loomy 路径去尾斜杠");
   eq(loomySign.buildEscapedPath("login/phone/sendMsgCode"), "/login/phone/sendMsgCode", "Loomy 路径补前导斜杠");
@@ -60,7 +57,7 @@ const loomyImages = require("../electron/backend/proxy/loomy/images.cjs");
   ok(headers.Date && headers.Nonce && headers["Content-MD5"], "Loomy Date/Nonce/Content-MD5 齐备");
 })();
 
-// ===== Accio 协议翻译：Gemini 信封 + 思考档位落点 + sg_k =====
+
 (function testAccioProtocol() {
   const body = {
     model: "claude-sonnet-4-6",
@@ -84,16 +81,16 @@ const loomyImages = require("../electron/backend/proxy/loomy/images.cjs");
   eq(up.reasoning_effort, "high", "Accio 顶层 reasoning_effort（top 落点）");
   eq(up.properties.reasoning_effort, undefined, "Accio top 落点不写 properties");
   eq(thinking, true, "Accio thinking 标记");
-  // properties 落点（OpenAI 系）
+
   const { body: up2 } = accioProto.buildUpstreamBody({ model: "gpt-5.4", messages: [{ role: "user", content: "hi" }] }, "gpt-5.4", "T", "low", "properties");
   eq(up2.properties.reasoning_effort, "low", "Accio properties 落点");
   eq(up2.reasoning_effort, undefined, "Accio properties 落点顶层留空");
-  // sg_k = md5(requestId)
+
   const u = accioProto.generateContentUrl("https://gw/api/adk/llm", "abc");
   ok(/sg_k=[0-9a-f]{32}$/.test(u), "Accio sg_k=md5(requestId)");
 })();
 
-// ===== Accio SSE：首帧预读 + 流内错误 + 翻译 =====
+
 (function testAccioStream() {
   const frame = accioStream.parseFrame('{"content":{"role":"model","parts":[{"text":"你"}]},"partial":true}');
   eq(frame.parts[0], { kind: "text", text: "你" }, "Accio text part");
@@ -105,14 +102,14 @@ const loomyImages = require("../electron/backend/proxy/loomy/images.cjs");
   ok(accioStream.frameIsError(snakeErr), "Accio 错误帧判定（snake_case）");
   const done = accioStream.parseFrame("[DONE]");
   eq(done, null, "Accio [DONE] 返回 null");
-  // Translator 聚合：工具调用分片拼接（argsJson 字符串里的双引号在 JSON 里要转义为 \"）
+
   const t = new accioStream.Translator("id", "m");
   t.consume(accioStream.parseFrame('{"content":{"parts":[{"functionCall":{"id":"c1","name":"read","argsJson":"{\\"p\\":\\""}}]}}'));
   t.consume(accioStream.parseFrame('{"content":{"parts":[{"functionCall":{"id":"c1","name":"read","argsJson":"1\\"}"}}]}}'));
   const calls = t.finalToolCalls();
   eq(calls.length, 1, "Accio 工具调用分片聚为一条");
   eq(calls[0].function.name, "read", "Accio 工具名");
-  // turnComplete 收尾
+
   const t2 = new accioStream.Translator("id", "m");
   t2.consume(accioStream.parseFrame('{"turnComplete":true,"finishReason":"STOP","usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":5,"totalTokenCount":15}}'));
   eq(t2.finalFinishReason(), "stop", "Accio finishReason STOP→stop");
@@ -120,7 +117,7 @@ const loomyImages = require("../electron/backend/proxy/loomy/images.cjs");
   eq(t2.usage.completion_tokens, 5, "Accio usage completion");
 })();
 
-// ===== Accio 目录：v1 数组形态 + 大小写查找 + 思考档位落点 =====
+
 (function testAccioModels() {
   const payload = { success: true, data: [{ provider: "openai", modelList: [
     { modelCode: "1Helix-X", modelName: "1Helix-X", modelDisplayName: "Claude Sonnet 4.6", visible: true, protocol: "responses", contextWindow: 1000000, multimodal: true, reasoningEfforts: ["low", "high"] },
@@ -135,7 +132,7 @@ const loomyImages = require("../electron/backend/proxy/loomy/images.cjs");
   eq(parsed[1].protocolKind, "top", "Accio 空 protocol → top 落点");
 })();
 
-// ===== CodeArts 流内错误：额度信封 + 带内容不判故障 + 成功码 =====
+
 (function testCodeArtsFault() {
   const quota = caFault.streamFrameFault('{"error_code":"InferHub.4291.200","error_msg":"insufficient quota","details":[{"error_code":"InferHub.4291.200","error_msg":"requestId: abc"}]}');
   eq(quota && quota.status, 403, "CodeArts 额度信封 → 403");
@@ -147,7 +144,7 @@ const loomyImages = require("../electron/backend/proxy/loomy/images.cjs");
   eq(caFault.streamFrameFault('[DONE]'), null, "CodeArts [DONE] 不判故障");
 })();
 
-// ===== CodeArts 脱敏：三种拼法 + 后缀残段 =====
+
 (function testCodeArtsRedact() {
   const secret = "AKIA-SECRET-VALUE-12345";
   const redacted = caRedact.redactValues(`auth=${secret} and ${secret.slice(0, 12)}`, [secret], true);
@@ -155,7 +152,7 @@ const loomyImages = require("../electron/backend/proxy/loomy/images.cjs");
   ok(redacted.includes("[REDACTED]"), "CodeArts 脱敏占位");
 })();
 
-// ===== CodeArts 目录：三源合并 + 大小写查找 + 福利判定 =====
+
 (function testCodeArtsModels() {
   const merged = caModels.mergeCatalog([{ id: "GLM-5.2" }], [{ id: "qwen3-vl" }], [{ id: "benefit-1" }]);
   eq(merged.length, 3, "CodeArts 三源合并去重");
@@ -165,7 +162,7 @@ const loomyImages = require("../electron/backend/proxy/loomy/images.cjs");
   ok(!caModels.isBenefitId(merged, "glm-5.2"), "CodeArts 非福利不误判");
 })();
 
-// ===== Loomy 图片：deepseek 标记改写 =====
+
 (function testLoomyImages() {
   eq(loomyImages.prefersTagFormat("deepseek-v3"), true, "Loomy deepseek 命中");
   eq(loomyImages.prefersTagFormat("spark-x"), false, "Loomy 非 deepseek 不命中");

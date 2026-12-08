@@ -8,11 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 侧栏「渠道额度」死渠道隐藏闸
-//  ① 纯函数 isUnusableChannel：两个条件缺一不可、长期有效永不算死、边界取「<= now」
-//  ② 接线钉：列表 / 空态 / 卡片计数三处都必须认可见集合，漏一处就会出现
-//     「写着 14 个渠道，下面只列 11 行」这类自相矛盾的界面
-// 跑法：node scripts/dev-sidebar-dead-channel-test.cjs（纯 Node、不联网、零副作用）
+
 "use strict";
 const assert = require("node:assert");
 const fs = require("node:fs");
@@ -30,8 +26,6 @@ function check(name, ok, detail) {
   else { failures.push(name + (detail ? `：${detail}` : "")); console.log(`FAIL  ${name}${detail ? `：${detail}` : ""}`); }
 }
 
-/** 转译并加载 TS 纯函数模块。必须 bundle 而不是 transform：裸 transform 会把相对依赖原样
- *  留在产物里，从临时目录 require 必炸。临时文件名每次唯一：require 按路径缓存。 */
 let loadSeq = 0;
 function loadModule(rel) {
   const { outputFiles: [{ text: code }] } = esbuild.buildSync({
@@ -54,10 +48,10 @@ function loadModule(rel) {
 function main() {
   const { isUnusableChannel } = loadModule("src/views/proxy/channelHealth.ts");
   const DAY = 86400000;
-  const NOW = 1_800_000_000_000; // 固定时钟：判据吃 now 参数，所以边界可以精确到毫秒
+  const NOW = 1_800_000_000_000;
   const S = (totalCredits, earliestExpire) => ({ totalCredits, earliestExpire });
 
-  // ===== ① 两个条件缺一不可 =====
+
   check("① 有号已过期 且 在线余额合计 0 ⇒ 判为死渠道",
     isUnusableChannel(S(0, NOW - DAY), NOW) === true);
   check("② 已过期但还有余额 ⇒ 不能藏（只看过期会把仍有可用号的渠道整条藏掉）",
@@ -67,13 +61,13 @@ function main() {
   check("④ 长期有效（earliestExpire=0）且余额 0 ⇒ 不能藏——0 是「没有到期时间」不是「1970 年就过期」",
     isUnusableChannel(S(0, 0), NOW) === false, String(isUnusableChannel(S(0, 0), NOW)));
 
-  // ===== ② 边界与口径 =====
+
   check("⑤ 到期时刻**正好等于** now ⇒ 算过期（与 pool.deriveAccountCredits 的 expiresAt <= now 同口径）",
     isUnusableChannel(S(0, NOW), NOW) === true);
   check("⑥ 差 1 毫秒才到期 ⇒ 还不算死（窗口边界不能被四舍五入吃掉）",
     isUnusableChannel(S(0, NOW + 1), NOW) === false);
 
-  // ===== ③ 反向对照：混合池里只藏该藏的 =====
+
   const pool = [
     { id: "dead1", summary: S(0, NOW - 3 * DAY) },
     { id: "alive-credit", summary: S(900, NOW - 3 * DAY) },
@@ -85,7 +79,7 @@ function main() {
   check("⑦ 五条里精确藏掉两条死渠道、留下三条（恒真/恒假的过滤器在这里都会红）",
     visible.join(",") === "alive-credit,alive-future,forever", visible.join(","));
 
-  // ===== ④ 接线钉：判据对了但视图没接上一样白搭 =====
+
   const sb = fs.readFileSync(path.join(ROOT, SIDEBAR), "utf8");
   check("⑧ 列表遍历 visibleChannels，不再遍历 channels（漏这一处就是「计数说有 14 个、下面只列 11 行」）",
     /v-for="c in visibleChannels"/.test(sb) && !/v-for="c in channels"/.test(sb));

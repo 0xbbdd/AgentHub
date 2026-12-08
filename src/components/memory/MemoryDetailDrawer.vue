@@ -35,7 +35,7 @@ const emit = defineEmits<{
   (e: "open", id: string): void;
 }>();
 
-/** 项目显示名走 store 的统一台账（slug 是机器标识，界面展示 name） */
+
 const mem = useMemoryStore();
 
 const memory = ref<MemoryDetail | null>(null);
@@ -49,7 +49,7 @@ const saving = ref(false);
 
 const tagsText = computed(() => (memory.value?.tags || []).join(" · "));
 
-/* 请求序号：在演化链/相关记忆里快速连点时，晚到的旧详情不许覆盖新详情 */
+
 let detailSeq = 0;
 watch(
   () => [props.show, props.id] as const,
@@ -95,7 +95,7 @@ async function save() {
     ElMessage.success("已保存");
     editing.value = false;
     emit("changed");
-    // 保存后整份重拉：相关记忆 / 演化链可能因标题/标签变化而重算，只刷新 memory 字段会用旧值
+
     const r = await api.memoryGet(memory.value.id);
     memory.value = r.memory;
     related.value = r.related || [];
@@ -159,7 +159,7 @@ async function openDir() {
 
 function jump(id: string) {
   if (!id || id === props.id) return;
-  // 交给父级换 id 打开（父级持有 currentId，抽屉自身只负责展示）
+
   emit("open", id);
 }
 </script>

@@ -8,11 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 请求流水保留期自测：注入值真驱动启动 GC、手动清理的边界与「宁可少删」的兜底、
-// 以及后端→preload→前端四处接线的逐点钉。
-// 跑法：node scripts/test-usage-retention.cjs
-//   （store.cjs 优先用 node:sqlite；老版本 node 没有它时用 ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/electron.exe scripts/test-usage-retention.cjs）
-// 纯临时沙箱（APPDATA / AGENT_SKILLS_HOME 指到 mkdtemp），不碰真实 stats.db、不联网、不起窗口。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -25,8 +21,8 @@ process.env.AGENT_SKILLS_HOME = path.join(WORK, "hub");
 fs.mkdirSync(process.env.APPDATA, { recursive: true });
 
 const store = require(path.join(ROOT, "electron", "backend", "proxy", "store.cjs"));
-// 断言抛出时结尾的清理跑不到：库句柄留在进程里，父进程等管道会等不到头
-process.on("exit", () => { try { store.close(); } catch { /* 报错退出，关不掉不影响结论 */ } });
+
+process.on("exit", () => { try { store.close(); } catch {   } });
 
 let pass = 0, failed = 0;
 function ok(cond, name) {
@@ -36,22 +32,20 @@ function ok(cond, name) {
 const DAY = 86400000;
 const NOW = Date.now();
 
-/** 走公开读面拿总数（不直连 db，避免判据依赖内部实现） */
+
 function total() { return store.statsDetail({ page: 1, pageSize: 1 }).total; }
 function put(ageDays, tag) {
   store.insertUsage({ ts: NOW - ageDays * DAY, reqId: tag, model: "m", channel: "trae", status: 200 });
 }
-/** 重开库：open() 里才会跑启动 GC，这是观察「注入值有没有真驱动 GC」的唯一途径 */
+
 function reopen() { store.close(); store.listAgents(); }
 
-// 前置：两个新导出没落地（改动没合上）时报一条干净的红并跳过 ①②，③ 的接线钉照常跑——
-// 基线上跑这份自测能看到「每一条都在管真事」，而不是一句异常中断
 const API_OK = typeof store.setUsageRetention === "function" && typeof store.cleanupUsage === "function";
 if (!API_OK) {
   ok(false, "①② 前置：store 的导出面上没有 setUsageRetention / cleanupUsage（改动没落地，这两段跳过）");
 }
 
-// ===== ① 注入值真驱动启动 GC（两档必须给出不同结果，否则 setter 是装饰品）=====
+
 if (API_OK) {
   put(0, "fresh"); put(2, "d2"); put(400, "d400");
   store.setUsageRetention(90);
@@ -62,7 +56,7 @@ if (API_OK) {
   reopen();
   ok(total() === 1, `① 改成 1 天后重开库，2 天前的那条也没了（实测剩 ${total()} 条）——两档结果不同才说明 GC 吃的是注入值而不是写死的 90`);
 
-  // 非法值必须「忽略并保留现值」：这里现值是 1，若非法值被当成 0，cutoff=now，fresh 也会被删
+
   put(0, "fresh2");
   store.setUsageRetention("abc");
   reopen();
@@ -76,9 +70,9 @@ if (API_OK) {
   reopen();
 }
 
-// ===== ② 手动清理：按天删 / 清空 / 边界钳位 =====
+
 if (API_OK) {
-  store.cleanupUsage(undefined, true); // 从空表开始，别接着 ① 的数据算数
+  store.cleanupUsage(undefined, true);
   put(0, "k0"); put(30, "k30"); put(400, "k400");
   const r1 = store.cleanupUsage(90, false);
   ok(r1.deleted === 1 && total() === 2,
@@ -94,7 +88,7 @@ if (API_OK) {
   ok(r3.deleted === 1 && r3.cutoff === 0 && total() === 0,
     `② all=true 清空整表且 cutoff 归 0（deleted=${r3.deleted}，剩 ${total()} 条）`);
 
-  // 垃圾 days 必须退回 90 天而不是 1 天：这条路径删的是不可恢复的历史，宁可少删
+
   put(0, "g0"); put(30, "g30");
   const r4 = store.cleanupUsage(undefined, false);
   const r5 = store.cleanupUsage("abc", false);
@@ -110,7 +104,7 @@ if (API_OK) {
   ok(total() === 0, `② 收尾清空（剩 ${total()} 条），下一段从空表开始`);
 }
 
-// ===== ③ 接线逐点钉：每条都要求「恰好命中一次」，命中 0 或多次都判红 =====
+
 {
   const pins = [
     ["electron/backend/config.cjs", /usageRetentionDays:\s*90,/g, "设置默认值 90（= 改动前 gc() 里写死的那个数）"],
@@ -136,7 +130,7 @@ if (API_OK) {
     const n = (src.match(new RegExp(re.source, "g")) || []).length;
     ok(n === 1, `③ ${rel}：${label} 恰好一处（实测 ${n} 处）`);
   }
-  // 全仓 IPC 面自证：注册的命令都在白名单里（这条不只管本次新增的那一条）
+
   const pre = fs.readFileSync(path.join(ROOT, "electron", "preload.cjs"), "utf8");
   const allowed = new Set([...pre.matchAll(/^\s+"([a-z0-9_]+)",/gm)].map((m) => m[1]));
   const registered = new Set();
@@ -148,7 +142,7 @@ if (API_OK) {
   ok(registered.size > 60 && missing.length === 0,
     `③ 全仓 ${registered.size} 条 ipcMain.handle 都在 preload 白名单里（缺：${missing.join(" ") || "无"}）`);
 
-  // 散文口径：改了行为就得改掉那句「写死 90 天」
+
   const stats = fs.readFileSync(path.join(ROOT, "src/views/proxy/ProxyStatsView.vue"), "utf8");
   ok(!/流水保留 90 天/.test(stats), "③ 统计页头注释不再写着「流水保留 90 天」（保留期已可配）");
   const cfgSec = fs.readFileSync(path.join(ROOT, "src/components/config/ConfigProxySection.vue"), "utf8");
@@ -157,16 +151,12 @@ if (API_OK) {
   ok(!/Date\.now\(\) - 90 \* 86400000/.test(storeSrc), "③ gc() 里没有残留的 90 天硬编码");
 }
 
-// ===== ④ 设置页钳位：把 .vue 里那两行原样抠出来真跑，而不是正则看过就算 =====
-// 真机 CDP 探针（vite preview + headless Chrome）量出「清空输入框直接保存」会把流水删到只剩一天，
-// 而 1 天正是这条设置最破坏性的取值——所以非正值一律兜底 90，而不是钳到下限 1：
-// 钳到 1 等于替用户把保留期静默改成一天，下次启动 GC 就把一天前的流水整批删了。
 {
   const src = fs.readFileSync(path.join(ROOT, "src/components/config/ConfigProxySection.vue"), "utf8");
   const m = src.match(/const urd = ([^\n]+);\r?\n\s*app\.config\.proxy\.usageRetentionDays = ([^\n]+);/);
   ok(!!m, `④ 从设置页源码抠到钳位那两行（抠不到即判红，不能让判据静默空转）`);
   if (!m) {
-    // 后续断言全依赖这两行，抠不到就别再跑，避免把「没有判据」读成「判据通过」
+
   } else {
     const body = `const urd = ${m[1]}; return ${m[2]};`;
     const clamp = (v) => new Function("app", body)({ config: { proxy: { usageRetentionDays: v } } });
@@ -184,8 +174,8 @@ if (API_OK) {
       [NaN, 90, "NaN → 兜底 90"],
     ];
     for (const [input, want, why] of T) ok(clamp(input) === want, `④ ${why}：${String(input)} → ${want}（实测 ${clamp(input)}）`);
-    // 差分正对照：同一套判据跑在「钳到下限」的朴素写法上，必须真的把 "" 与 0 判成 1——
-    // 否则上面那两条 →90 是恒真的空判据
+
+
     const naive = (v) => {
       const urd = Number(v);
       return Math.min(3650, Math.max(1, Math.round(Number.isFinite(urd) ? urd : 90)));
@@ -197,6 +187,6 @@ if (API_OK) {
   }
 }
 
-try { fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 3 }); } catch { /* 占用不影响结论 */ }
+try { fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 3 }); } catch {   }
 console.log(`\n${failed ? "FAIL" : "OK"} 流水保留期自测：${pass} 项通过，${failed} 项失败`);
 process.exit(failed ? 1 : 0);

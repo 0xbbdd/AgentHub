@@ -8,38 +8,17 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// CatPaw 入站消息归一化（协议依据：官方客户端实测，上游为
-// 官方客户端的消息组装逻辑）。**纯函数：不发网络、不读盘。**
-//
-// 上游 round/turn 不接受 OpenAI 的 messages，只接受它自己的消息块数组：
-//   user:      { type:"user",      messageId, content:[text | image_url], finished }
-//   assistant: { type:"assistant", messageId, content:[text | tool_use],  finished }
-//   tool:      { type:"tool",      messageId, content:[tool_result],      finished }
-// 两条不属于 messages 的东西被抽离成 round 请求体的独立字段：
-//   system 消息 → systemPromptContext.systemPromptOverride；developer 消息 → rulesMessage。
-//
-// 归一化规则总览（改前先读上游实现）：
-//   1. system/developer 抽离成独立字段；**位置不限**——上游 round 只认「一条前置 systemPrompt」，
-//      所以对话中间出现的指令按出现顺序并入对应字段（丢位置、不丢内容）。客户端把 system 放在
-//      对话中间是合法 OpenAI 形态（Claude 系实测 messages[2]=system）；早期这里报 400，而
-//      CatPawError.badRequest 带 fatal:true，会让整条请求不换号也不回退地当场失败；
-//   2. 连续多条 tool 消息（OpenAI 并行工具调用）合并为单条 tool 消息的多个 tool_result 块
-//      —— 上游明确拒绝 tool 消息连续出现；
-//   3. 相邻 assistant 合并（两条都带 tool_use 时无法安全合并，保留原样交给配对校验报错）；
-//   4. assistant tool_call 与随后的 tool 结果做配对校验，并用 assistant 侧 toolName 补齐
-//      tool 消息缺失的 toolName —— 这个补齐必须写回消息对象，因为 toolName 是指纹的一部分；
-//   5. 客户端打断未完成工具调用后直接发新 user 消息：补一条合成 tool 消息保持配对；
-//   6. 每条消息 messageId 必须非空（客户端没给就生成随机 UUID，上游 2026-09 起逐条校验）。
+
 "use strict";
 const { jsTruthy } = require("./fingerprint.cjs");
 const CatPawError = require("./errors.cjs");
 const { messageContent, normalizeToolCalls, toolResultContent } = require("./blocks.cjs");
 const util = require("../util.cjs");
 
-/** 打断未完成工具调用时补的合成 tool_result 文案（原实现逐字如此，会提交给上游，冻结不改） */
+
 const INTERRUPTED_TOOL_RESULT = "[工具调用被用户中断]";
 
-/** 单条消息归一化（阶段一）：返回 { directive: {role,text} } 或 { message } */
+
 function normalizeMessage(message, index) {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     throw CatPawError.badRequest(`messages[${index}] 必须是对象`);
@@ -52,20 +31,15 @@ function normalizeMessage(message, index) {
   throw CatPawError.badRequest(`不支持的消息角色: ${role}`);
 }
 
-/** 是否携带工具字段（system/developer/user 都不允许）。
- *  真值判定：空数组 `tool_calls: []` 在 JS 里是真值，也会被拒——保持这个口径 */
 function hasToolFields(message) {
   return ["tool_calls", "toolCalls", "tool_call_id"].some((key) => jsTruthy(message[key]));
 }
 
-/** `messageId` 取值：非空字符串用它（**原样，不 trim**），否则生成随机 UUID。
- *  上游 2026-09 起在 round 阶段逐条校验（errorCode=400 / unifyCode=1005010001 / messageId 不能为空），
- *  空串与缺失一样被拒。随机 UUID 不影响增量会话：指纹不读 messageId */
 function messageId(message) {
   return typeof message.id === "string" && message.id.trim() ? message.id : util.uuid();
 }
 
-/** `finished: message.finished !== false`（只有显式 false 才是未完成） */
+
 function finishedFlag(message) {
   return message.finished !== false;
 }
@@ -97,15 +71,15 @@ function normalizeAssistant(message, index) {
   if (content.some((b) => b.type !== "text")) {
     throw CatPawError.badRequest(`messages[${index}] 的 assistant 只允许文本与 tool_calls`);
   }
-  // `reasoning_content ?? reasoningContent`（空值合并）：null 会继续看驼峰；
-  // 两者非空时必须是字符串
+
+
   let reasoning = message.reasoning_content !== undefined && message.reasoning_content !== null
     ? message.reasoning_content
     : message.reasoningContent;
   if (reasoning !== undefined && reasoning !== null && typeof reasoning !== "string") {
     throw CatPawError.badRequest(`messages[${index}].reasoning_content 必须是字符串`);
   }
-  // `if (reasoning)`：非空串才挂载
+
   if (jsTruthy(reasoning)) {
     const target = content.find((b) => b.type === "text");
     if (target) target.reasoningContent = reasoning;
@@ -121,14 +95,14 @@ function normalizeTool(message, index) {
   const rawId = message.tool_call_id ?? message.toolCallId;
   const id = typeof rawId === "string" && rawId.trim() ? rawId : "";
   if (!id) throw CatPawError.badRequest(`messages[${index}] tool_call_id 缺失`);
-  // 这里**是** trim 过的（与 id 不同，与上游一致）
+
   const name = typeof message.name === "string" && message.name.trim() ? message.name.trim() : undefined;
   const result = toolResultContent(message, index);
   const block = { type: "tool_result", toolCallId: id };
   if (name) block.toolName = name;
   block.toolResult = result;
   const out = { type: "tool", messageId: messageId(message), content: [block], finished: finishedFlag(message) };
-  // requestedToolName 不进上游也不进指纹，保留只为与归一化产物逐字段对齐，方便对照排障
+
   if (name) out.requestedToolName = name;
   return { message: out };
 }
@@ -137,12 +111,12 @@ function messageType(message) {
   return message && typeof message.type === "string" ? message.type : undefined;
 }
 
-/** 消息是否含 tool_use 块 */
+
 function hasToolUse(message) {
   return Array.isArray(message.content) && message.content.some((b) => b.type === "tool_use");
 }
 
-/** 收集 assistant 的 tool_use 块为 [toolCallId, toolName]（按出现顺序） */
+
 function collectToolUse(message) {
   if (!Array.isArray(message.content)) return [];
   return message.content
@@ -150,13 +124,13 @@ function collectToolUse(message) {
     .map((b) => [String(b.toolCallId || ""), String(b.toolName || "")]);
 }
 
-/** `previous.content.push(...message.content)`（两处合并共用） */
+
 function appendContent(target, extra) {
   if (!Array.isArray(target.content) || !Array.isArray(extra.content)) return;
   target.content.push(...extra.content);
 }
 
-/** 相邻消息合并：连续 tool 合并；相邻 assistant 且至少一条没有 tool_use 才合并 */
+
 function mergeAdjacent(stage) {
   const merged = [];
   for (const item of stage) {
@@ -164,8 +138,8 @@ function mergeAdjacent(stage) {
       merged.push(item);
       continue;
     }
-    // 指令项对合并「透明」：它最终会被抽离出对话流，所以 [assistant, system, assistant] 抽离后
-    // 就是两条相邻 assistant，必须在这里先合并掉——不能因为中间夹了一条指令就漏合
+
+
     let previous = null;
     for (let i = merged.length - 1; i >= 0; i -= 1) {
       if (merged[i].message) {
@@ -190,7 +164,7 @@ function mergeAdjacent(stage) {
   return merged;
 }
 
-/** 合成「工具调用被用户中断」的 tool 消息（messageId 同样非空） */
+
 function synthInterruptMessage(pending) {
   return {
     type: "tool",
@@ -205,7 +179,7 @@ function synthInterruptMessage(pending) {
   };
 }
 
-/** 一条 tool 消息的配对校验 + toolName 回填（回填必须写回消息对象：toolName 进指纹） */
+
 function resolveToolMessage(message, index, pendingToolCalls) {
   if (!Array.isArray(message.content)) return message;
   const rewritten = [];
@@ -230,15 +204,12 @@ function resolveToolMessage(message, index, pendingToolCalls) {
   return { ...message, content: rewritten };
 }
 
-/** 抽离文本拼接：过滤空串后按 \n\n 连接，全空 → undefined（字段不出现） */
+
 function joinDirectives(parts) {
   const joined = parts.filter(Boolean).join("\n\n");
   return joined || undefined;
 }
 
-/** 把 OpenAI messages 归一化成上游消息块（round 全量提交用）。
- *  options.allowTrailingToolCalls：允许历史以「待响应的 assistant tool_call」结尾
- *  （工具续接请求专用；全新会话/长会话新轮次一律 false，否则视为历史被截断报错） */
 function normalizeMessages(messages, options = {}) {
   if (!Array.isArray(messages) || !messages.length) {
     throw CatPawError.badRequest("messages 必须是非空数组");
@@ -257,7 +228,7 @@ function assemble(merged, options) {
   for (const item of merged) {
     index += 1;
     if (item.directive) {
-      // 位置不校验：上游无处安放对话中间的 system/developer，只能并入指令字段
+
       if (item.directive.role === "system") systemParts.push(item.directive.text);
       else developerParts.push(item.directive.text);
       continue;
@@ -301,15 +272,13 @@ function assemble(merged, options) {
   };
 }
 
-/** 工具结果续接请求的归一化：只做 normalizeMessage + tool 合并，
- *  不合并相邻 assistant、不抽离 system/developer、不做配对校验 */
 function normalizeContinuationMessages(messages) {
   const normalized = [];
   (Array.isArray(messages) ? messages : []).forEach((message, index) => {
     const item = normalizeMessage(message, index);
     if (item.directive) {
-      // 防御性：prepare() 已先把指令抽走，续接尾部实际只会剩 tool 消息。万一走到这里，
-      // 这条 turn 请求只提交 tool 结果，指令无处可发——保留报错，不做静默丢弃
+
+
       throw CatPawError.badRequest(`messages[${index}] 的 ${item.directive.role} 必须位于所有对话消息之前`);
     }
     normalized.push(item.message);

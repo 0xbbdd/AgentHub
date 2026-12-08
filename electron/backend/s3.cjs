@@ -8,22 +8,13 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// S3 兼容对象存储传输层（issue #89）：与 webdav.cjs 同一组「按路径的文件级原语」，
-// 供 webdav.cjs 按 cfg.__s3 分派——四个同步引擎（技能/用量/号池/记忆）零改动。
-// 零 npm 依赖：AWS SigV4 手写签名（node:crypto），阿里云 OSS / 腾讯云 COS /
-// Cloudflare R2 / MinIO / 群晖等 S3 兼容服务均可直连。
-// 语义映射：list→ListObjectsV2（Delimiter=/ 判目录 + 自动翻页）、get/getText→GET object
-// （404 → null，与 WebDAV 语义一致）、put→PUT object、remove→DELETE object +
-// 前缀批量删（目录语义）、ensureDir→no-op（S3 无目录概念）、test→ListObjectsV2(max-keys=1)。
-// cfg 形状（moduleWebdav 注入）：{ __s3: true, endpoint, username(AK), password(SK),
-//   root, bucket, region, pathStyle }——username/password 复用为 AK/SK，让各引擎的
-// 「endpoint/账号/密码齐全才算已配置」判断对 S3 原样成立。
+
 "use strict";
 const crypto = require("node:crypto");
 const { URL } = require("node:url");
 
 const TIMEOUT_MS = 30000;
-const RETRY_DELAYS_MS = [800, 2400]; // 与 webdav.cjs 同款退避（仅 5xx/429 与网络层失败）
+const RETRY_DELAYS_MS = [800, 2400];
 
 function sha256Hex(buf) {
   return crypto.createHash("sha256").update(buf).digest("hex");
@@ -32,7 +23,7 @@ function hmac(key, data) {
   return crypto.createHmac("sha256", key).update(data).digest();
 }
 
-/** AWS UriEncode：逐字节，保留 [A-Za-z0-9-._~]，'/' 按需保留（canonical URI 不编码斜杠） */
+
 function uriEncode(str, encodeSlash = true) {
   const bytes = Buffer.from(String(str), "utf8");
   let out = "";
@@ -45,9 +36,6 @@ function uriEncode(str, encodeSlash = true) {
   return out;
 }
 
-/** 从逻辑 URL（joinUrl 产物：endpoint/root/rel，不含 bucket）拆出请求要素：
- *  bucketBase = 桶根（path-style 为 origin/bucket，虚拟.host 为 bucket.host），
- *  keyEncoded = 对象 key 的百分号编码路径（u.pathname 已编码，直接用于签名与请求） */
 function parts(url, cfg) {
   const u = new URL(url);
   const keyEncoded = u.pathname.replace(/^\/+/, "").replace(/\/+$/, "");
@@ -58,17 +46,15 @@ function parts(url, cfg) {
   return { u, key, keyEncoded, bucketBase, requestUrl: `${bucketBase}/${keyEncoded}` };
 }
 
-/** SigV4 请求头（全程 UTC）。AK/SK 读自 username/password（moduleWebdav 注入口径），
- *  保留 accessKeyId/secretKey 直传别名（自测可读性） */
 function authHeaders(method, requestUrl, cfg, payload, query, extraHeaders = {}) {
   const accessKey = cfg.accessKeyId || cfg.username || "";
   const secretKey = cfg.secretKey || cfg.password || "";
   const u = new URL(requestUrl);
-  const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, ""); // YYYYMMDDTHHMMSSZ
+  const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, "");
   const dateStamp = amzDate.slice(0, 8);
   const region = String(cfg.region || "us-east-1");
   const payloadHash = sha256Hex(payload || "");
-  // AWS 规范：签名头名一律小写（fetch 会归一大小写，但 canonical headers 必须按小写签名）
+
   const headers = {};
   for (const [k, v] of Object.entries({
     host: u.host,
@@ -107,7 +93,7 @@ function authHeaders(method, requestUrl, cfg, payload, query, extraHeaders = {})
   return headers;
 }
 
-/** 取消信号：与 webdav.cjs 共用同一模块级信号（call 时懒 require 避开循环加载） */
+
 function activeSignal() {
   try { return require("./webdav.cjs").syncActiveSignal(); } catch { return null; }
 }
@@ -125,7 +111,7 @@ async function request(method, requestUrl, cfg, body, query, extraHeaders = {}) 
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
       const headers = authHeaders(method, requestUrl, cfg, payload, query, extraHeaders);
-      // query 既要参与签名，也必须真的拼到请求 URL 上（否则服务端收不到参数、签名也对不上）
+
       const canonicalQuery = Object.keys(query || {})
         .sort()
         .map((k) => `${uriEncode(k)}=${uriEncode(query[k])}`)
@@ -134,12 +120,12 @@ async function request(method, requestUrl, cfg, body, query, extraHeaders = {}) 
       const res = await fetch(fetchUrl, {
         method,
         headers: { ...headers, ...(payload.length ? { "Content-Type": "application/octet-stream" } : {}) },
-        body: payload.length ? payload : undefined, // 空 Buffer 也是 truthy，GET/HEAD 不能带 body
+        body: payload.length ? payload : undefined,
         signal: sig && typeof AbortSignal.any === "function" ? AbortSignal.any([controller.signal, sig]) : controller.signal,
       });
       const retryable = res.status >= 500 || res.status === 429;
       if (retryable && attempt < RETRY_DELAYS_MS.length) {
-        try { await res.arrayBuffer(); } catch { /* 忽略 */ }
+        try { await res.arrayBuffer(); } catch {   }
         await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
         continue;
       }
@@ -158,11 +144,6 @@ async function request(method, requestUrl, cfg, body, query, extraHeaders = {}) 
   }
 }
 
-/** 解析 ListObjectsV2 XML：本应用只用 Key / CommonPrefixes/Prefix / IsTruncated / NextContinuationToken。
- *  注意 keys/dirs 保持**服务器返回的 XML 转义原形**（不在此处反转义）：
- *  - list() 消费时自行 xmlUnescape（拿到人类可读的文件名）；
- *  - remove() 直接把原形回填进 <Delete> 请求体——XML 转义形式在 XML 中正好合法。
- *  两处口径不同是有意为之，改动时须同时看这两个消费方。 */
 function parseListXml(xml) {
   const keys = [];
   const keyRe = /<Key>([\s\S]*?)<\/Key>/g;
@@ -186,9 +167,6 @@ function stripPrefix(name, prefix) {
   return prefix ? name.replace(new RegExp("^" + prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "") : name;
 }
 
-/** ListObjectsV2 的 XML 里 Key 只做 XML 实体转义、不做百分号编码——
- *  对它 decodeURIComponent 会把字面 %XX 序列解坏（甚至 URIError 炸掉整次列举），
- *  这里只反转义 XML 实体（&amp; 必须最后） */
 function xmlUnescape(s) {
   return String(s)
     .replace(/&lt;/g, "<")
@@ -198,7 +176,7 @@ function xmlUnescape(s) {
     .replace(/&amp;/g, "&");
 }
 
-/** 列目录（Delimiter=/ 判目录 + 自动翻页）：返回与 webdav.list 同形的条目 */
+
 async function list(url, cfg) {
   const { key, bucketBase } = parts(url, cfg);
   const prefix = key ? key + "/" : "";
@@ -216,8 +194,8 @@ async function list(url, cfg) {
       const name = stripPrefix(xmlUnescape(k), prefix);
       if (!name || seen.has(name)) continue;
       seen.add(name);
-      // href 与 WebDAV 侧保持同一契约（「可直接使用的完整 URL」）：name 已 XML 反转义，
-      // 拼回 URL 前必须百分号编码，否则含空格/中文/& 的文件名会得到非法 URL
+
+
       out.push({ href: url.replace(/\/+$/, "") + "/" + encodeURIComponent(name), name, isDir: false, size: 0, modified: null });
     }
     for (const d of parsed.dirs) {
@@ -257,8 +235,6 @@ async function put(url, cfg, text) {
   }
 }
 
-/** 删除远端「文件或目录」：先删本 key（404 幂等），再按前缀批量删子对象（目录语义；
- *  文件时前缀列举通常为空集）。与 webdav.remove 的「DELETE 集合即递归删」对齐。 */
 async function remove(url, cfg) {
   const { key, requestUrl, bucketBase } = parts(url, cfg);
   const res = await request("DELETE", requestUrl, cfg, "", {});
@@ -270,10 +246,10 @@ async function remove(url, cfg) {
   if (!prefix) return;
   for (;;) {
     const lres = await request("GET", bucketBase, cfg, "", { "list-type": "2", prefix, "max-keys": "1000" });
-    if (!lres.ok) return; // 列举失败不阻断（与 404 幂等同口径，下轮同步自愈）
+    if (!lres.ok) return;
     const parsed = parseListXml(await lres.text());
     if (!parsed.keys.length) return;
-    // POST /?delete 批量删（S3 规范要求 Content-MD5）
+
     const xmlBody = "<Delete>" + parsed.keys.map((k) => `<Object><Key>${k}</Key></Object>`).join("") + "</Delete>";
     const md5 = crypto.createHash("md5").update(xmlBody, "utf8").digest("base64");
     const dres = await request("POST", bucketBase, cfg, xmlBody, { delete: "" }, { "content-md5": md5 });
@@ -284,12 +260,12 @@ async function remove(url, cfg) {
   }
 }
 
-/** ensureDir：S3 无目录概念，no-op（与引擎的逐级建目录调用兼容） */
+
 async function ensureDir() {
   return;
 }
 
-/** 测试连接：ListObjectsV2(max-keys=1)，按状态码给可读提示（同 webdav.test 返回形状） */
+
 async function test(cfg) {
   const started = Date.now();
   if (!cfg.bucket) return { ok: false, message: "请填写桶名（Bucket）" };
@@ -314,7 +290,7 @@ async function test(cfg) {
   }
 }
 
-/** 网络层异常分类（与 webdav.cjs 同口径） */
+
 function networkKind(e) {
   if (!e) return "网络错误";
   if (e.name === "AbortError") {

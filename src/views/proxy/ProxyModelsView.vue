@@ -8,8 +8,8 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 反代网关 · 模型目录：渠道 tab（全部/各渠道）+ 官方目录拉取 + 启停开关 / 渠道覆盖 / 倍率与能力 / 自定义模型映射
-     管理态存框架整体配置（disabledModels / modelOverrides / modelAliases），保存即热生效（服务端每请求读盘） -->
+
+
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import * as api from "../../api/ipc";
@@ -23,23 +23,21 @@ const err = ref("");
 const msg = ref("");
 const syncing = ref("");
 const filter = ref("");
-const statusFilter = ref<"all" | "on" | "off">("all"); // 状态筛选：全部 / 已开启 / 已关闭
-const activeTab = ref(""); // "" = 全部
+const statusFilter = ref<"all" | "on" | "off">("all");
+const activeTab = ref("");
 const mainTab = ref<"catalog" | "alias" | "reverse">("catalog");
 const ruleDialogOpen = ref(false);
 
-// 渠道候选 = 号池当前渠道（渠道后续扩充时自动跟进，不写死）
+
 const channels = ref<{ id: string; display: string }[]>([]);
 const CHANNEL_OPTIONS = computed<{ value: "" | ProxyChannelId; label: string }[]>(() => [
   { value: "", label: "自动（打分）" },
   ...channels.value.map((c) => ({ value: c.id as ProxyChannelId, label: c.display })),
 ]);
 
-// 渠道 tab 只显示有模型的渠道：复用下方 modelsByChannel 预分组（O(渠道) 查直值，不再 O(渠道×模型) 逐对扫描）
+
 const tabChannels = computed(() => channels.value.filter((c) => (modelsByChannel.value[c.id] || []).length > 0));
 
-// 三重筛选的交集：渠道 tab → 启停状态 → 关键词（id 与显示名模糊匹配）。
-// 这个列表既是表格数据源，也是「一键开启/关闭/反选」的作用范围——所见即所改
 const rows = computed(() => {
   const kw = filter.value.trim().toLowerCase();
   return models.value.filter((m) => {
@@ -51,7 +49,7 @@ const rows = computed(() => {
   });
 });
 
-/** 当前筛选范围的人类可读描述：批量操作前让用户确认「打的是哪一片」 */
+
 const scopeText = computed(() => {
   const parts = [activeTab.value ? channelName(activeTab.value) : "全部渠道"];
   if (statusFilter.value !== "all") parts.push(statusFilter.value === "on" ? "仅已开启" : "仅已关闭");
@@ -65,7 +63,7 @@ function resetFilters() {
   statusFilter.value = "all";
 }
 
-// ===== 思考强度选项 =====
+
 const REASONING_EFFORT_OPTIONS = [
   { value: "", label: "默认" },
   { value: "off", label: "关闭思考 (off)" },
@@ -77,36 +75,32 @@ const REASONING_EFFORT_OPTIONS = [
   { value: "max", label: "最大 (max)" },
 ];
 
-// ===== 模型自定义参数更新 =====
-// ===== 上下文长度输入：显示 K/M 缩写，编辑时展开为数字 =====
-// ctxDraft 存「正在编辑的原始文本」：有 key 时输入框显示草稿，无 key 时显示 ctxDisplay 的缩写值。
-// 不在草稿态做任何格式化，用户输入的每个字符都原样保留，光标不会跳。
 const ctxDraft = ref<Record<string, string>>({});
 
-/** 该模型当前生效的上下文长度（自定义优先，否则渠道目录值） */
+
 function ctxValue(m: ProxyModel): number {
   return Number((app.config.proxy.modelCustom || {})[m.id]?.contextLength) || Number(m.contextLength) || 0;
 }
 
-/** 非编辑态显示值：K/M 缩写 */
+
 function ctxDisplay(m: ProxyModel): string {
   return fmtCtx(ctxValue(m));
 }
 
-/** 悬停提示：编辑说明 + 当前精确值（缩写有精度损失，精确数字放这里） */
+
 function ctxTip(m: ProxyModel): string {
   const v = ctxValue(m);
   return v ? `自定义上下文长度（Token）：${fmtInt(v)}，可直接写 128K / 1M，留空恢复默认` : "自定义上下文长度（Token），留空则恢复默认";
 }
 
-/** 提交编辑：解析 "128K"/"1M" 为数字落库；草稿清掉后回到缩写显示 */
+
 async function commitCtx(m: ProxyModel) {
   const raw = ctxDraft.value[m.id];
   if (raw === undefined) return;
   delete ctxDraft.value[m.id];
   const parsed = parseCtxInput(raw);
-  // 与「当前生效值」比较而不是与自定义值比较：只聚焦再失焦时草稿就是原始数字，
-  // 若拿自定义值(0)比就会把目录自带值误写成一条自定义覆盖（凭空多出「自」标记）
+
+
   if ((parsed || 0) === ctxValue(m)) return;
   await updateModelCustom(m, { contextLength: parsed });
 }
@@ -128,19 +122,19 @@ async function updateModelCustom(m: ProxyModel, patch: Partial<ModelCustomEntry>
   await refresh();
 }
 
-// ===== 模型映射（别名）管理 =====
+
 const aliasName = ref("");
 const aliasTarget = ref("");
 const aliases = computed<[string, string][]>(() => Object.entries(app.config.proxy.modelAliases || {}));
 
-// ===== 反向模型映射管理（统一请求名 -> 各渠道实际模型） =====
+
 const reverseName = ref("");
 const reverseTargets = ref<Record<string, string>>({});
 const reverseAliases = computed<[string, Record<string, string>][]>(() =>
   Object.entries(app.config.proxy.modelReverseAliases || {})
 );
 
-/** 渠道 → 模型列表的预分组：供目录 tab 展示融合后的渠道来源。 */
+
 const modelsByChannel = computed<Record<string, ProxyModel[]>>(() => {
   const map: Record<string, ProxyModel[]> = {};
   for (const c of channels.value) map[c.id] = [];
@@ -151,7 +145,7 @@ const modelsByChannel = computed<Record<string, ProxyModel[]>>(() => {
   }
   return map;
 });
-/** 反向映射目标必须来自适配器原始目录。融合目录会把统一名也注入 sources，不能作为目标候选。 */
+
 const reverseTargetsByChannel = computed<Record<string, string[]>>(() => models.value[0]?.channelModelIds || {});
 function channelTargetModels(chId: string) {
   return reverseTargetsByChannel.value[chId] || [];
@@ -170,7 +164,7 @@ async function addReverseAlias() {
   }
   const selfMapped = Object.entries(targetMap).filter(([ch, target]) => {
     if (target.toLowerCase() !== name.toLowerCase()) return false;
-    // 候选来自渠道原始目录：同名且是原生模型 = 合法恒等映射，只有非原生同名才是脏配置
+
     return !channelTargetModels(ch).some((m) => m.toLowerCase() === target.toLowerCase());
   });
   if (selfMapped.length) {
@@ -207,7 +201,7 @@ async function refresh() {
     ]);
     models.value = nextModels;
     channels.value = nextChannels;
-    // 渠道启闭：当前页签指向被关闭的渠道时回落「全部」（上游启闭后模型页立即跟随）
+
     if (activeTab.value && !channels.value.some((c) => c.id === activeTab.value)) activeTab.value = "";
     err.value = "";
   } catch (e) {
@@ -215,7 +209,7 @@ async function refresh() {
   }
 }
 
-/** 管理态写回整体配置（save 即热生效；保存后重拉对齐服务端口径） */
+
 async function persist(successMsg: string) {
   const r = await app.save();
   if (r && r.ok === false) {
@@ -226,7 +220,7 @@ async function persist(successMsg: string) {
   setTimeout(() => (msg.value = ""), 2000);
 }
 
-/** 启停开关：默认开；关闭即写入 disabledModels 落盘（软件记录，重启保持） */
+
 async function toggleEnabled(m: ProxyModel, v: string | number | boolean) {
   const on = !!v;
   const prev = m.enabled;
@@ -246,14 +240,11 @@ async function toggleEnabled(m: ProxyModel, v: string | number | boolean) {
   setTimeout(() => (msg.value = ""), 2000);
 }
 
-// ===== 批量启停：作用范围恒为「当前筛选出的可见模型」，不是整个目录 =====
-// 与单条开关同一份数据（disabledModels）与同一种比较口径（精确 id），
-// 因此批量结果与逐条点击完全等价，服务端每请求读盘热生效。
 const bulkBusy = ref(false);
-/** 待确认的批量操作：关闭/反选可能让模型大面积不可用（一键关闭「全部」会把整个网关打哑），先确认再落盘 */
+
 const bulkConfirm = ref<{ mode: "off" | "invert"; title: string; desc: string } | null>(null);
 
-/** 打开批量操作入口：开启是安全动作直接执行，关闭与反选先弹确认 */
+
 function requestBulk(mode: "on" | "off" | "invert") {
   const ids = rows.value.map((m) => m.id);
   if (!ids.length || bulkBusy.value) return;
@@ -337,7 +328,7 @@ async function removeAlias(from: string) {
   await persist(`已移除映射 ${from}`);
 }
 
-/** 拉取官方模型目录（云端接口，用号池账号 token，不依赖本地软件）：写回 rules/catalog.json 热生效 */
+
 async function syncCatalog(channel: string) {
   if (syncing.value) return;
   syncing.value = channel;
@@ -357,7 +348,7 @@ async function syncCatalog(channel: string) {
   }
 }
 
-/** 全部渠道并发拉取：逐渠道汇总结果，部分失败不拖垮整体 */
+
 async function syncAll() {
   if (syncing.value) return;
   syncing.value = "__all__";
@@ -389,7 +380,7 @@ onMounted(refresh);
     <div class="page-body">
       <div v-if="err" class="card err-card"><div class="set-desc err-text">{{ err }}</div></div>
 
-      <!-- 顶部三大 Tab：合并模型目录 / 自定义模型映射 / 全渠道反向模型映射 + 路由说明按钮 -->
+
       <div class="models-main-tabs">
         <button class="main-tab-btn" :class="{ active: mainTab === 'catalog' }" @click="mainTab = 'catalog'">
           {{ activeTab ? channelName(activeTab) + "模型目录" : "合并模型目录" }}
@@ -406,9 +397,9 @@ onMounted(refresh);
         </button>
       </div>
 
-      <!-- Tab 1: 模型目录 -->
+
       <template v-if="mainTab === 'catalog'">
-        <!-- 页头工具条：渠道分段选择器在左、状态筛选与搜索与官方目录拉取在右 -->
+
         <div class="models-head">
           <div class="seg-group">
             <span class="seg-label">渠道</span>
@@ -457,7 +448,7 @@ onMounted(refresh);
           <div class="card-title">
             {{ activeTab ? channelName(activeTab) + "模型目录" : "合并模型目录" }}
             <span class="right">{{ rows.length }} 个模型 · 保存即热生效</span>
-            <!-- 批量启停：作用范围 = 上表当前筛选结果（渠道 / 状态 / 关键词三重筛选的交集） -->
+
             <div class="bulk-bar">
               <el-tooltip content="启用当前筛选出的全部模型" placement="top">
                 <button class="btn btn-sm" :disabled="bulkBusy || !rows.length" @click="requestBulk('on')">
@@ -480,17 +471,17 @@ onMounted(refresh);
             <table class="table table-bare" style="table-layout: fixed; width: 100%">
               <colgroup>
                 <col style="width: auto; min-width: 150px" />
-                <!-- 上下文列：输入框 62px + 自badge 21px + 左右 padding 24px = 107px 起步（显示 131K / 1M 缩写） -->
+
                 <col style="width: 108px" />
-                <!-- 思考强度列：select 90px + 自badge 21px + 左右 padding 24px = 135px 起步 -->
+
                 <col style="width: 136px" />
                 <col style="width: 58px" />
                 <col style="width: 78px" />
                 <col v-if="!activeTab" style="width: 110px" />
-                <!-- 渠道覆盖列：select 固定 100px + 单元格左右 padding 各 12px = 124px 起步（118 仍差 6px） -->
+
                 <col style="width: 124px" />
-                <!-- 状态列：开关固定 40px + 单元格左右 padding 各 12px = 64px 起步。
-                     48px 的内容区只有 24px，开关必然溢出被裁（4K@200% 报障的直接原因） -->
+
+
                 <col style="width: 68px" />
               </colgroup>
               <thead>
@@ -513,8 +504,8 @@ onMounted(refresh);
                   </td>
                   <td>
                     <div class="custom-cell">
-                      <!-- 非编辑态显示 K/M 缩写（131K / 1M），聚焦时才展开成完整数字：
-                           列宽只有 90px，直接显示 131072 必然被裁。原生 title 显示精确值，避免逐行挂载 Popper -->
+
+
                       <input
                         type="text"
                         class="f-input custom-input"
@@ -546,7 +537,7 @@ onMounted(refresh);
                     </div>
                   </td>
                   <td class="mono">{{ fmtRate(m.rate) }}</td>
-                  <!-- 能力/来源渠道：列宽固定且内容可多值，悬停原生 title 展开完整清单，避免每行多枚 Popper 拖慢点击 -->
+
                   <td>
                     <span
                       class="tip-host"
@@ -609,7 +600,7 @@ onMounted(refresh);
         </div>
       </template>
 
-      <!-- Tab 2: 自定义模型映射 -->
+
       <div v-else-if="mainTab === 'alias'" class="card">
         <div class="card-title">
           自定义模型映射
@@ -636,7 +627,7 @@ onMounted(refresh);
         </div>
       </div>
 
-      <!-- Tab 3: 全渠道反向模型映射 -->
+
       <div v-else-if="mainTab === 'reverse'" class="card">
         <div class="card-title">
           全渠道反向模型映射
@@ -706,7 +697,7 @@ onMounted(refresh);
       </div>
     </div>
 
-    <!-- 批量启停确认（关闭/反选会改变大量模型的可用性，先确认再落盘） -->
+
     <div v-if="bulkConfirm" class="p-mask" @click.self="bulkConfirm = null">
       <div class="p-dlg glass">
         <div class="p-title">{{ bulkConfirm.title }}</div>
@@ -718,7 +709,7 @@ onMounted(refresh);
       </div>
     </div>
 
-    <!-- 路由与切换规则小弹窗 -->
+
     <Teleport to="body">
       <div v-if="ruleDialogOpen" class="p-mask" @click.self="ruleDialogOpen = false">
         <div class="p-dlg glass rule-dlg" role="dialog" aria-modal="true" aria-label="路由与切换规则">
@@ -753,7 +744,7 @@ onMounted(refresh);
 </template>
 
 <style scoped>
-/* ===== 顶部三大 Tab 切换按钮 ===== */
+
 .models-main-tabs {
   display: flex;
   align-items: center;
@@ -787,7 +778,7 @@ onMounted(refresh);
   background: var(--accent-dim);
 }
 
-/* ===== 路由与切换规则弹窗 ===== */
+
 .custom-native-select {
   height: 28px;
   padding: 0 6px;
@@ -880,7 +871,7 @@ onMounted(refresh);
   justify-content: flex-end;
 }
 
-/* ===== 页头工具条：分段选择器 + 搜索 + 拉取，一条 30px 控件线；反馈消息浮层不占布局 ===== */
+
 .models-head {
   position: relative;
   display: flex;
@@ -894,7 +885,7 @@ onMounted(refresh);
   align-items: center;
   gap: 8px;
 }
-/* 带文字标签的分段组：页头有两个 seg（渠道 / 状态），无标签时两组「全部」会混淆 */
+
 .seg-group {
   display: inline-flex;
   align-items: center;
@@ -905,8 +896,8 @@ onMounted(refresh);
   color: var(--text-3);
   white-space: nowrap;
 }
-/* 渠道分段选择器：容器框住选项，选中项点亮（与号池弹窗的方式切换同一语言）；
-   容器 padding 3px + 内项 22px + 边框 = 30px，与右侧 .btn / 搜索框同高成一条线 */
+
+
 .seg {
   display: inline-flex;
   align-items: center;
@@ -945,7 +936,7 @@ onMounted(refresh);
   outline: 2px solid var(--accent-line);
   outline-offset: 1px;
 }
-/* 搜索框：图标 + 无框输入 + 快捷清空；聚焦时整框点亮主色并给图标染色 */
+
 .search-box {
   display: inline-flex;
   align-items: center;
@@ -1003,11 +994,11 @@ onMounted(refresh);
   color: var(--text);
   background: var(--line);
 }
-/* 拉取按钮里的云下载图标与文字同高（.btn 自带 6px 图文间距） */
+
 .head-tools .btn .ph {
   font-size: 13px;
 }
-/* 拉取反馈：浮在工具条下缘，进出均不挤动任何布局 */
+
 .head-msg {
   position: absolute;
   top: calc(100% + 8px);
@@ -1034,13 +1025,13 @@ onMounted(refresh);
     transition: none;
   }
 }
-/* 卡片标题右端批量按钮组：.right 的 margin-left:auto 已把这一组推到最右 */
+
 .bulk-bar {
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
-/* 窄窗口下标题行允许换行：三个批量按钮 + 计数挤不下时整体落到第二行，不压扁按钮 */
+
 .card-title {
   flex-wrap: wrap;
   row-gap: 8px;
@@ -1048,7 +1039,7 @@ onMounted(refresh);
 .bulk-bar .btn .ph {
   font-size: 12px;
 }
-/* 空态里的行内重置按钮：长得像链接，不抢表格主视觉 */
+
 .link-btn {
   border: none;
   background: none;
@@ -1107,7 +1098,7 @@ onMounted(refresh);
 .alias-del:hover {
   color: var(--err, #e05555);
 }
-/* 自定义单元格（上下文与思考强度） */
+
 .custom-cell {
   position: relative;
   display: inline-flex;
@@ -1143,8 +1134,6 @@ onMounted(refresh);
   line-height: 1;
 }
 
-/* 能力 / 来源渠道列的悬停浮窗：内容多值时展开完整清单。
-   宿主保持 inline-block 收在列宽内，浮窗走 teleport，不改变行高与列宽 */
 .tip-host {
   display: inline-block;
   max-width: 100%;
@@ -1152,7 +1141,7 @@ onMounted(refresh);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* 有可展开内容时才给 help 光标，暗示可悬停（浮窗禁用时不误导） */
+
 .tip-host.can-tip {
   cursor: help;
 }
@@ -1167,7 +1156,7 @@ onMounted(refresh);
   white-space: nowrap;
 }
 
-/* 反向模型映射卡片样式 */
+
 .rev-form {
   display: flex;
   flex-direction: column;

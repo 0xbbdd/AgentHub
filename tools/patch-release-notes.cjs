@@ -8,10 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 发版收尾：把 build/release-notes.md 写进 GitHub Release body。
-// electron-builder 创建 Release 只传 tag/name/draft，不传 body（源码确认），
-// body 为空时 Release 页无说明，atom feed 兜底路径也拿不到更新说明，必须补。
-// 用法：node tools/patch-release-notes.cjs <version> <notes.md 路径>（CI 用，GH_TOKEN 环境变量）
+
 "use strict";
 const fs = require("node:fs");
 const REPO = "0xbbdd/AgentHub";

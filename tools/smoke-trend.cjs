@@ -8,7 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// getTrend 冒烟：多天模式（含 cacheHitRate）+ 单日按小时模式（24 点补齐）
+
 "use strict";
 const db = require("../electron/backend/db.cjs");
 
@@ -30,6 +30,6 @@ console.log(`[单日 ${today}] rows=${single.length}（应为 24）`);
 show("单日", single);
 console.log("  首尾点 date:", single[0]?.date, "/", single[23]?.date);
 
-// 空天（很久以前）也应补齐 24 点且全 0
+
 const empty = db.getTrend("local", 1, null, null, "2020-01-01");
 console.log(`[空天 2020-01-01] rows=${empty.length} 全零=${empty.every((r) => r.total === 0)}`);

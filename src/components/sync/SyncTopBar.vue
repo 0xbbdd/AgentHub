@@ -8,8 +8,8 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 用量同步模块顶栏：数据源切换（全部 + 独立源 + 组下拉）+ 同步状态 + 立即同步
-     原「用量记录同步」AppBar.vue；主题切换按钮归框架侧栏，这里不再重复 -->
+
+
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useSyncStore, ALL_SOURCES } from "../../stores/sync";
@@ -17,21 +17,21 @@ import type { SourceInfo, TopBarItem } from "../../types/sync";
 
 const app = useSyncStore();
 
-// 来源清单与名称来自后端 list_sources（唯一事实源是适配器），前端不再硬编码
+
 const lastSyncLabel = computed(() => {
   const t = app.sync.lastSyncAt;
   return t ? new Date(t).toLocaleString("zh-CN", { hour12: false }) : "—";
 });
 
-// ===== 分组下拉（仅 ≥2 个可见子源的组显示为组 pill） =====
+
 const menu = ref<{ key: string; top: number; left: number; minWidth: number } | null>(null);
 
-/** 组 pill 显示名：激活子源名优先，否则组缩略名 */
+
 function groupLabel(item: TopBarItem): string {
   if (item.kind !== "group") return item.source.name;
   return item.children.find((c) => c.id === app.activeSource)?.name ?? item.label;
 }
-/** 退化/独立源统一取子源 */
+
 function plainOf(item: TopBarItem): SourceInfo {
   return item.kind === "group" ? item.children[0] : item.source;
 }
@@ -74,7 +74,7 @@ onUnmounted(() => {
 <template>
   <header class="appbar sync-topbar sync-scope">
     <div class="source-tabs-wrap">
-      <!-- 「全部」固定在横向滚动盒之外，按钮再多也始终可见 -->
+
       <button
         class="source-tab source-tab-all"
         :class="{ active: app.activeSource === ALL_SOURCES }"
@@ -86,7 +86,7 @@ onUnmounted(() => {
       <span class="tabs-divider"></span>
       <div class="source-tabs">
         <template v-for="item in app.topItems(false)" :key="item.kind === 'group' ? 'g:' + item.key : item.source.id">
-          <!-- 组（≥2 个可见子源）：组 pill + 下拉选择器 -->
+
           <button
             v-if="item.kind === 'group' && item.children.length > 1"
             class="source-tab source-tab-group"
@@ -97,7 +97,7 @@ onUnmounted(() => {
             <span>{{ groupLabel(item) }}</span>
             <svg class="grp-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
           </button>
-          <!-- 组内仅剩 1 个可见子源时退化为普通 pill；独立源同此 -->
+
           <button
             v-else
             class="source-tab"
@@ -127,7 +127,7 @@ onUnmounted(() => {
     </button>
   </header>
 
-  <!-- 分组下拉：Teleport 到 body，避免被顶栏横向滚动盒裁剪（sync-scope 保持样式作用域） -->
+
   <Teleport to="body">
     <div
       v-if="menu"

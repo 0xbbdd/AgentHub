@@ -20,8 +20,8 @@ const app = useSyncStore();
 const items = computed(() => {
   const s = props.summary;
   const netInput = Math.max(0, s.inputTokens - s.cacheReadTokens);
-  // 色板全部取全局主题 token：info 蓝 / accent 绿系 / warn 琥珀 / 中性灰，跟随明暗主题，
-  // 五项彼此可辨（不再用 accent 与 info 调出的浑浊中间色）
+
+
   return [
     { label: "净新增输入", value: netInput, color: "var(--info)" },
     { label: "缓存命中", value: s.cacheReadTokens, color: "var(--accent-strong)" },

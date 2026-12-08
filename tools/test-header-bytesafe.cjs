@@ -8,9 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// HTTP header ByteString 边界自测（issue #148）
-// 运行：node tools/test-header-bytesafe.cjs
-// 覆盖：util 纯函数、Qoder 领取/状态探测的 header、统一 httpJson/fetchStream 出口。
+
 "use strict";
 const util = require("../electron/backend/proxy/util.cjs");
 

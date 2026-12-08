@@ -8,20 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · Qoder 图片多模态实测
-// 用法：ELECTRON_RUN_AS_NODE=1 electron tools/proxy-qoder-vision-probe.cjs [--model qfmodel]
-//
-// 为什么需要：适配器此前对 image_url 只是"原样透传"，从未真实发给上游验证过。
-// 本脚本回答四个问题：
-//   ① 上游是否接受 OpenAI 的 image_url 形态（data URL）
-//   ② 模型能否真的"看到"图片内容（而非把 base64 当文本吞掉）
-//   ③ 不支持视觉的模型（mmodel）会返回什么错误
-//   ④ detail 字段是否被接受
-//
-// 测试图：现场生成一张 64x64 纯色 PNG（红底 + 白块），让模型回答颜色/形状。
-// 若模型答对颜色，说明图片确实被解码识别，而不是被忽略。
-//
-// 默认用 qfmodel（免费，price_factor=0）避免消耗 credits。
+
 "use strict";
 const os = require("node:os");
 const path = require("node:path");
@@ -34,19 +21,19 @@ function argVal(name, def) {
 }
 const MODEL = argVal("--model", "qfmodel");
 
-/** 生成一张 64x64 的 PNG：纯红底 + 中心白色方块（便于模型判断"主色是什么"） */
+
 function makePng() {
   const W = 64, H = 64;
   const raw = Buffer.alloc((W * 3 + 1) * H);
   let p = 0;
   for (let y = 0; y < H; y++) {
-    raw[p++] = 0; // filter: none
+    raw[p++] = 0;
     for (let x = 0; x < W; x++) {
       const inCenter = x >= 24 && x < 40 && y >= 24 && y < 40;
-      // 中心白，其余纯红
-      raw[p++] = inCenter ? 255 : 255; // R
-      raw[p++] = inCenter ? 255 : 0;   // G
-      raw[p++] = inCenter ? 255 : 0;   // B
+
+      raw[p++] = inCenter ? 255 : 255;
+      raw[p++] = inCenter ? 255 : 0;
+      raw[p++] = inCenter ? 255 : 0;
     }
   }
   const idat = zlib.deflateSync(raw);

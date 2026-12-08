@@ -8,24 +8,16 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// New API 价格源回归守卫（不联网，全部用本地 fixture）
-//
-// 锁四件事：
-//   A. 倍率换算口径与 new-api 一致：base = model_ratio × 2 × 分组倍率（USD/1M）
-//   B. 三类必须跳过的脏数据：按次计费 / 阶梯表达式 / 倍率未配置（37.5 兜底）
-//   C. 价格来源优先级：手动 > New API > 远程 > 内置，且低优先级段保留不删
-//   D. 托底：空响应不删已有段、同价幂等、旧版客户端整表覆盖后锚点被清（下轮自愈）
-//
-// 全部在沙箱数据目录内运行，带安全闸门，绝不触碰真实用量库。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
 const SANDBOX = fs.mkdtempSync(path.join(os.tmpdir(), "ah-newapi-"));
-process.env.USERPROFILE = SANDBOX; // Windows os.homedir()
-process.env.HOME = SANDBOX; // Linux/macOS os.homedir()
-process.env.APPDATA = path.join(SANDBOX, "appdata"); // 隔离真实 %APPDATA%
+process.env.USERPROFILE = SANDBOX;
+process.env.HOME = SANDBOX;
+process.env.APPDATA = path.join(SANDBOX, "appdata");
 
 let pass = 0, fail = 0; const bad = [];
 function ok(name, cond, extra) {
@@ -48,7 +40,7 @@ if (!path.resolve(dbPath).toLowerCase().startsWith(path.resolve(SANDBOX).toLower
 const db = require("../electron/backend/db.cjs");
 const billing = require("../electron/backend/billing.cjs");
 
-// ===== fixture：贴近 /api/pricing 真实返回（含各类需要跳过的脏数据）=====
+
 const FIXTURE = {
   success: true,
   data: [
@@ -117,7 +109,7 @@ ok("归一化匹配（带日期）", billing.matchModel(index, "gpt-4o-2024-08-0
 ok("归一化匹配（带供应商前缀）", billing.matchModel(index, "openai/claude-3-5-sonnet").via === "normalized");
 ok("无对应模型返回 null", billing.matchModel(index, "gpt-4o-mini") === null);
 
-// 同名带后缀与不带后缀并存时，通用价（无后缀者）优先接管未知日期
+
 const dual = new Map([
   ["gpt-4o", { modelId: "gpt-4o", inputPerM: 2.5, outputPerM: 10, cacheReadPerM: 0, cacheWritePerM: 0, currency: "USD" }],
   ["gpt-4o-2024-08-06", { modelId: "gpt-4o-2024-08-06", inputPerM: 3, outputPerM: 12, cacheReadPerM: 0, cacheWritePerM: 0, currency: "USD" }],
@@ -184,7 +176,7 @@ const again = db.applySourcePricing(same, "newapi");
 ok("同价重复应用 → 全部跳过（不产生新版本）", again.added === 0 && again.updated === 0 && again.skipped === 1, JSON.stringify(again));
 ok("价格段数量未变（没有开新段）", db.countSourcePrices("newapi") === beforeSeg, `${beforeSeg} -> ${db.countSourcePrices("newapi")}`);
 
-// 旧版客户端（不认识 newapi 来源）上传的价格表：整表覆盖后段丢失，锚点必须被清，下轮才会重拉
+
 db.setMeta("newapi_pricing_hash", "deadbeef");
 db.setMeta("newapi_pricing_at", "12345");
 const legacyPayload = db.listAllPrices().filter((p) => p.source !== "newapi");
@@ -193,7 +185,7 @@ ok("旧版 payload 整表替换后 New API 段消失", db.countSourcePrices("new
 ok("拉取锚点被清（下轮同步强制重拉）", !db.getMeta("newapi_pricing_hash") && db.getMeta("newapi_pricing_at") === "0",
   `${JSON.stringify(db.getMeta("newapi_pricing_hash"))} / ${JSON.stringify(db.getMeta("newapi_pricing_at"))}`);
 
-// 新版客户端上传（含 newapi 段）时锚点不该被动
+
 db.applySourcePricing(same, "newapi");
 db.setMeta("newapi_pricing_hash", "cafebabe");
 db.replacePrices(db.listAllPrices(), Date.now(), undefined);

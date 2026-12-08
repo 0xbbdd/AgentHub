@@ -8,12 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · 用量统计增强自测：区间归一 / 粒度决策 / KPI 与序列 / 富字段排行 / 各 Key 用量 /
-// 状态分桶 / Token 构成 / 明细模糊搜索与筛选汇总。
-// 跑法：node scripts/test-proxy-stats.cjs
-//   （store.cjs 优先用 node:sqlite；老版本 node 没有它时用
-//     ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/electron.exe scripts/test-proxy-stats.cjs）
-// 纯临时沙箱（APPDATA / AGENT_SKILLS_HOME 指到 mkdtemp），不碰真实 stats.db、不联网、不起窗口。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -26,8 +21,8 @@ process.env.AGENT_SKILLS_HOME = path.join(WORK, "hub");
 fs.mkdirSync(process.env.APPDATA, { recursive: true });
 
 const store = require(path.join(ROOT, "electron", "backend", "proxy", "store.cjs"));
-// 断言抛出时结尾的清理跑不到：库句柄留在进程里，父进程等管道会等不到头
-process.on("exit", () => { try { store.close(); } catch { /* 报错退出，关不掉不影响结论 */ } });
+
+process.on("exit", () => { try { store.close(); } catch {   } });
 
 let pass = 0, failed = 0;
 function ok(cond, name) {
@@ -39,7 +34,7 @@ function eq(actual, expect, name) {
   ok(a === e, `${name}（实测 ${a}，期望 ${e}）`);
 }
 
-// 前置：新增导出没落地时报一条干净的红并退出——基线上跑这份自测能看到它在管真事
+
 const API = ["normRange", "pickGranularity", "statsOverview", "statsSummary", "statsSeries", "statsTopRich", "statsKeys", "statsStatus", "statsTokenMix"];
 const missing = API.filter((n) => typeof store[n] !== "function");
 ok(missing.length === 0, `新增聚合面全部导出（缺：${missing.join(" ") || "无"}）`);
@@ -48,7 +43,7 @@ if (missing.length) { console.log("\nFAIL 统计自测：导出缺失，后续�
 const DAY = 86400000;
 const NOW = Date.now();
 const dayStart = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
-// 数据落在「今天中午」，避免断言随当前时刻漂移；「今天」区间到 NOW 为止
+
 const T0 = dayStart(NOW) + 12 * 3600000;
 const TODAY_FROM = dayStart(NOW);
 const TODAY_TO = NOW;
@@ -74,7 +69,7 @@ function put(o) {
   });
 }
 
-// ===== 夹具：今天 4 条（3 成功 + 1 个 429）、3 天前 1 条、10 天前 1 条 500 =====
+
 put({ reqId: "a1", keyId: "k1", keyName: "主 Key", channel: "trae", accountId: "acc1", accountName: "主号", model: "m1", promptTokens: 100, completionTokens: 50, cacheReadTokens: 40, ttftMs: 100, latencyMs: 300 });
 put({ reqId: "a2", keyId: "k1", keyName: "主 Key", channel: "trae", accountId: "acc1", accountName: "主号", model: "m1", promptTokens: 200, completionTokens: 80, ttftMs: 200, latencyMs: 500 });
 put({ reqId: "a3", keyId: "k2", keyName: "备用 Key", channel: "workbuddy", accountId: "acc2", accountName: "备用号", model: "m2", promptTokens: 300, completionTokens: 120, ttftMs: 300, latencyMs: 700 });
@@ -82,7 +77,7 @@ put({ reqId: "a4", keyId: "k2", keyName: "备用 Key", channel: "workbuddy", acc
 put({ reqId: "b1", ts: T0 - 3 * DAY, keyId: "k1", keyName: "主 Key", channel: "trae", accountId: "acc1", accountName: "主号", model: "m1", promptTokens: 1000, completionTokens: 400, ttftMs: 900, latencyMs: 1500 });
 put({ reqId: "c1", ts: T0 - 10 * DAY, keyId: "k3", keyName: "老 Key", channel: "raccoon", accountId: "acc3", accountName: "老号", model: "m3", promptTokens: 5000, completionTokens: 2000, status: 500, error: "boom" });
 
-// ===== ① 区间归一与粒度决策 =====
+
 console.log("\n① 区间归一 / 粒度决策");
 {
   const d = store.normRange(undefined, undefined);
@@ -96,7 +91,7 @@ console.log("\n① 区间归一 / 粒度决策");
   eq(store.pickGranularity(NOW - 10 * DAY, NOW, "hour"), "day", "显式要小时但跨度 10 天 → 回落按天（防桶爆炸）");
 }
 
-// ===== ② 区间 KPI：四类 token 分列、成功率、P50 =====
+
 console.log("\n② 区间 KPI（statsSummary）");
 {
   const s = store.statsSummary(TODAY_FROM, TODAY_TO);
@@ -110,7 +105,7 @@ console.log("\n② 区间 KPI（statsSummary）");
   eq([empty.req, empty.totalTokens, empty.successRate], [0, 0, 100], "空区间回全 0，成功率兜底 100");
 }
 
-// ===== ③ 时间序列：补零 + 粒度 =====
+
 console.log("\n③ 时间序列（statsSeries）");
 {
   const hour = store.statsOverview({ from: TODAY_FROM, to: TODAY_TO }).range;
@@ -125,7 +120,7 @@ console.log("\n③ 时间序列（statsSeries）");
   eq(day7.reduce((a, p) => a + p.req, 0), 5, "7 天序列合计 = 今日 4 + 3 天前 1（10 天前那条被区间挡住）");
 }
 
-// ===== ④ 富字段排行：请求/响应 token 分列 =====
+
 console.log("\n④ TOP 排行（statsTopRich）");
 {
   const ch = store.statsTopRich("channel", TODAY_FROM, TODAY_TO);
@@ -140,7 +135,7 @@ console.log("\n④ TOP 排行（statsTopRich）");
   ok(!models7.some((m) => m.name === "m3"), "7 天区间捞不到 10 天前的 m3（区间隔离生效）");
 }
 
-// ===== ⑤ 各 Key 用量 =====
+
 console.log("\n⑤ 各 Key 用量（statsKeys）");
 {
   const keys = store.statsKeys(TODAY_FROM, TODAY_TO);
@@ -151,7 +146,7 @@ console.log("\n⑤ 各 Key 用量（statsKeys）");
   eq(store.statsKeys(NOW - 30 * DAY, NOW).length, 3, "30 天区间三把 Key");
 }
 
-// ===== ⑥ 状态分桶与 Token 构成 =====
+
 console.log("\n⑥ 状态分桶 / Token 构成");
 {
   const st = store.statsStatus(TODAY_FROM, TODAY_TO);
@@ -163,7 +158,7 @@ console.log("\n⑥ 状态分桶 / Token 构成");
   eq(mix.map((x) => [x.key, x.value]), [["prompt", 610], ["completion", 250]], "Token 构成 = 输入 / 输出两个互斥分量");
 }
 
-// ===== ⑦ 明细：模糊搜索 / 状态筛选 / 区间 / 筛选汇总 =====
+
 console.log("\n⑦ 请求明细（statsDetail）");
 {
   const all = store.statsDetail({ from: NOW - 30 * DAY, to: NOW, page: 1, pageSize: 50 });
@@ -181,14 +176,14 @@ console.log("\n⑦ 请求明细（statsDetail）");
   eq(store.statsDetail({ from: NOW - 30 * DAY, to: NOW, status: "ok" }).total, 4, "状态桶 ok 命中 4 条");
   eq(store.statsDetail({ from: NOW - 30 * DAY, to: NOW, status: "4xx" }).total, 1, "状态桶 4xx 命中 1 条");
   eq(store.statsDetail({ from: NOW - 30 * DAY, to: NOW, status: "5xx" }).total, 1, "状态桶 5xx 命中 1 条");
-  // LIKE 转义：用户敲一个 % 不能变成「匹配全表」
+
   eq(store.statsDetail({ from: NOW - 30 * DAY, to: NOW, key: "%" }).total, 0, "搜索里的 % 被转义成字面量（不命中全表）");
   eq(store.statsDetail({ from: NOW - 30 * DAY, to: NOW, key: "_" }).total, 0, "搜索里的 _ 被转义成字面量");
-  // 分页（pageSize 有最小 5 的夹取：传 5 才是 5）
+
   const p2 = store.statsDetail({ from: NOW - 30 * DAY, to: NOW, page: 2, pageSize: 5 });
   eq([p2.total, p2.pageSize, p2.rows.length], [6, 5, 1], "分页：第 2 页拿余下 1 条");
   eq(store.statsDetail({ from: NOW - 30 * DAY, to: NOW, page: 1, pageSize: 1 }).pageSize, 5, "pageSize 下探被夹到最小值 5");
-  // 区间隔离
+
   eq(store.statsDetail({ from: TODAY_FROM, to: TODAY_TO }).total, 4, "今日区间只剩 4 条");
   eq(store.statsDetail({ from: NOW - 6 * DAY, to: NOW }).total, 5, "7 天区间 5 条");
 }

@@ -8,9 +8,7 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 反代网关 · 号池同步：多设备共享号池（账号+凭据经 WebDAV 密码加密打包）。
-     渠道可选「全部 / 只同步某一个编译器」；进度按阶段锚点百分比 + 实时细节展示；
-     入口：号池页右上按钮与「用量统计」页头右侧按钮 -->
+
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import * as api from "../../api/ipc";
@@ -25,16 +23,16 @@ const runMsg = ref("");
 const targetChannel = ref<ProxyChannelId | "">("");
 let offEvent: (() => void) | undefined;
 
-// 渠道列表动态取号池视图（原写死常量不会跟随渠道启闭：关闭的渠道不进同步范围）
+
 const CHANNELS = ref<{ id: ProxyChannelId | ""; label: string }[]>([{ id: "", label: "全部渠道" }]);
 async function loadChannels() {
   try {
     const pool = await api.proxyPool();
     CHANNELS.value = [{ id: "", label: "全部渠道" }, ...pool.map((c) => ({ id: c.id, label: c.display }))];
-    // 当前目标渠道被关闭时回落「全部」
+
     if (targetChannel.value && !pool.some((c) => c.id === targetChannel.value)) targetChannel.value = "";
   } catch {
-    /* 浏览器预览走 mock，失败保留静态兜底 */
+
   }
 }
 
@@ -75,7 +73,7 @@ function onEvent(e: unknown) {
     if (p.detail != null) st.value.detail = p.detail;
     if (p.percent != null) st.value.percent = p.percent;
   }
-  if (p.running === false) refreshStatus(); // 结束拿最终摘要与 lastSyncAt
+  if (p.running === false) refreshStatus();
 }
 
 onMounted(() => {
@@ -106,7 +104,7 @@ onUnmounted(() => {
     <div class="page-body">
       <div v-if="err" class="card err-card"><div class="set-desc err-text">{{ err }}</div></div>
 
-      <!-- 未配置 WebDAV：号池仅存本机，讲清当前边界与迁移途径 -->
+
       <div v-if="st && !st.configured" class="card">
         <div class="card-title">本地模式</div>
         <div class="set-desc">
@@ -115,7 +113,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 同步范围：全部 / 只同步某一个编译器 -->
+
       <div class="card">
         <div class="card-title">同步范围</div>
         <div class="set-desc" style="margin-bottom: 10px">
@@ -135,7 +133,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 同步进度：百分比 + 阶段 + 细节 -->
+
       <div class="card" style="margin-top: 12px">
         <div class="card-title">
           同步进度
@@ -155,7 +153,7 @@ onUnmounted(() => {
         <div v-if="st?.lastError && !running" class="set-desc err-text" style="margin-top: 8px">上次失败：{{ st.lastError }}</div>
       </div>
 
-      <!-- 最近一次同步 + 设备身份 -->
+
       <div class="kpis" style="margin-top: 12px">
         <div class="kpi"><span>上次同步</span><b>{{ st?.lastSyncAt ? new Date(st.lastSyncAt).toLocaleString() : "从未" }}</b></div>
         <div class="kpi"><span>本机设备</span><b>{{ st?.deviceName || "-" }}</b></div>

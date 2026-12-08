@@ -8,15 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 轻量模式**运行期**验证：真的起 Electron，走一遍「关窗 → 渲染进程消失 → 唤回 → 位置恢复」。
-//
-// 为什么不能只靠单元自测：决策表对了不等于接线对了 —— 真正要证明的是
-//   ① close 事件里 destroy 后渲染进程**确实从进程表里消失**（内存真的还回去了）
-//   ② 唤回时能重建窗口并回到原位置/原尺寸
-//   ③ 主进程存活、托盘可用（后台服务不受影响）
-//
-// 用法：node tools/window-mode-e2e.cjs
-//   结果写入 %TEMP%\ah-window-e2e\result.jsonl（GUI 进程 stdout 在 Windows 上不可靠）
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -35,7 +27,7 @@ fs.rmSync(RESULT, { force: true });
 fs.writeFileSync(HARNESS, harnessSource(ROOT, OUTDIR), "utf8");
 
 const env = { ...process.env };
-delete env.ELECTRON_RUN_AS_NODE; // 否则 Electron 会当纯 node 跑，require("electron") 直接失败
+delete env.ELECTRON_RUN_AS_NODE;
 
 console.log(`  起 Electron 跑轻量模式端到端验证… (${ELECTRON})`);
 const r = spawnSync(ELECTRON, [HARNESS, ...guiArgs(), "--user-data-dir=" + path.join(OUTDIR, "udd")], {
@@ -49,7 +41,7 @@ const resultFile = path.join(OUTDIR, "result.jsonl");
 let rows = [];
 try {
   rows = fs.readFileSync(resultFile, "utf8").trim().split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
-} catch { /* 没产出 */ }
+} catch {   }
 
 if (!rows.length) {
   console.log("  FAIL 无结果产出（退出码 " + r.status + "）");
@@ -107,7 +99,7 @@ console.log("\n  轻量模式端到端: 通过 " + pass + "  失败 " + fail);
 if (r.status !== 0 && fail === 0) console.log("  （Electron 退出码 " + r.status + "，断言全通过）");
 process.exit(fail ? 1 : 0);
 
-/** 被 Electron 执行的探针本体 */
+
 function harnessSource(root, outDir) {
   return `
 "use strict";

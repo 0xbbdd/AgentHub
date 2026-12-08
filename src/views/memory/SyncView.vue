@@ -14,7 +14,7 @@
   https://github.com/0xbbdd/AgentHub
   本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
 -->
-<!-- 记忆中枢 · WebDAV 同步：状态条 + 服务器信息 + 冲突裁决（内联 diff）+ 设备 + 压缩包历史 + 同步日志 -->
+
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { toast as ElMessage } from "../../utils/toast";
@@ -75,7 +75,7 @@ function getRecommendation(item: {
   const locMtime = loc?.mtime || 0;
   const remMtime = rem?.mtime || 0;
 
-  // 1. 若单侧不存在
+
   if (loc && !rem) {
     return { decision: "keepLocal", label: "保留本地", reason: "远端已无此文件，本地保留有效内容" };
   }
@@ -83,7 +83,7 @@ function getRecommendation(item: {
     return { decision: "keepRemote", label: "保留远端", reason: "本地文件缺失，远端有有效内容" };
   }
 
-  // 2. 根据修改时间 mtime 比较
+
   if (locMtime && remMtime) {
     const diffMs = locMtime - remMtime;
     if (diffMs > 1000) {
@@ -98,7 +98,7 @@ function getRecommendation(item: {
     }
   }
 
-  // 3. 时间接近时，比较内容长度
+
   const locLen = (item.localText || "").length || (loc?.size || 0);
   const remLen = (item.remoteText || "").length || (rem?.size || 0);
   if (locLen > remLen) {
@@ -123,27 +123,27 @@ async function refresh() {
   try {
     logs.value = (await api.memorySyncLogs(50)).logs;
   } catch {
-    /* 忽略 */
+
   }
   try {
     conflicts.value = (await api.memoryConflictsList()).conflicts as Conflict[];
   } catch {
-    /* 忽略 */
+
   }
   try {
     devices.value = (await api.memorySyncDevices()).devices;
   } catch {
-    /* 忽略 */
+
   }
   try {
     const s = await api.webdavSharedGet();
     shared.value = { endpoint: s.endpoint || "", root: s.roots?.memory || "/agenthub-memory" };
   } catch {
-    /* 忽略 */
+
   }
 }
 
-/** 同步日志行：精确到秒（MM-DD HH:mm:ss [stage] detail），便于核对各阶段耗时与排查延迟 */
+
 function logLine(l: { at: number; stage: string; detail: string }): string {
   return `${formatDateTime(l.at, true)}  [${l.stage}] ${l.detail}`;
 }
@@ -166,7 +166,7 @@ async function syncNow() {
 async function showDiff(c: Conflict) {
   try {
     const d = await api.memoryConflictsDiff(c.index);
-    // 同时存 path：事件刷新会让队列重排，裁决时按 path 重新定位真正的 index，杜绝点错条目
+
     diff.value = {
       index: c.index,
       path: d.path,
@@ -182,7 +182,7 @@ async function showDiff(c: Conflict) {
   }
 }
 
-/** 待确认的裁决：先弹 MemDialog 说明后果，确认后才真正执行（模块弹窗统一，不再用 ElMessageBox） */
+
 const resolveConfirm = ref<{ idx: number; decision: "keepLocal" | "keepRemote" | "keepBoth" | "merge"; text?: string } | null>(null);
 
 const resolveConfirmText = computed(() => {
@@ -197,7 +197,7 @@ const resolveConfirmText = computed(() => {
 });
 
 function resolve(index: number, decision: "keepLocal" | "keepRemote" | "keepBoth" | "merge", text?: string, targetPath?: string) {
-  // 裁决当下按显式 targetPath 反查最新 index（事件刷新可能让 index 漂移；不再误用展开中 diff 的路径覆盖列表里别的条）
+
   let idx = index;
   if (targetPath) {
     const cur = conflicts.value.findIndex((c) => c.path === targetPath);
@@ -225,8 +225,6 @@ async function doResolve() {
   }
 }
 
-/** 批量按建议裁决：点开确认弹窗那一刻把「条 + 各自建议」定格，
- *  提交只带 path（主进程按 path 反查下标），确认期间同步事件刷新队列也不会裁决错条目 */
 const recommendBusy = ref(false);
 const recommendAllConfirm = ref(false);
 const frozenPlan = ref<{ path: string; decision: "keepLocal" | "keepRemote" }[]>([]);
@@ -253,7 +251,7 @@ async function resolveAllRecommended() {
   recommendBusy.value = true;
   try {
     const r = await api.memoryConflictsResolveRecommended(items);
-    // 部分成功必须说清：失败的条目仍在队列里，直接再点一次即可
+
     if (r.failed?.length) {
       ElMessage.warning(`已按建议裁决 ${r.resolved} 条，${r.failed.length} 条未成功：${r.failed[0].path}（${r.failed[0].message}）；队列里剩下的可再点一次`);
     } else {
@@ -269,7 +267,7 @@ async function resolveAllRecommended() {
   }
 }
 
-/** 左右并排差异行（utils/diff.ts 返回对齐后的两列，最多展示前 400 行） */
+
 const diffLines = computed<{ left: DiffLine | null; right: DiffLine | null }[]>(() => {
   if (!diff.value) return [];
   try {
@@ -281,14 +279,14 @@ const diffLines = computed<{ left: DiffLine | null; right: DiffLine | null }[]>(
 });
 
 let offEvent: (() => void) | undefined;
-// 事件合流：同步进行中主进程每个阶段都广播 sync 事件，refresh 是 5 个串行 IPC 的重量级全量拉取，
-// 逐事件直调会让 IPC 排队、界面卡顿；合流后同刻只在跑一次、间隔内合并
+
+
 const scheduleRefresh = coalesceAsync(refresh, 1200);
 onMounted(async () => {
   await refresh();
   offEvent = api.onUpdateEvent((e) => {
     const p = e as { event?: string; type?: string };
-    // 页面 v-show 保活：隐藏时不合流刷新（切回时 watch(active) 会补一次）
+
     if (!active.value) return;
     if (p.event === "memory" && (p.type === "sync" || p.type === "conflict")) scheduleRefresh();
   });
@@ -405,7 +403,7 @@ watch(active, (v) => {
           <button class="btn btn-ghost" @click="diff = null">收起对比</button>
         </div>
 
-        <!-- 系统推荐提示条 -->
+
         <div v-if="currentRecommendation" class="diff-recommend-banner">
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
             <span class="diff-rec-badge">💡 系统建议：{{ currentRecommendation.label }}</span>
@@ -421,7 +419,7 @@ watch(active, (v) => {
 
         <div class="mem-split-2-1">
           <div>
-            <!-- 本地 vs 远端 标题对比栏（与下方 1fr 1fr 严格对齐） -->
+
             <div class="diff-columns-header">
               <div class="diff-header-col local" :class="{ 'is-recommended': currentRecommendation?.decision === 'keepLocal' }">
                 <div class="col-main">
@@ -527,7 +525,7 @@ watch(active, (v) => {
       <div v-else-if="!logs.length" class="mem-empty">还没有日志</div>
     </div>
 
-    <!-- 冲突裁决确认：说明后果后再执行（裁决不可批量撤销） -->
+
     <MemDialog :open="!!resolveConfirm" title="冲突裁决" sub="确认后立即生效" width="480px" @update:open="(v: boolean) => { if (!v) resolveConfirm = null; }">
       <p style="margin: 0; line-height: 1.7">{{ resolveConfirmText }}</p>
       <template #foot>
@@ -536,7 +534,7 @@ watch(active, (v) => {
       </template>
     </MemDialog>
 
-    <!-- 批量按建议裁决：先摊开条数与两种后果，再执行 -->
+
     <MemDialog :open="recommendAllConfirm" title="按建议裁决全部冲突" sub="按系统建议逐条执行，确认后立即生效" width="520px" @update:open="(v: boolean) => { if (!v) recommendAllConfirm = false; }">
       <p style="margin: 0; line-height: 1.7">
         按当前建议裁决全部 {{ frozenCounts.total }} 条冲突：保留本地 {{ frozenCounts.keepLocal }} 条（远端版本留档到

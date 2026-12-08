@@ -15,8 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · Anthropic Messages 格式：POST {baseUrl}/v1/messages。
-// 特征：顶层 system、messages 只有 user/assistant、max_tokens 必填、认证头 x-api-key + anthropic-version。
 "use strict";
 
 const { budgetFor } = require("../ir.cjs");
@@ -38,8 +36,8 @@ function headers(provider, apiKey) {
 function buildUrl(baseUrl) {
   const base = String(baseUrl || "").replace(/\/+$/, "");
   if (/\/messages$/.test(base)) return base;
-  // client.addPathHint 会把 anthropic 的 base 补成 /v1 结尾：只缺方法名，补全即可。
-  // 原先无条件拼 /v1/messages → 恒为 /v1/v1/messages，该格式 100% 不可用
+
+
   if (/\/v1$/.test(base)) return base + "/messages";
   return base + PATH;
 }
@@ -55,7 +53,7 @@ function encode(req, provider) {
   };
   if (req.system) {
     if (quirks.supportsSystemRole === false) {
-      // 上游不认顶层 system：合并进第一条 user 消息
+
       const first = body.messages[0];
       if (first) first.content[0].text = `${req.system}\n\n${first.content[0].text}`;
       else body.messages.unshift({ role: "user", content: [{ type: "text", text: req.system }] });
@@ -67,7 +65,7 @@ function encode(req, provider) {
   if (req.reasoning.enabled && quirks.supportsThinking !== false) {
     const budget = req.reasoning.customBudget || budgetFor(req.reasoning.effort, null) || 4096;
     body.thinking = { type: "enabled", budget_tokens: budget };
-    // Anthropic 硬要求 max_tokens > thinking.budget_tokens，否则必回 400
+
     if (!body.max_tokens || body.max_tokens <= budget) {
       body.max_tokens = budget + Math.max(1024, Number(req.maxTokens) || 0);
     }

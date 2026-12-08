@@ -1,4 +1,4 @@
-// 发布签名配置自测：不访问 Apple/Windows，只验证凭据解析与跳过逻辑。
+
 "use strict";
 
 const assert = require("node:assert/strict");

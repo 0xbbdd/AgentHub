@@ -15,9 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 运行时端到端自测：在真实 Electron 运行时里装配模块（IPC 注册 + 本地桥 + 调度器），
-// 然后按前端会走的路径逐条调用 IPC，验证「注册齐全 / 桥可握手 / 返回结构对得上」。
-// 用法：electron.exe tools/memory-runtime-smoke.cjs（普通模式，需要 Electron 运行时）
 "use strict";
 
 const fs = require("fs");
@@ -33,7 +30,7 @@ try {
   app = null;
 }
 if (!app || !ipcMain) {
-  // 本自测要真初始化主进程模块（含 electron.app 路径），不能带 ELECTRON_RUN_AS_NODE
+
   console.error("本自测必须在真实 Electron 运行时里跑：./node_modules/electron/dist/electron.exe tools/memory-runtime-smoke.cjs（不要加 ELECTRON_RUN_AS_NODE）");
   process.exit(2);
 }
@@ -49,7 +46,7 @@ function check(name, cond, extra) {
   return false;
 }
 
-// 主进程侧收集注册过的命令，模拟渲染层调用（与 ipc.cjs 的 handle 包装同构）
+
 const handlers = new Map();
 const fakeIpcMain = {
   handle(name, fn) {
@@ -67,7 +64,7 @@ async function main() {
   const rootDir = path.join(os.tmpdir(), `agenthub-memory-runtime-${Date.now()}`);
   fs.rmSync(rootDir, { recursive: true, force: true });
 
-  // 让框架配置把记忆根目录指到临时目录（避免污染真实用户目录）
+
   const configMod = require("../electron/backend/config.cjs");
   const original = configMod.loadConfig;
   configMod.loadConfig = () => {
@@ -84,7 +81,7 @@ async function main() {
   check("boot 返回启用", booted && booted.enabled === true, JSON.stringify(booted));
   check("IPC 命令数 ≥ 90", handlers.size >= 90, String(handlers.size));
 
-  // preload 白名单与后端 handler 必须一一对应（错一个前端就报「未授权的 IPC 命令」）
+
   const preload = fs.readFileSync(path.join(__dirname, "..", "electron", "preload.cjs"), "utf8");
   const whitelist = [...preload.matchAll(/"(memory_[a-z_]+)"/g)].map((m) => m[1]);
   const missingHandlers = whitelist.filter((c) => !handlers.has(c));
@@ -115,8 +112,8 @@ async function main() {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      try { child.stdin.end(); } catch { /* 已关闭 */ }
-      try { child.kill(); } catch { /* 已退出 */ }
+      try { child.stdin.end(); } catch {   }
+      try { child.kill(); } catch {   }
       resolve(payload);
     };
     const timer = setTimeout(() => finish({ ok: false, message: `超时（工具 ${toolCount} 个，写入 ${writeOk ? "成功" : "未完成"}）` }), 20000);
@@ -188,7 +185,7 @@ async function main() {
   const auto = await invoke("memory_auto_status");
   check("自动化状态含 9 个任务", auto.tasks.length === 9, String(auto.tasks.length));
   const sourcesRes = await invoke("memory_import_sources");
-  // 断言核心来源齐全而非写死总数：来源清单随版本增补（当前 8 个），写死个数会在每次扩充后误报
+
   const srcIds = sourcesRes.sources.map((s) => s.id);
   check("导入来源含核心来源并带游标字段", ["zcode-db", "claude", "codex", "workbuddy"].every((id) => srcIds.includes(id)) && "cursor" in sourcesRes.sources[0], String(sourcesRes.sources.length));
   const dedupSt = await invoke("memory_dedup_status");
@@ -212,7 +209,7 @@ async function main() {
   const unknown = await invoke("memory_get", { id: "mem_不存在" });
   check("取不存在的记忆返回失败而非抛异常", unknown.ok === false, JSON.stringify(unknown));
 
-  // shutdown 已改为异步（先 drain 在途任务再关库），调用必须 await 契约才成立
+
   await memory.shutdown();
   check("shutdown 后状态归零", memory.status().enabled === false);
   fs.rmSync(rootDir, { recursive: true, force: true });

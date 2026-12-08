@@ -1,16 +1,4 @@
-/**
- * Linux AppImage 真实更新 E2E（本地构建两版本 + 本地更新服务器）。
- * 默认会 npm run build 并构建 9.9.1 / 9.9.2；--skip-build 可复用已有目录。
- *
- * 覆盖：
- *   - electron-updater 下载真实 AppImage
- *   - SHA-512 校验
- *   - AppImage 替换安装
- *   - 更新后启动版本为 9.9.2
- *   - 损坏包校验失败，旧 AppImage 不被替换
- *   - 只读安装目录失败，旧 AppImage 不被替换
- *   - 文件大小受限模拟磁盘不足，旧 AppImage 不被替换
- */
+
 "use strict";
 
 const crypto = require("node:crypto");
@@ -232,7 +220,7 @@ async function main() {
     failureServer.close();
   }
 
-  // 安装目录只读：下载可完成，但替换旧 AppImage 必须失败，旧文件保持不变。
+
   const permissionRoot = path.join(CACHE, "permission");
   const permissionTargetDir = path.join(permissionRoot, "target");
   fs.mkdirSync(permissionTargetDir, { recursive: true });
@@ -268,7 +256,7 @@ async function main() {
     fs.chmodSync(permissionTargetDir, 0o755);
   }
 
-  // 文件大小受限：模拟磁盘不足/文件写入失败，旧 AppImage 必须保持不变。
+
   const diskRoot = path.join(CACHE, "disk");
   fs.mkdirSync(diskRoot, { recursive: true });
   const diskTarget = path.join(diskRoot, "AgentHub-9.9.1-linux-x86_64.AppImage");

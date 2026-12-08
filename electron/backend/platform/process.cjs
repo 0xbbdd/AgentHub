@@ -1,9 +1,4 @@
-/**
- * 跨平台进程服务。
- *
- * Windows 使用 tasklist/taskkill；macOS/Linux 使用 pgrep（缺失时回退 ps）与系统 signal。
- * 所有外部命令都通过参数数组执行，不拼 shell 字符串，避免进程名中的空格/引号造成命令注入。
- */
+
 "use strict";
 
 const fs = require("node:fs");
@@ -16,7 +11,7 @@ function syncSleep(ms) {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.max(1, ms));
   } catch {
     const end = Date.now() + ms;
-    while (Date.now() < end) { /* 降级兜底 */ }
+    while (Date.now() < end) {   }
   }
 }
 
@@ -66,7 +61,7 @@ function createProcessService(opts = {}) {
     if (fromPgrep) {
       return [...new Set(fromPgrep.split(/\s+/).map(Number).filter((pid) => pid > 1))];
     }
-    // pgrep 在极简发行版可能缺失；ps 是 POSIX 基线。
+
     const table = run("ps", ["-axo", "pid=,comm="], { optional: true });
     const out = [];
     for (const line of table.split(/\r?\n/)) {
@@ -215,7 +210,7 @@ function createProcessService(opts = {}) {
     for (const candidate of Array.isArray(candidates) ? candidates : []) {
       try {
         if (candidate && existsSync(candidate)) return candidate;
-      } catch { /* 下一个 */ }
+      } catch {   }
     }
     return "";
   }

@@ -1,5 +1,5 @@
-// IPC 白名单一致性检查：preload 放行的命令必须与主进程 ipcMain.handle 注册完全一致。
-// 用法：node tools/check-ipc-commands.cjs [--root <dir>]
+
+
 "use strict";
 
 const fs = require("node:fs");

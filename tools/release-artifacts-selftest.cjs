@@ -1,4 +1,4 @@
-// 发布制品装配器自测：用假三平台 artifact 验证合并、清单引用与 SHA256SUMS。
+
 "use strict";
 
 const assert = require("node:assert/strict");

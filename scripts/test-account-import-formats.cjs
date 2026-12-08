@@ -8,10 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 账号导入格式自测（issue #143）
-// 运行：node scripts/test-account-import-formats.cjs
-// 重点：桌面端「导出选中账号」是元数据包（无 token），必须给出可行动错误；
-//       带 token 的裸数组 / {accounts:[]} 包装仍能正常解析。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");

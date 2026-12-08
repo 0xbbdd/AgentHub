@@ -8,13 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// reasoning_effort:"off" 存活闸：node scripts/test-reasoning-effort-off.cjs
-//
-// 钉的是一个问题——模型目录页提供「关闭思考 (off)」，server.cjs 会把它写进请求体，
-// 但 util.normalizeReasoningEffort 的「降到 ≤ 请求档的最高支持档」在支持档不含 off 时
-// 会把 off 抬成最低档：用户明确关了思考，却被静默改成继续思考。
-// ① ② 真跑纯函数（不碰库、不碰网络）；④ 钉住这条路径在生产里是活的；⑤ 内置正对照，
-// 防 ① 退化成恒真判据。
+
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
@@ -27,7 +21,7 @@ function ok(cond, msg) {
   else { failed++; console.log("  ✗ " + msg); }
 }
 
-// ===== ① off 必须原样存活 =====
+
 {
   const T = [
     [["low", "medium", "high"], "支持档最低是 low 时不得抬成 low"],
@@ -41,13 +35,13 @@ function ok(cond, msg) {
     util.normalizeReasoningEffort(obj, { supportedEfforts: supported });
     ok(obj.reasoning_effort === "off", `① off + 支持档 [${supported.join(",")}] 仍是 off —— ${why}（实测 ${obj.reasoning_effort}）`);
   }
-  // 别名与大小写：只有精确的 "off" 才是关思考的标记，别的字符串走原逻辑（不认领、也不误保护）
+
   const weird = { model: "m", reasoning_effort: "OFF" };
   util.normalizeReasoningEffort(weird, { supportedEfforts: ["low", "high"] });
   ok(weird.reasoning_effort === "OFF", `① 大写 "OFF" 不在 EFFORT_RANK 里，按未知档原样透传（实测 ${weird.reasoning_effort}）`);
 }
 
-// ===== ② 真实档位的降级不得被这次改动波及（否则「提前 return」可以是万能糊布） =====
+
 {
   const D = [
     ["high", ["low", "medium"], "medium", "请求 high、支持到 medium → 降到最高支持档 medium"],
@@ -66,7 +60,7 @@ function ok(cond, msg) {
   ok(noMeta.reasoning_effort === "ultra", "② 目录没声明 reasoning 元数据时整函数不动请求值");
 }
 
-// ===== ③ off 与 deepseek 思考注入的配合 =====
+
 {
   const obj = { model: "deepseek-v3.2", reasoning_effort: "off" };
   util.injectThinking(obj, "high");
@@ -76,7 +70,7 @@ function ok(cond, msg) {
   ok(obj2.reasoning_effort === "high", `② 对照：没写 effort 时仍按默认档补齐（实测 ${obj2.reasoning_effort}）`);
 }
 
-// ===== ④ 这条路径是活的：UI 能选 off → server 会写进请求体 → adapters 在请求路径上调降级 =====
+
 {
   const pins = [
     ["src/views/proxy/ProxyModelsView.vue", /\{ value: "off", label: "[^"]*关闭思考/, "模型目录页把 off 作为可选项呈现给用户"],
@@ -90,7 +84,7 @@ function ok(cond, msg) {
   }
 }
 
-// ===== ⑤ 正对照：去掉守卫的实现必须真的把 off 抬档，否则 ① 是恒真判据 =====
+
 {
   const EFFORT_RANK = { off: 0, minimal: 1, low: 2, medium: 3, high: 4, xhigh: 5, max: 6 };
   const naive = (cur, supported) => {

@@ -15,8 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 导入批量写入自测：游标多轮不重读、同批去重、同文件合并落盘、会话屏障、噪声过滤、耗时。
-// 用法：ELECTRON_RUN_AS_NODE=1 electron.exe tools/memory-import-batch-smoke.cjs
 "use strict";
 
 const fs = require("fs");
@@ -51,8 +49,6 @@ async function main() {
   fs.rmSync(srcRoot, { recursive: true, force: true });
   fs.mkdirSync(srcRoot, { recursive: true });
 
-  // 源数据：1200 条唯一内容（会落进同一个 daily 文件）、1 条与第 5 条完全重复、1 条 harness 噪声。
-  // 1200 > 解析器单轮 500 的上限，正好压住「多轮解析用没用新游标」这条线
   const srcFile = path.join(srcRoot, "session.jsonl");
   const lines = [];
   const bodyOf = (i) => `第 ${i} 条测试消息，内容长度足够触发解析：${"x".repeat(30)}`;
@@ -74,7 +70,7 @@ async function main() {
   const svc = new MemoryService(root, memCfg, { deviceId: "dev_batch", onEvent: () => {} }).init();
   const store = svc.store;
 
-  // 计数落盘次数：批量落盘的意义就是「一个文件一批只写一遍」
+
   const origWriteAtomic = store.writeAtomic.bind(store);
   let writes = 0;
   let writeBytes = 0;
@@ -109,7 +105,7 @@ async function main() {
     return Number(row.total) === Number(row.uniq);
   })(), JSON.stringify(svc.index.db.prepare("SELECT COUNT(*) total, COUNT(DISTINCT hash) uniq FROM mem").get()));
 
-  // 同一天的多条挤在同一个 daily 文件：批量后该文件只应被写很少几次
+
   const grouped = svc.index.db.prepare("SELECT path, COUNT(*) c FROM mem GROUP BY path ORDER BY c DESC LIMIT 1").get();
   const dailyRel = grouped.path;
   const dailyAbs = svc.store.abs(dailyRel);
@@ -175,14 +171,14 @@ async function main() {
   check("反解不存在的路径返回空串（不猜）", layout.reverseSessionDirName("z-NoSuchDrive-nowhere-at-all") === "", "z-NoSuchDrive-nowhere-at-all");
   check("无盘符前缀返回空串", layout.reverseSessionDirName("projects") === "", "projects");
   check("带连字符的项目名逐段消歧", (() => {
-    // 造一个真实目录，用它的编码名反解回来：段里的 "-" 必须靠 existsSync 消歧
+
     const proj = path.join(srcRoot, "demoProj");
     fs.mkdirSync(proj, { recursive: true });
     const encoded = `${proj[0].toLowerCase()}-${proj.slice(3).split(path.sep).join("-")}`;
     return layout.reverseSessionDirName(encoded) === proj;
   })(), "见上");
 
-  // 端到端：源目录名编码了工作目录 + 该项目已在台账里 → 记忆应落进 projects/<slug>/
+
   const projDir = path.join(srcRoot, "demoProj");
   const encodedDir = `${projDir[0].toLowerCase()}-${projDir.slice(3).split(path.sep).join("-")}`;
   const encodedSrc = path.join(srcRoot, "enc");

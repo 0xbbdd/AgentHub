@@ -8,15 +8,15 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 全局类型与常量：四大模块 / 子页面 / 应用配置 / 技能仓库数据结构
-// MODULES 是左栏导航的唯一事实源，App.vue 据此装配各模块视图组件
+
+
 export type ModuleKey = "skills" | "sync" | "proxy" | "memory";
 export type Theme = "dark" | "light";
 
 export interface PageDef {
   id: string;
   name: string;
-  /** 右侧计数徽标：静态兜底值，技能仓库的待裁决徽标由 store 实时计算覆盖 */
+
   badge?: string;
 }
 
@@ -25,8 +25,6 @@ export interface ModuleDef {
   name: string;
   pages: PageDef[];
 }
-
-// ===== 技能仓库：数据结构（跟 electron/backend 返回一一对应） =====
 
 export type HealthIssue = { level: "warn" | "bad"; text: string };
 
@@ -51,11 +49,11 @@ export type SkillRow = {
   inManifest: boolean;
   mounts: SkillMount[];
   mtimeMs: number;
-  /** user=用户安装；system=工具自带（默认隐藏，搜索可见，永不收纳）；hub-extra=中央仓库有目录但未登记 */
+
   origin?: "user" | "system" | "hub-extra";
 };
 
-// 中央巡检：仓库里躺着但 manifest 没记账的目录
+
 export type HubExtraRow = {
   name: string;
   isLink: boolean;
@@ -134,7 +132,7 @@ export type ConflictDiff = {
   item: ConflictItem;
   left: { label: string; path: string; md: string };
   right: { label: string; path: string; md: string };
-  /** diff-link 专有：链接现状（指向哪份、还在不在、中央有没有），面板据此决定给哪几个动词 */
+
   link?: {
     linkPath: string;
     target: string;
@@ -160,10 +158,10 @@ export type ToolRow = {
   candidatePaths: string[];
 };
 
-// 电脑扫描发现的第三方 agent：用户确认了才落配置（suggestId 已避开现有工具 id）
+
 export type ProbeRow = { suggestId: string; name: string; icon: string; hitDirs: string[]; skillCount: number };
 
-// 删除自定义工具前的干跑结果：有未裁决冲突必须先裁决
+
 export type RemoveToolPlan = {
   builtin: boolean;
   mounts: { skill: string; path: string }[];
@@ -171,12 +169,12 @@ export type RemoveToolPlan = {
   openConflicts: number;
 };
 
-// 孤儿目录：工具目录里真实存在、但中央仓库 manifest 还没记录的技能目录
+
 export type OrphanRow = { name: string; tool: string; dir: string; mtimeMs?: number };
 
 export type TrashRow = { name: string; path: string; trashedAt: number; sizeBytes: number };
 
-// 自动感知状态：技能库/同步中心展示"每 X 秒自动扫描"用
+
 export type WatchStatus = { intervalSeconds: number; lastScanAt: number };
 
 export type SkillDetail = {
@@ -194,11 +192,9 @@ export type SkillDetail = {
   dir: string;
   health: HealthIssue[];
   skillMd: string;
-  /** 未收纳技能：探测到的工具目录来源 */
+
   sources?: SkillSource[];
 };
-
-// ===== WebDAV 跨设备同步 =====
 
 export type WebDavStatus = {
   running: boolean;
@@ -219,8 +215,6 @@ export type WebDavLog = { at: string; text: string };
 
 export type WebDavEvent = { event: "webdav"; stage: string; detail: string; pct?: number; running: boolean };
 
-// ===== 全局设置弹窗：左下角设置按钮打开的三个模块（弹窗左列按钮切换） =====
-
 export type SettingsTab = "general" | "webdav" | "data" | "timing";
 
 export const SETTINGS_TABS: { key: SettingsTab; name: string; icon: string; desc: string }[] = [
@@ -230,20 +224,18 @@ export const SETTINGS_TABS: { key: SettingsTab; name: string; icon: string; desc
   { key: "data", name: "数据与备份", icon: "ph-database", desc: "备份压缩包 · 缓存目录" },
 ];
 
-// ===== 应用配置：框架（主题 / 模块顺序）+ 技能仓库 + 更新 =====
-
 export interface AppConfig {
   theme: Theme;
   moduleOrder: ModuleKey[];
-  /** 四大板块启用开关（issue #91）：关闭后左上角置灰不可点、后台完全不运行；
-      唯一写入口是 module_toggle IPC，这里的值只作展示同步 */
+
+
   modules: Record<ModuleKey, { enabled: boolean }>;
   tools: Record<string, { enabled: boolean; paths: string[]; name?: string; icon?: string }>;
   customDirs: string[];
   mountMode: "junction" | "copy";
   l3: { enabled: boolean; threshold: number };
   trashDays: number;
-  /** 软件更新：channel 更新通道；autoCheck 定时自动检查开关；notifiedVersion 由主进程维护（前端只读回传） */
+
   update: UpdateConfig;
   webdav: {
     endpoint: string;
@@ -255,12 +247,10 @@ export interface AppConfig {
   };
   schedule: {
     minimizeToTray: boolean;
-    /** 全局快捷键：唤起/收起主窗口（默认 Alt+`，两键）。必须是「功能键+字符键」组合；
-     *  注意 ~ 会被归一成 `（~ 需要 Shift，实际是三键组合）；空串 = 不注册。
-     *  冲突时弹气泡提示并持续重试，解除后自动恢复。 */
+
     shortcutToggle: string;
-    /** 轻量模式：关窗时销毁窗口（释放整个渲染进程），托盘常驻期间后端照旧跑。
-     *  仅在 minimizeToTray 开启时有意义。默认关（与改造前行为一致）。 */
+
+
     lightweightMode: boolean;
     autoStart: boolean;
     hourly: boolean;
@@ -269,9 +259,9 @@ export interface AppConfig {
     notifyOnSuccess: boolean;
   };
   watch: { enabled: boolean; intervalSeconds: number };
-  /** 反代网关设置（框架整体设置的一部分；端口改动需重启监听，其余热生效） */
+
   proxy: ProxyConfig;
-  /** 记忆中枢：框架侧只管启用开关与根目录指针，其余配置在 <仓库>/config/memory.config.json */
+
   memory: MemoryPointerConfig;
 }
 
@@ -286,83 +276,81 @@ export interface UpdateConfig {
   notifiedVersion: string;
 }
 
-/** 反代网关设置（与 electron/backend/config.cjs defaultConfig().proxy 保持一致） */
+
 export interface ProxyConfig {
   port: number;
   bind: string;
-  /** 网关开关的上次状态：启动应用时是否随之启动（默认 false，即首次打开是关闭的） */
+
   restoreOnLaunch: boolean;
   routeStrategy: "smart" | "fixed";
-  /** fixed 策略下的优先渠道（渠道 id；渠道可扩充，故为字符串） */
+
   fixedChannel: string;
-  /** 渠道成本感知排序：score=按打分（现状）/ cost-first=按成本档升序（免费→低成本→普通，组内按打分） */
+
   routeOrder: "score" | "cost-first";
   rateLimitPerMin: number;
   concurrency: number;
   creditsRefreshMin: number;
-  /** 请求流水保留期（天，1~3650）：启动 GC 与用量统计页「清理」共用，
-   *  默认 90 = 该保留期此前在 proxy/store.cjs 的 gc() 里写死的那个数 */
+
+
   usageRetentionDays: number;
-  /** 积分包「即将到期」预警阈值（天，0~3650，0=关闭预警）。号池到期徽标与逐包明细共用这一个值，
-   *  默认 1 = 该阈值此前在 pool.cjs 里硬编码的那个数 */
+
+
   expiringSoonDays: number;
-  /** 号池定时同步（poolsyncSchedule）：hourly 每小时档 / daily 每天固定时刻，全关 = 仅手动；
-   *  API Keys 与模型映射随号池同步走，自动同步让新设备开箱即得 */
+
+
   poolsyncSchedule: { hourly: boolean; hourlyInterval: number; daily: boolean; dailyTime: string };
   debugStatus: boolean;
-  /** 模型 → 渠道 id 的 per-model 覆盖（渠道可扩充，故为字符串值） */
+
   modelOverrides: Record<string, string>;
-  /** 拟人抖动：每次上游请求前随机停 40~220ms，模拟真实客户端节奏 */
+
   humanizeJitter: boolean;
-  /** 禁用的模型（请求直接 400） */
+
   disabledModels: string[];
-  /** 模型 → 回退模型（未知模型/号池耗尽时自动切换，单跳；旧版 per-model 配置，优先于全局回退） */
+
   modelFallback: Record<string, string>;
-  /** 自定义模型映射：别名 → 目标模型 id（请求入口先解析别名再路由，响应 model 字段保持请求值） */
+
   modelAliases: Record<string, string>;
-  /** 反向模型映射：统一请求模型名 → { [渠道 id]: 渠道实际模型名 }（渠道确定后解析并转发实际模型，响应 model 字段保持统一请求名） */
+
   modelReverseAliases: Record<string, Record<string, string>>;
-  /** 模型参数自定义覆盖：modelId → 自定义参数（上下文长度、最大输出、思考强度） */
+
   modelCustom: Record<string, ModelCustomEntry>;
-  /** 不可用时自动切换模型（统一设置，默认开）：模型未知或号池耗尽时切到 fallbackModel */
+
   autoFallbackEnabled: boolean;
-  /** 全局统一回退模型（autoFallbackEnabled 开启且 per-model 未配置时生效） */
+
   fallbackModel: string;
-  /** 跨渠道故障转移：渠道降级/耗尽时请求内自动跳其他渠道（默认开） */
+
   channelFailover: boolean;
-  /** 单请求最多尝试渠道数（含主渠道；范围 1~10、超出按 10；上游尝试预算随上限放大：每模型 max(6, 本值+1) 次、渠道间共享，failover 关闭恒 6） */
+
   channelFailoverMax: number;
-  /** 渠道降级基础时长（毫秒），失败翻倍防半开震荡 */
+
   channelCooldownMs: number;
-  /** 渠道降级指数退避封顶（毫秒） */
+
   channelCooldownCapMs: number;
-  /** 按渠道自动签到：{ [渠道 id]: 规则 }，号池页各渠道工具栏各自设置（默认全关） */
+
   checkinAutoRules: Record<string, ProxyCheckinAutoRule>;
-  /** 渠道启闭（「上游启闭」弹窗）：{ [渠道 id]: true|false }，缺省 = 启用；关闭的渠道全部页面动态隐藏 */
+
   channelEnabled: Record<string, boolean>;
-  /** 生态接入默认模型（注册进 CC Switch 时使用，缺省取 fallbackModel） */
+
   ccSwitchModel: string;
 }
 
-/** 按渠道自动签到规则（proxy.checkinAutoRules 的值；号池页「自动签到」弹窗读写） */
+
 export interface ProxyCheckinAutoRule {
   enabled: boolean;
-  /** 每日执行时间 HH:mm */
+
   time: string;
-  /** 抖动分钟数：到点后随机延迟 0~jitterMin 分钟执行（当天内固定，默认 0 = 不抖） */
+
   jitterMin: number;
 }
 
-// ===== 反代网关：数据结构（跟 electron/backend/proxy/* 返回一一对应） =====
-
 export type ProxyChannelId = "trae" | "workbuddy" | "workbuddy_ai" | "raccoon" | "modelscope" | "lobster" | "zcode" | "catpaw" | "qoder" | "qoder_intl" | "autoclaw" | "autoclaw_intl" | "cline_free" | "cline_pass" | "accio" | "accio_cn" | "codearts" | "loomy";
-/** Key 路由：auto 或任一渠道 id（渠道后续扩充即为普通字符串，保留字面量仅为补全提示） */
+
 export type ProxyRoute = "auto" | ProxyChannelId | (string & {});
 export type ProxyAccountStatus = "online" | "cooling" | "exhausted" | "relogin" | "disabled";
 export type ProxyPoolStrategy = "expire_first" | "credit_first" | "round_robin";
-/** 渠道成本档（cost-first 路由排序用；'' = 未标注按 normal 解释） */
+
 export type ProxyCostTier = "free" | "low" | "normal";
-/** per-key 路由策略（'' = 跟随全局） */
+
 export type ProxyRouteOrder = "" | "score" | "cost-first";
 
 export interface ProxyKeyRow {
@@ -370,7 +358,7 @@ export interface ProxyKeyRow {
   name: string;
   mask: string;
   route: ProxyRoute;
-  /** per-key 路由策略覆盖（'' = 跟随全局默认） */
+
   routeOrder: ProxyRouteOrder;
   dailyQuota: number;
   rateLimit: number;
@@ -378,34 +366,30 @@ export interface ProxyKeyRow {
   createdAt: number;
   todayReq: number;
   todayTokens: number;
-  /** 完整 Key（后端 DPAPI 解密后随列表返回，供随时查看 / 复制；旧版本创建的 Key 无存档则为空） */
+
   secret?: string;
 }
 
-// ===== 反代网关：生态接入（CC Switch） =====
-/** CC Switch 里的应用入口：claude / codex（Claude Code / Codex CLI）与 claude-desktop（Claude Desktop 3P，独立入口） */
 export type CcSwitchAppType = "claude" | "codex" | "claude-desktop";
 export interface CcSwitchEntry {
   appType: CcSwitchAppType;
   registered: boolean;
   name?: string;
 }
-/** live 配置的实际指向（真实流量路径的地面真相）：gateway=直连 AgentHub 网关；
- *  ccswitch=经 CC Switch 本地代理（需其运行）；other=指向其它地址；unset=未配置服务地址 */
+
+
 export interface CcSwitchLiveRoute {
   url: string;
   target: "gateway" | "ccswitch" | "other" | "unset";
 }
 export interface CcSwitchStatus {
   installed: boolean;
-  /** 库在但 providers 表缺失等异常（按未注册展示，注册时会被更准确的报错拦截） */
+
   incompatible?: boolean;
   dbPath?: string;
-  /** proxy_config 两列语义（实测）：enabled=接管开关的持久化意图（CC Switch 退出仍为 1，下次启动自动恢复）；
-   *  claudeDesktop 借 claude 行 proxy_enabled=当前是否接管中（Desktop 映射依赖它常驻）。
-   *  即 enabled=1 而 CC Switch 未运行时，live 已被恢复为直连，此开关不代表流量正经过它 */
+
   takeover?: { claude: boolean; codex: boolean; claudeDesktop: boolean };
-  /** 各应用 live 配置当前实际指向（Claude Code 读 ~/.claude/settings.json，Codex 读 ~/.codex/config.toml） */
+
   live?: { claude: CcSwitchLiveRoute; codex: CcSwitchLiveRoute };
   entries?: CcSwitchEntry[];
 }
@@ -415,32 +399,27 @@ export interface CcSwitchRegisterResult {
   backupPath?: string;
   dbPath?: string;
   appType?: CcSwitchAppType;
-  /** 写入 CC Switch 的真实条目名（与列表里显示的一致，如「AgentHub 网关（Claude Code）」） */
+
   name?: string;
   message?: string;
 }
 
-/** 单个积分包/加油包明细：上游按包发放，逐包各有面值/已用/到期。
- *  expired / expiringSoon 是「时间态」，由主进程按 proxy.expiringSoonDays 出视图时现算，
- *  不落库——写进库的"今天"会被刷新时刻冻结，隔天再看全是旧的。 */
 export interface ProxyCreditPackage {
-  /** 包唯一标识（同账号内稳定，列表 key 用）；上游缺失时回落 pack{i} */
+
   code: string;
-  /** 包名/来源（如 Trae 的 display_desc、WorkBuddy 的 PackageName） */
+
   name: string;
-  /** ⚠ -1 = 「上游不给这一包的总额」（界面渲染「—」），**不是**「额度不限」；
-   *  后者只由 remaining === -1 表达。两者混为一谈时，一个只是缺面值字段的包会把整个
-   *  账号的余额派生成无限并绕开 cost-first 路由。 */
+
   total: number;
-  /** 已用（total 未知时为 0） */
+
   used: number;
-  /** 剩余；-1 = 额度不限 */
+
   remaining: number;
-  /** 到期时间戳（毫秒）；0 = 无到期 / 长期有效 */
+
   expiresAt: number;
-  /** 已过期（expiresAt > 0 且 <= now） */
+
   expired?: boolean;
-  /** 即将到期（now < expiresAt < now + expiringSoonDays 天） */
+
   expiringSoon?: boolean;
 }
 
@@ -455,23 +434,23 @@ export interface ProxyAccount {
   expiresAt: number;
   coolUntil: number;
   coolReason: string;
-  /** 最近一次上游错误（号池状态气泡展示用；只留最新一条，无则为 null） */
+
   lastError?: { at: number; message: string } | null;
-  /** 今日签到结果（行内按钮三态与详情弹窗数据源；只留当天一条，跨天按 day 判为过期） */
+
   checkin?: ProxyCheckinRecord | null;
-  /** 生效中的模型级负缓存（6004/11102 只罚"账号×模型"不落账号状态；空数组 = 无） */
+
   modelCool?: { model: string; until: number; reason: string }[];
-  /** 逐包明细（有包的渠道才有；无包的渠道这个字段不出，界面回落账号级聚合行） */
+
   packages?: ProxyCreditPackage[];
   source: "scan" | "oauth" | "paste";
-  /** 账号备注（备注弹窗写入；落 meta.note，副行展示 + 随 WebDAV 同步） */
+
   note?: string;
   lastUsed: number;
   todayReq: number;
   todayTokens: number;
   createdAt: number;
   hasToken: boolean;
-  /** 本机 agent 客户端当前登录的就是这个账号（主进程按本地登录态 uid 比对，号池列表打「本机登录」徽标） */
+
   liveHere?: boolean;
 }
 
@@ -487,13 +466,13 @@ export interface ProxyPoolSummary {
   lastCreditsAt: number;
 }
 
-/** 渠道降级状态（号池视图 / 网关状态里随渠道返回；null = 正常） */
+
 export interface ProxyChannelHealth {
-  /** 降级截止时刻（毫秒时间戳），到期自动回切 */
+
   until: number;
-  /** 降级原因（渠道耗尽 / 上游边缘拦截 / 限流等） */
+
   reason: string;
-  /** 连续降级次数（驱动指数退避翻倍） */
+
   streak: number;
 }
 
@@ -502,35 +481,30 @@ export interface ProxyChannelView {
   display: string;
   domain: string;
   poolStrategy: ProxyPoolStrategy;
-  /** 成本档（cost-first 路由排序用；空串 = 未标注按 normal） */
+
   costTier: ProxyCostTier | "";
-  /** 该渠道的自动签到规则（读源；写走 proxy_checkin_auto_set） */
+
   checkinAuto: ProxyCheckinAutoRule;
   summary: ProxyPoolSummary;
   accounts: ProxyAccount[];
-  /** 降级状态：null = 正常 */
+
   health: ProxyChannelHealth | null;
-  /** 渠道启闭（「上游启闭」弹窗）：缺省/true = 启用；false = 已关闭（全部页面动态隐藏） */
+
   enabled?: boolean;
 }
 
-// ===== 自定义提供商（中转站 / 自建 OpenAI 兼容端点） =====
-
-/** 提供商的上游协议形态。值集合与后端 provider.cjs 的 KINDS 同源，漂移由
- *  scripts/test-provider-ui.cjs 断言守住。这一版只做 OpenAI Chat 一种：另两种形态需要
- *  入站协议面与出站互转模块，随后续 PR 进来。 */
 export type ProxyProviderKind = "openai_compat";
-/** 渠道 kind：内置生态渠道（builtin）或自建提供商的协议形态 */
+
 export type ProxyChannelKind = "builtin" | ProxyProviderKind;
 
-/** models 条目：字符串 = 裸名且上游同名；对象 = 可带「客户端名 → 上游真名」映射与目录元数据 */
+
 export type ProxyProviderModel = string | {
   model: string;
-  /** 上游真实模型名，缺省 = model。`slug/model` 路由时发给上游的是这个 */
+
   upstream?: string;
-  /** 额外的可请求名：原名与别名都命中同一上游模型，但别名不出现在 /v1/models */
+
   aliases?: string[];
-  /** 思考档位声明：supportedEfforts 决定客户端要的档位能否原样透传，不支持时按此降级 */
+
   reasoning?: { supportedEfforts?: string[]; defaultEffort?: string };
   name?: string;
   rate?: number;
@@ -539,11 +513,9 @@ export type ProxyProviderModel = string | {
   maxOutputTokens?: number;
 };
 
-/** 提供商条目（管理页的模型表按对象处理；字符串简写只在读侧兼容，写侧一律展开成对象） */
+
 export type ProxyProviderModelRow = Exclude<ProxyProviderModel, string>;
 
-/** 「Key 管理」弹窗的运行态视图。刻意不复用 ProxyAccount：它的 channel 是
- *  ProxyChannelId 那个闭合字面量联合，而提供商的 slug 是运行期数据、编译期无从枚举。 */
 export interface ProxyProviderKey {
   id: string;
   name: string;
@@ -556,7 +528,7 @@ export interface ProxyProviderKey {
 }
 
 export interface ProxyProvider {
-  /** 路由前缀，创建后不可改（accounts.channel 以它为键） */
+
   id: string;
   display: string;
   domain?: string;
@@ -569,7 +541,7 @@ export interface ProxyProvider {
   updatedAt: number;
   keyCount?: number;
   onlineCount?: number;
-  /** Key 管理的数据源：号池视图只按内置渠道迭代、不含提供商，列表顺带把脱敏运行态带回来 */
+
   keys?: ProxyProviderKey[];
 }
 
@@ -598,7 +570,7 @@ export interface ProxyGatewayStatus {
   dbDriver: string;
 }
 
-/** 远程网关实例（桌面连远程 Docker 版）：令牌只在主进程存在，前端只见 hasToken */
+
 export interface RemoteTarget {
   id: string;
   alias: string;
@@ -635,17 +607,17 @@ export interface ProxyUsageRow {
   error: string;
 }
 
-/** 统计区间：毫秒闭区间 + 生效粒度（auto 由后端按跨度决策后回填） */
+
 export interface ProxyStatsRange {
   from: number;
   to: number;
   granularity: "hour" | "day";
 }
 
-/** 富字段聚合行：TOP 排行与各 Key 用量共用（tokens = prompt + completion，缓存 token 是 prompt 的子集） */
+
 export interface ProxyStatsAggRow {
-  /** 分组身份 id：channel/model 为值本身，key/account 为 key_id/account_id——
-   *  名字可改且可能撞名，前端列表 key 必须绑它而不是 name */
+
+
   id: string;
   name: string;
   req: number;
@@ -661,13 +633,13 @@ export interface ProxyStatsAggRow {
   latencyAvg: number;
 }
 
-/** 各 Key 用量行：Key 名可改，keyId 才是身份；lastTs 供「最近使用」列 */
+
 export interface ProxyStatsKeyRow extends ProxyStatsAggRow {
   keyId: string;
   lastTs: number;
 }
 
-/** 时间序列点（后端已按粒度补零，图表 x 轴连续） */
+
 export interface ProxyStatsPoint {
   t: number;
   label: string;
@@ -684,7 +656,7 @@ export interface ProxyStatsPoint {
   latencyAvg: number;
 }
 
-/** 区间 KPI 汇总 */
+
 export interface ProxyStatsSummary {
   req: number;
   ok: number;
@@ -720,24 +692,24 @@ export interface ProxyStatsDetail {
   total: number;
   page: number;
   pageSize: number;
-  /** 当前筛选命中的 token 汇总（与 total 同口径，供表尾量化筛选结果） */
+
   agg: { req: number; promptTokens: number; completionTokens: number; cacheReadTokens: number; cacheCreationTokens: number; tokens: number };
   rows: ProxyUsageRow[];
 }
 
-/** 反代网关操作日志（proxy_oplog_list / proxy_oplog_export 的行；op_logs 表） */
+
 export interface ProxyOpLogRow {
   id: number;
   ts: number;
-  /** info = 成功/常规；warn = 降级/需人工/4xx；error = 失败/5xx/网络 */
+
   level: string;
-  /** 操作分类（代理请求 / 签到 / 网关启停 / API Key / 号池账号 / 网关配置 / OAuth 登录 / 模型目录 / 切换账号 / 生态接入 / 号池同步 / 自动签到 / 冷却与风控） */
+
   op: string;
   message: string;
   channel: string;
-  /** 对象（账号名 / Key 名 / uid 等业务主体） */
+
   target: string;
-  /** 详情（上游错误轨迹等，列表里 tooltip 展示） */
+
   detail: string;
 }
 
@@ -746,19 +718,16 @@ export interface ProxyOpLogList {
   total: number;
 }
 
-// ===== 反代网关 · 网络代理（出口池；netproxy.json）=====
-
-/** 一次连通性测试的结果（落进条目 lastTest，也在测试接口直接返回） */
 export interface ProxyNetProxyTest {
   success: boolean;
-  /** 目标站点返回的状态码（连不上为 null） */
+
   status: number | null;
-  /** 出口 IP（附加信息，拿不到为空串） */
+
   ip: string;
   durationMs: number;
-  /** 失败原因（成功为空串） */
+
   error: string;
-  /** 测试时刻（仅落盘的 lastTest 有） */
+
   at?: number;
 }
 
@@ -769,7 +738,7 @@ export interface ProxyNetProxyItem {
   host: string;
   port: number;
   username: string;
-  /** 密码只回「有没有」，明文永不出后端 */
+
   hasPassword: boolean;
   enabled: boolean;
   lastTest: ProxyNetProxyTest | null;
@@ -777,7 +746,7 @@ export interface ProxyNetProxyItem {
   updatedAt: number;
 }
 
-/** 出口策略：off 直连 · fixed 固定一条 · rotate 轮询启用条目 */
+
 export type ProxyNetProxyMode = "off" | "fixed" | "rotate";
 
 export interface ProxyNetProxyList {
@@ -787,7 +756,7 @@ export interface ProxyNetProxyList {
   settings: {
     testUrl: string;
     timeoutMs: number;
-    /** 默认值（「恢复默认」回填用） */
+
     defaultTestUrl: string;
     defaultTimeoutMs: number;
   };
@@ -795,11 +764,11 @@ export interface ProxyNetProxyList {
 }
 
 export interface ModelCustomEntry {
-  /** 自定义上下文长度（Token） */
+
   contextLength?: number;
-  /** 自定义最大输出 Token */
+
   maxOutputTokens?: number;
-  /** 自定义思考强度（"off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | string） */
+
   reasoningEffort?: string;
 }
 
@@ -809,15 +778,15 @@ export interface ProxyModel {
   created: number;
   owned_by: string;
   sources: ProxyChannelId[];
-  /** 各渠道适配器声明的原始模型 id；反向映射目标必须从这里选，不能从融合后的 sources 反推 */
+
   channelModelIds?: Partial<Record<ProxyChannelId, string[]>>;
-  /** 目录元数据（catalog.json）：显示名 / 倍率（积分倍率，null=未知）/ 能力 / 上下文长度 */
+
   name?: string;
   rate?: number | null;
   capabilities?: { images?: boolean; reasoning?: boolean; tools?: boolean };
   contextLength?: number;
   maxOutputTokens?: number;
-  /** 管理态（proxy_models 返回时合并）：启用 / per-model 渠道覆盖 / 回退模型 / 自定义参数 */
+
   enabled: boolean;
   override: "" | ProxyChannelId;
   fallback: string;
@@ -832,7 +801,7 @@ export interface ProxyScanCandidate {
   expiresAt?: number;
   source: string;
   file: string;
-  /** Trae 本地登录态已加密：检测到但需走 OAuth / 粘贴 */
+
   encrypted?: boolean;
   imported: boolean;
 }
@@ -846,7 +815,7 @@ export interface ProxyRuleFile {
   error: string;
 }
 
-/** 主进程推送的反代网关事件（app:event，event="proxy"） */
+
 export interface ProxyEvent {
   event: "proxy";
   type: "request" | "status" | "credits" | "oauth-done" | "poolsync";
@@ -854,52 +823,52 @@ export interface ProxyEvent {
   message?: string;
   id?: string;
   uid?: string;
-  /** poolsync 事件：同步进度（stage/detail/percent/running） */
+
   stage?: string;
   detail?: string;
   percent?: number;
   running?: boolean;
 }
 
-/** zcode 账号级设备指纹（deviceMid）诊断行：周末套餐领取资格的设备维判据 */
+
 export interface ZcodeDeviceRow {
   id: string;
   name: string;
   uid: string;
   deviceMid: string;
-  /** 指纹缩略（前 8 位）供列表展示 */
+
   short: string;
-  /** 该账号是否为本机 ZCode 客户端当前登录账号 */
+
   isLive: boolean;
-  /** 与同池其它账号共用同一枚指纹的行下标（互为指认） */
+
   conflictWith: number[];
-  /** 指纹等于 live 指纹但本人不是当前登录号：任何消耗都在烧 live 号的资格 */
+
   liveShared: boolean;
-  /** 本周资格大概率已被消耗（撞车组或 live 共享）：preview 有套餐但 claim 必 1004 */
+
   burnedLikely: boolean;
 }
 
 export interface ZcodeDeviceStatusResult {
   ok: boolean;
-  /** 本机 telemetry-state.json 当前 deviceMid */
+
   liveMid: string;
-  /** 本机远程锚定指纹（anchor.remoteMid，终生恒定；远程链接 mid 参数的合法值） */
+
   anchorMid?: string;
-  /** 锚定值落锚时间（毫秒时间戳，0 = 未知） */
+
   anchorSavedAt?: number;
-  /** 指纹借出中（领取模式）：live ≠ 锚定值，手机远程不可用 */
+
   claimMode?: boolean;
   rows: ZcodeDeviceRow[];
-  /** 本次修复重派的账号数（repair 专有） */
+
   repaired?: number;
   message?: string;
 }
 
-/** zcode 领取模式/恢复锚定指纹的返回（proxy_zcode_claim_mode / proxy_zcode_restore_mid） */
+
 export interface ZcodeClaimModeResult {
   ok: boolean;
   channel?: string;
-  /** 客户端在跑且未确认：为 true 时前端弹确认框，用户确认后带 confirmAck 重调 */
+
   needConfirm?: boolean;
   probe?: {
     channel: string;
@@ -911,53 +880,53 @@ export interface ZcodeClaimModeResult {
     note?: string;
     warning?: string;
   };
-  /** 借出/恢复的指纹变化（from → to） */
+
   from?: string;
   to?: string;
-  /** 目标指纹与 live 相同（幂等无操作） */
+
   unchanged?: boolean;
-  /** 本机锚定指纹（领取期间不可变更的事实源） */
+
   anchorMid?: string;
-  /** 客户端是否已自动重启 */
+
   relaunched?: boolean;
   message?: string;
 }
 
-/** 账号今日签到记录（主进程 meta.checkin 持久化）：号池行内按钮三态 + 详情弹窗的数据源 */
+
 export interface ProxyCheckinRecord {
-  /** 记录所属日期 YYYY-MM-DD（本地时区）：与今天不一致即视为过期，按钮回到待签到 */
+
   day: string;
-  /** 记录时刻（毫秒时间戳） */
+
   at: number;
-  /** 执行的动作：checkin=签到 / trial=加油包 */
+
   action: "checkin" | "trial";
   ok: boolean;
-  /** 已签到 / 已领取过（幂等成功） */
+
   already?: boolean;
-  /** 服务对该账号不开放（视为完成，不是失败） */
+
   unavailable?: boolean;
-  /** zcode 领取奖励需人机校验（自动 tick 跳过，视为失败待人工） */
+
   needCaptcha?: boolean;
-  /** zcode 1004：设备指纹本周已被消耗 */
+
   deviceBurned?: boolean;
-  /** 本次获得积分/Credits */
+
   credit?: number;
-  /** 连续签到天数 */
+
   streakDays?: number;
-  /** 结果说明 / 失败原因（截 400 字） */
+
   message?: string;
 }
 
-/** 签到批量结果行（proxy_checkin_status / proxy_checkin_run 返回） */
+
 export interface ProxyCheckinRow {
   accountId: string;
   channel: ProxyChannelId;
   name: string;
   uid: string;
   ok: boolean;
-  /** 服务对该账号不开放（如 Trae code 1001 / 国际版无签到体系）：不是失败，幂等处理 */
+
   unavailable?: boolean;
-  /** 已签到 / 已领取过：幂等成功 */
+
   already?: boolean;
   checkedIn?: boolean;
   enable?: boolean;
@@ -973,41 +942,38 @@ export interface ProxyCheckinRow {
   claimed?: boolean;
   success?: boolean;
   reward?: unknown;
-  /** zcode 领取奖励：需要人机校验（滑块/点选）；自动签到 tick 里出现时表示要到号池页手动领取 */
+
   needCaptcha?: boolean;
-  /** zcode 领取奖励 1004：设备指纹本周已被消耗，须「指纹修复」换新指纹后重试 */
+
   deviceBurned?: boolean;
-  /** zcode 渠道：账号当前可领取的奖励套餐列表（adapters.cjs 组装） */
+
   plans?: { planId: string; name: string; description: string; priority: number; endsAt: number }[];
-  /** zcode 领取奖励：已领取过时的下次可领窗口（毫秒时间戳） */
+
   nextAt?: number;
   message?: string;
 }
 
-/** 更新状态快照（主进程 electron/backend/updater.cjs 维护，经 invoke 拉取 + app:event 事件推送） */
+
 export interface UpdateStatus {
-  /** idle 未检查 | checking 检查中 | up-to-date 已是最新 | available 有新版本
-   *  downloading 下载中 | downloaded 已下载待安装 | error 出错 */
+
+
   status: "idle" | "checking" | "up-to-date" | "available" | "downloading" | "downloaded" | "error";
-  /** 便携版：无安装目录可覆盖，不支持自动更新，仅提示手动下载 */
+
   isPortable: boolean;
   currentVersion: string;
   latestVersion: string;
-  /** 下载进度百分比（0~100） */
+
   percent: number;
-  /** 更新说明（已由主进程从 GitHub 渲染后的 HTML 还原为纯文本） */
+
   notes: string;
   message: string;
 }
 
-/** 主进程推送的更新事件：event="state" 时其余字段为完整状态；event="focus-update" 为通知/托盘点击的跳转信号 */
+
 export interface UpdateEvent extends UpdateStatus {
   event: "state" | "focus-update" | "usage-local-synced" | "usage-sync-finished";
 }
 
-/** 四大模块 → 子页面映射（内置顺序即默认导航顺序，可在「设置 · 通用」中调整）
- *  skills 的 skill-detail 为技能详情页：从技能库点卡片进入，不在横条菜单中展示；
- *  各模块的「配置」是隐藏页面（id=config，不走横条菜单），由横条右侧「配置」按钮切换 */
 export const MODULES: ModuleDef[] = [
   {
     key: "skills",
@@ -1045,7 +1011,7 @@ export const MODULES: ModuleDef[] = [
       { id: "poolsync", name: "号池同步" },
       { id: "ccswitch", name: "生态接入" },
       { id: "proxylog", name: "日志" },
-      // 出口池：网关向上游转发时的出网代理（直连 / 固定 / 轮询），排在「日志」右侧
+
       { id: "netproxy", name: "网络代理" },
     ],
   },
@@ -1054,8 +1020,8 @@ export const MODULES: ModuleDef[] = [
     name: "记忆中枢",
     pages: [
       { id: "dashboard", name: "仪表盘" },
-      // 待确认收件箱（事实失效 / 项目归类 / 去重三类人工裁决）不是独立页签：
-      // 它是「记忆浏览」内的第四个视图（列表 / 热力图 / 待确认 / 回收站），条目带待处理红点
+
+
       { id: "browse", name: "记忆浏览" },
       { id: "projects", name: "项目归档" },
       { id: "profile", name: "深层画像" },
@@ -1068,15 +1034,13 @@ export const MODULES: ModuleDef[] = [
   },
 ];
 
-// ===== 记忆中枢：数据结构（与 electron/backend/memory 的返回一一对应） =====
-
 export type MemoryLayer = "l1" | "l2";
 
 export type MemoryRow = {
   id: string;
-  /** 相对仓库根的 MD 路径 */
+
   path: string;
-  /** daily 文件的节锚点（非 daily 为 null） */
+
   anchor?: string | null;
   type: string;
   layer: MemoryLayer;
@@ -1084,7 +1048,7 @@ export type MemoryRow = {
   summary: string;
   tags: string[];
   project: string | null;
-  /** 项目显示名（后端按台账解析；slug 是机器标识，界面展示用这个） */
+
   projectName?: string | null;
   agent: string;
   device?: string | null;
@@ -1094,11 +1058,11 @@ export type MemoryRow = {
   importance: number;
   pinned?: boolean;
   starred?: boolean;
-  /** 已失效（双时间轴） */
+
   superseded?: boolean;
   validTo?: number | null;
   supersededBy?: string | null;
-  /** 检索得分（仅搜索接口返回） */
+
   score?: number;
   scoreParts?: Record<string, number>;
 };
@@ -1154,7 +1118,7 @@ export type MemoryProjectCard = {
   slug: string;
   name: string;
   remotes: string[];
-  /** 完整 git 地址（host/owner/repo，来自 origin 探测；老卡可能为空） */
+
   gitUrl?: string;
   aliases: string[];
   localPaths: string[];
@@ -1188,7 +1152,7 @@ export type MemoryAgentCard = {
 export type MemoryAgentVerify = {
   agent: string;
   name: string;
-  /** none < detected < configured < handshaked < verified */
+
   level: "none" | "detected" | "configured" | "handshaked" | "verified";
   config: { ok: boolean; message: string };
   handshake: { ok: boolean; message?: string; latencyMs?: number; tools?: number; serverInfo?: Record<string, unknown> };
@@ -1242,7 +1206,7 @@ export type MemoryToolRow = {
 
 export type MemoryBeatsRow = { agent: string; last_call: number; calls: number; writes: number; searches: number; errors: number; last_tool: string };
 
-/** 记忆中枢事件（event="memory"，type 区分：新记忆/索引/桥/任务/配置等） */
+
 export interface MemoryEvent {
   event: "memory";
   type: string;

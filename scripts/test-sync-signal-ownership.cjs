@@ -8,10 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 同步全局取消信号归属自测（issue #146 猜想 2）
-// 运行：node scripts/test-sync-signal-ownership.cjs
-// 背景：usage 本地同步不拿全局远端锁，却曾无条件 setActiveSignal —— 与远端同步并发时
-// 会覆盖对方的取消信号，本地结束再写 null，远端在途请求因此失去取消能力。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");

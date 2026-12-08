@@ -8,12 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// AutoClaw 双渠道专项自测：离线协议断言 + 本地假上游端到端链路。
-// 运行：ELECTRON_RUN_AS_NODE=1 electron tools/proxy-autoclaw-selftest.cjs
-// 离线：X-Auth-Sign 签名向量 / 两域头集合互斥 / system 白名单规范化（幂等+改写表）/
-//       max_tokens 归一 / 模型路由解析 / 目录条目归一 / 双区注册与配置。
-// e2e：真 adapters + 假上游（随机端口）——对话 SSE 全链（头/body 断言）、目录拉取与
-//      只认目录、余额聚合、签到幂等判据、刷新 400002 降级 + 不落库 + 凭证缓存生效。
+
 "use strict";
 const os = require("node:os");
 const path = require("node:path");
@@ -21,7 +16,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const crypto = require("node:crypto");
 
-// 独立数据目录：rules/config 落临时目录，绝不触碰真实 %APPDATA%（须在 require store/rules 之前设）
+
 process.env.APPDATA = fs.mkdtempSync(path.join(os.tmpdir(), "agenthub-autoclaw-test-"));
 
 const assert = (cond, msg) => {
@@ -34,12 +29,9 @@ const models = require("../electron/backend/proxy/autoclaw/models.cjs");
 const rulesMod = require("../electron/backend/proxy/rules.cjs");
 const storeMod = require("../electron/backend/proxy/store.cjs");
 
-// ===== 离线协议断言 =====
+
 function offline() {
-  // ⓪ 主窗口 CSP 必须放行阿里云验证码 SDK（issue #105：v1.0.0 起 script-src 'self' 拦死
-  //   o.alicdn.com，脚本加载即报「验证码组件加载失败」，国际版 OAuth 从未走通过）。
-  //   这条护栏防止以后再改 CSP 时悄悄删掉放行项。SDK 实测触达：
-  //   脚本 o.alicdn.com / XHR *.aliyuncs.com（动态拼端点）/ iframe+图片 *.alicdn.com / 内嵌 data: 字体
+
   {
     const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
     const m = html.match(/Content-Security-Policy"[^>]*content="([^"]+)"/);
@@ -56,7 +48,7 @@ function offline() {
     assert((dir["font-src"] || "").includes("data:"), "CSP font-src 放行 data:（SDK 内嵌 iconfont）");
   }
 
-  // ① X-Auth-Sign 签名向量（拼接 appId&秒级时间戳&appKey，MD5 小写）
+
   {
     const { ts, sign } = headers.authSign("100003", "38d2391985e2369a5fb8227d8e6cd5e5", 1760000000000);
     assert(ts === "1760000000", "签名时间戳取秒（1760000000000ms → 1760000000s）");
@@ -66,12 +58,12 @@ function offline() {
     assert(neg.ts === "0", "负时间戳取 0（对齐 .max(0)）");
   }
 
-  // ② 两域头集合（互斥断言是最易踩的三处）
+
   {
     const cfg = rulesMod.DEFAULTS["headers.json"].autoclaw;
     const llm = headers.llmHeaders(cfg, "tok-1", "zaicoding_glm-5.3");
     const api = headers.signedAuthHeaders(cfg, "tok-1");
-    // LLM 域：X-Authorization 认证头（不是 Authorization）、禁发 X-Harness-Type、X-Tm 恒不为 linux
+
     assert(llm["x-authorization"] === "Bearer tok-1" && !("authorization" in llm), "LLM 域认证头是 X-Authorization");
     assert(!("x-harness-type" in llm), "LLM 域禁发 X-Harness-Type（上游对它 403 pay-view/406）");
     assert(llm["x-tm"] === "win" || llm["x-tm"] === "mac", "LLM 域 X-Tm 只发 mac/win（禁 linux）");
@@ -79,16 +71,16 @@ function offline() {
     assert(llm["x-version"] === "1.17.8", "LLM 域 X-Version = llmVersion");
     assert(llm.x_trace_id === "autoclaw-desktop", "LLM 域 trace 头对齐上游字面量");
     assert(/^[0-9a-f-]{36}$/.test(llm["x-request-id"]), "X-Request-Id 为 UUID 形态");
-    // userapi 域：小写 authorization、必发 X-Harness-Type、签名三件套、版本门控头
+
     assert(api.authorization === "Bearer tok-1" && !("x-authorization" in api), "userapi 域认证头是小写 authorization");
     assert(api["x-harness-type"] === "zcode", "userapi 域必发 X-Harness-Type（客户端指纹）");
     assert(!!api["x-auth-sign"] && !!api["x-auth-timestamp"] && api["x-auth-appid"] === "100003", "userapi 域签名三件套齐备");
     assert(api["x-version"] === "1.18.5", "userapi 域 X-Version = apiVersion（版本门控）");
     assert(api["x-tm"] === "win" || api["x-tm"] === "linux", "userapi 域 X-Tm 按宿主平台如实发");
-    // 匿名形态（登录链 token 空串）：整条 authorization 头不出现
+
     const anon = headers.signedAuthHeaders(cfg, "");
     assert(!("authorization" in anon), "匿名形态无 authorization 头");
-    // 会话透传：客户端带才发，头名映射到上游三头
+
     const sess = headers.sessionPassthroughHeaders({
       "X-AutoClaw-Session-Id": " s1 ",
       "x-autoclaw-zcode-invocation-id": "inv-9",
@@ -99,26 +91,26 @@ function offline() {
     assert(Object.keys(headers.sessionPassthroughHeaders(null)).length === 0, "无客户端头时透传为空");
   }
 
-  // ③ system 白名单规范化
+
   {
     const ID = prompt.IDENTITY_LINE;
-    // 中性 system：前置身份前缀，拼接形态 = 前缀 + "\n" + 原文
+
     const b1 = { messages: [{ role: "system", content: "You are a helpful assistant." }, { role: "user", content: "hi" }] };
     prompt.normalizeSystemMessages(b1);
     assert(b1.messages[0].content.startsWith(ID + "\n\n## Tooling"), "中性 system 被前置身份前缀");
     assert(b1.messages[0].content.endsWith("\nYou are a helpful assistant."), "前缀与原文间以空行相接");
     assert(b1.messages[1].content === "hi", "user 消息一字不动");
-    // 无 system：插入一条（不重排其余消息）
+
     const b2 = { messages: [{ role: "user", content: "hi" }] };
     prompt.normalizeSystemMessages(b2);
     assert(b2.messages.length === 2 && b2.messages[0].role === "system" && b2.messages[0].content === prompt.IDENTITY_PREFIX, "无 system 时在首位插入身份前缀");
-    // 幂等：重复调用不写两遍
+
     prompt.normalizeSystemMessages(b2);
     assert(b2.messages[0].content === prompt.IDENTITY_PREFIX, "幂等：前缀不重复");
     const b2b = { messages: [{ role: "system", content: ID + "\n\n## Tooling\nAvailable tools are policy-filtered. Names are case-sensitive; call exactly as listed.\nextra" }] };
     prompt.normalizeSystemMessages(b2b);
     assert(b2b.messages[0].content.endsWith("extra") && b2b.messages[0].content.split(ID).length === 2, "已带身份句的 system 不重复前置");
-    // 外来身份句改写（长前短后、大小写不敏感、user 消息不碰）
+
     const b3 = { messages: [
       { role: "system", content: "You are ZCode, an interactive coding agent. Follow rules." },
       { role: "system", content: [{ type: "text", text: "You are Claude Code, do well." }] },
@@ -129,8 +121,8 @@ function offline() {
     assert(b3.messages[0].content.includes("## Tooling"), "改写后仍前置 ## Tooling 段");
     assert(!/claude/i.test(b3.messages[1].content[0].text), "数组形态 system 同样被改写");
     assert(b3.messages[2].content === "You are ZCode btw", "user 消息里的身份句不碰（闸门只看 system/developer）");
-    // CodeBuddy CLI 身份句：上游对 "You are CodeBuddy Code." 逐字指纹 406（桌面 Craft 形态
-    // "You are CodeBuddy, a highly skilled…" 实测 200 放行，指纹是整句不是产品名泛匹配）
+
+
     const b3b = { messages: [
       { role: "system", content: "You are CodeBuddy Code.You are an interactive CLI tool that helps users with software engineering tasks." },
       { role: "user", content: "hi" },
@@ -139,14 +131,14 @@ function offline() {
     assert(!/codebuddy/i.test(b3b.messages[0].content), "CodeBuddy CLI 身份句整名去掉（上游逐字指纹 406）");
     assert(!/assistant Code/i.test(b3b.messages[0].content), "长条目先行：CLI 形态不留 Code 尾巴");
     assert(b3b.messages[0].content.startsWith(ID) && b3b.messages[0].content.includes("## Tooling"), "CodeBuddy 改写后仍前置身份句 + Tooling 段");
-    // CodeBuddy 桌面 Craft 形态：走短主干兜底（防上游日后把指纹扩到该产品家族其它形态）
+
     const b3c = { messages: [
       { role: "system", content: "You are CodeBuddy, a highly skilled software engineer with extensive knowledge in many programming languages." },
       { role: "user", content: "hi" },
     ] };
     prompt.normalizeSystemMessages(b3c);
     assert(!/codebuddy/i.test(b3c.messages[0].content), "CodeBuddy 短主干兜底：Craft 形态同样整名去掉");
-    // Trae SOLO（TraeCode）身份句：上游对 "You are an interactive agent in TraeCode" 整段指纹
+
     const b3d = { messages: [
       { role: "system", content: "You are an interactive agent in TraeCode that helps the USER with software engineering tasks. Use the instructions below and the tools available to you to assist the USER." },
       { role: "user", content: "hi" },
@@ -154,16 +146,16 @@ function offline() {
     prompt.normalizeSystemMessages(b3d);
     assert(!/traecode/i.test(b3d.messages[0].content), "TraeCode 身份句整名去掉（上游逐字指纹 406）");
     assert(b3d.messages[0].content.startsWith(ID) && b3d.messages[0].content.includes("## Tooling"), "TraeCode 改写后仍前置身份句 + Tooling 段");
-    // developer 角色同待遇
+
     const b4 = { messages: [{ role: "developer", content: "You are Codex, based on GPT-5." }] };
     prompt.normalizeSystemMessages(b4);
     assert(!/codex/i.test(b4.messages[0].content) && b4.messages[0].content.startsWith(ID), "developer 角色同 system 待遇");
-    // messages 缺失：不修不炸
+
     prompt.normalizeSystemMessages({});
     prompt.normalizeSystemMessages(null);
   }
 
-  // ④ max_tokens 归一（只认 JSON number 类型，字符串/浮点/0/负数一律原样）
+
   {
     const n = (v) => {
       const body = { max_tokens: v };
@@ -180,20 +172,20 @@ function offline() {
     assert(b.max_completion_tokens === 30, "max_completion_tokens 不参与（实测小值放行）");
   }
 
-  // ⑤ 模型路由解析
+
   {
     const r1 = models.resolveRoute("glm-5.3", models.STATIC_MODELS);
     assert(r1.routeModelId === "zaicoding_glm-5.3" && r1.bodyModelId === "glm-5.3", "glm-5.3 → zaicoding_glm-5.3 + body 剥前缀");
     const r2 = models.resolveRoute("GLM-5.3-Flash", models.STATIC_MODELS);
     assert(r2.routeModelId === "zai_glm-5.3-flash" && r2.bodyModelId === "glm-5.3-flash", "展示名命中同样给 routeId");
-    // 前缀剥离顺序：zaicoding_ 必须先于 zai_ 试
+
     const r3 = models.resolveRoute("zaicoding_glm-5.3", []);
     assert(r3.routeModelId === "zaicoding_glm-5.3" && r3.bodyModelId === "glm-5.3", "带前缀名整串当路由、body 剥前缀（不被 zai_ 错剥）");
     assert(models.resolveRoute("", []).routeModelId === "zai_auto", "空名 → zai_auto");
     assert(models.resolveRoute("no-such-model", []).routeModelId === "zai_auto", "未知模型 → zai_auto（body 保留原名）");
     const r4 = models.resolveRoute("zai_auto-fast", []);
     assert(r4.routeModelId === "zai_auto-fast" && r4.bodyModelId === "auto-fast", "合法路由形态原样透传");
-    // 目录归一：裸字符串与完整条目
+
     const e1 = models.normalizeCatalogEntry("zai_glm-5.3-flash");
     assert(e1.id === "glm-5.3-flash" && e1.routeId === "zai_glm-5.3-flash", "裸字符串条目 → 剥前缀 id + routeId");
     const e2 = models.normalizeCatalogEntry({ id: "zai_glm-5.3-flash", name: "GLM-5.3-Flash", input: ["image", "tools"], contextWindow: 1048576, maxTokens: 131072 });
@@ -201,7 +193,7 @@ function offline() {
     assert(models.normalizeCatalogEntry(null) === null, "空条目归一为 null");
   }
 
-  // ⑥ 双区注册与配置
+
   {
     const hdr = rulesMod.DEFAULTS["headers.json"];
     assert(hdr.autoclaw && hdr.autoclaw_intl, "headers.json 内置默认含 autoclaw 双区");
@@ -215,8 +207,6 @@ function offline() {
   console.log("AutoClaw 离线断言全绿（签名/头集合/system/max_tokens/路由/注册）");
 }
 
-// ===== 假上游（随机端口）：记录请求 + 按 scenario 回放 =====
-/** 造一个真形态 JWT（uidFromToken/jwtDecode 按 base64url payload 解析） */
 const jwtOf = (uid, expSec) => {
   const b64u = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
   return `${b64u({ alg: "HS256", typ: "JWT" })}.${b64u({ user_id: uid, exp: expSec })}.sig`;
@@ -237,7 +227,7 @@ function fakeUpstream() {
         res.end(JSON.stringify(obj));
       };
       if (req.url.endsWith("/chat/completions")) {
-        // LLM 域闸门断言（照上游真实行为：禁 Harness-Type 头 / X-Tm 非 linux / system 白名单 / max_tokens）
+
         assert(!req.headers["x-harness-type"], "假上游: LLM 域不带 X-Harness-Type");
         assert(req.headers["x-tm"] !== "linux", "假上游: X-Tm 不发 linux");
         assert(String(req.headers["x-authorization"] || "").startsWith("Bearer "), "假上游: X-Authorization Bearer");
@@ -280,7 +270,7 @@ function fakeUpstream() {
       if (req.url.endsWith("/userapi/v1/agent-refresh")) {
         return reply(200, { code: 0, data: { access_token: "tok-new", refresh_token: "rt-new" } });
       }
-      // —— 登录链路端点 ——
+
       if (req.url.endsWith("/userapi/v1/agent-send-code")) {
         assert(!!body.device_id && body.device_id.length === 64, "假上游: 发码必带 64hex device_id（不带实测 400001）");
         assert(body.source_id === "autoclaw", "假上游: source_id=autoclaw");
@@ -314,7 +304,7 @@ function fakeUpstream() {
   return { server, seen, reset: () => { seen.length = 0; taskCompleteCalls = 0; } };
 }
 
-// ===== 端到端（真 adapters + 假上游）=====
+
 async function e2e() {
   const adapters = require("../electron/backend/proxy/adapters.cjs");
   const rules = require("../electron/backend/proxy/rules.cjs");
@@ -323,7 +313,7 @@ async function e2e() {
   await new Promise((resolve) => fu.server.listen(0, "127.0.0.1", resolve));
   const port = fu.server.address().port;
   try {
-    // 把两区 userapi 域指到假上游（headers.json 热改 + reload；ensureFiles 未导出，从 DEFAULTS 构造）
+
     const hf = path.join(rules.rulesDir(), "headers.json");
     const cfgAll = JSON.parse(JSON.stringify(rules.DEFAULTS["headers.json"]));
     cfgAll.autoclaw.userapiBase = `http://127.0.0.1:${port}`;
@@ -339,7 +329,7 @@ async function e2e() {
     const acc = storeMod.getAccount(accId);
     const secrets = storeMod.accountSecrets(acc);
 
-    // —— 1. 对话（静态表路由）：SSE 事件流 + 上游头/body 断言（在假上游内完成）
+
     const events = [];
     const r = await ad.chat({
       account: acc,
@@ -357,7 +347,7 @@ async function e2e() {
     assert(events.find((e) => e.type === "usage").usage.total_tokens === 15, "usage 归一透传");
     assert(fu.seen.some((s) => s.url.endsWith("/chat/completions") && s.headers["x-request-model"] === "zaicoding_glm-5.3"), "首请求路由 ID 来自静态表");
 
-    // —— 2. 目录拉取 → 写 catalog → models() 只认目录（防幽灵模型）
+
     const fm = await ad.fetchModels(acc, secrets);
     assert(fm.ok && fm.models.length === 1 && fm.models[0].routeId === "zai_glm-5.3-flash", "目录拉取归一（routeId 保留）");
     const catFile = path.join(rules.rulesDir(), "catalog.json");
@@ -368,15 +358,15 @@ async function e2e() {
     fs.writeFileSync(catFile, JSON.stringify(cat, null, 2), "utf8");
     rules.reload("catalog.json");
     assert(JSON.stringify(ad.models()) === JSON.stringify(["glm-5.3-flash"]), "拉取后只认目录");
-    // intl 目录隔离：CN 目录段只有 1 条，intl 若误读也会变 1 条；仍为静态兜底 2 条即证明隔离正确
+
     assert(adIntl.models().length === models.STATIC_MODELS.length, "intl 不读 CN 目录段（仍用两地共用静态兜底）");
 
-    // —— 3. 余额聚合
+
     const credits = await ad.queryCredits(acc, secrets);
     assert(credits.credits === 1234 && Array.isArray(credits.wallets) && credits.wallets[0].displayName === "积分钱包", "余额走 v2 钱包归一");
     assert(credits.subscription && credits.subscription.planName === "AutoClaw 会员", "订阅信息浅搜归一");
 
-    // —— 4. 签到幂等：首次真领取 / 二次 already（判据看 reward 而非 HTTP 状态）
+
     const c1 = await ad.checkin(acc, secrets);
     assert(c1.ok === true && c1.credit === 50 && !c1.already, "首次签到成功 +50");
     const c2 = await ad.checkin(acc, secrets);
@@ -384,7 +374,7 @@ async function e2e() {
     const cs = await ad.checkinStatus(acc, secrets);
     assert(cs.ok === true && cs.claimable === true, "checkinStatus 只读 task-list");
 
-    // —— 5. 刷新：400002 降级 agent-refresh；不落库（noPersist）；后续对话用缓存新 token
+
     const rr = await ad.refreshToken(acc, secrets);
     assert(rr.ok === true && rr.token === "tok-new" && rr.refreshToken === "rt-new" && rr.noPersist === true, "刷新降级成功且带 noPersist 标记");
     const afterRefresh = storeMod.accountSecrets(storeMod.getAccount(accId));
@@ -403,7 +393,7 @@ async function e2e() {
     assert(chat2.headers["x-authorization"] === "Bearer tok-new", "刷新后对话走进程缓存新 token");
     assert(chat2.headers["x-request-model"] === "zai_glm-5.3-flash", "刷新后路由 ID 来自拉取目录");
 
-    // —— 6. 登录链路（协议函数直调假上游）——
+
     const login = require("../electron/backend/proxy/autoclaw/login.cjs");
     const discovery = require("../electron/backend/proxy/discovery.cjs");
     assert(login.normalizePhone(" +86 138-8000-8000 ") === "13880008000", "手机号归一（+86/空白/连字符）");
@@ -419,15 +409,13 @@ async function e2e() {
 
     const capCfg = await login.oauthCaptchaConfig({ cfg: cfgAll.autoclaw_intl, httpJson: adapters.httpJson });
     assert(capCfg.ok && capCfg.enabled === true && capCfg.sceneId === "scn1" && capCfg.prefix === "pfx1", "风控配置归一（scene_id→sceneId）");
-    // beginOAuth 分发：autoclaw 显式挡住（渠道串味防线），autoclaw_intl 需要 captchaVerifyParam
+
     let autoThrew = "";
     try { await discovery.beginOAuth("autoclaw", () => {}); } catch (e) { autoThrew = String((e && e.message) || e); }
     assert(/手机验证码/.test(autoThrew), "beginOAuth(autoclaw) 显式 throw 指引 SMS");
     const noCaptcha = await discovery.beginOAuth("autoclaw_intl", () => {}, {}, {});
     assert(noCaptcha.ok === false && /风控验证参数/.test(noCaptcha.message || ""), "intl 缺 captchaVerifyParam 被前置拦截");
-    // 桌面导入：新版官方目录按地区归属（device/active-product-account.json →
-    // accounts/<accountKey>/account-credentials.enc，v10 信封 + Local State os_crypt 密钥），
-    // 旧版 auth.json 无地区标识时仍双区候选。
+
     const credentialsMod = require("../electron/backend/proxy/autoclaw/credentials.cjs");
     const qoderAuth = require("../electron/backend/proxy/qoderAuth.cjs");
     const chromiumCrypto = require("../electron/backend/platform/chromium-crypto.cjs");
@@ -445,8 +433,8 @@ async function e2e() {
       return dir;
     };
     const cnKey = "a".repeat(64);
-    // 真实形态：token 里的 uid（= numericUserId）与 profile.accountId（32hex）**不同**，
-    // uid 必须取前者才能与短信/OAuth 登录路径（saveAutoclawAccount）同口径、不重复建号。
+
+
     const cnDir = mkOfficial("AutoClaw-official", cnKey,
       { access_token: jwtOf("874974", Math.floor(Date.now() / 1000) + 86400), refresh_token: "rt-cn" },
       { profile: { accountId: "3b6336752803d5968ad77011f6885ae2", numericUserId: 874974, phone: "173****7208" } }, "c".repeat(64));
@@ -455,7 +443,7 @@ async function e2e() {
       { accessToken: jwtOf("u-intl", Math.floor(Date.now() / 1000) + 86400), refreshToken: "rt-intl" },
       { profile: { accountId: "u-intl", phone: "+1 555****000" } }, "i".repeat(64));
 
-    // 单元级（跨平台）：注入密钥绕过 DPAPI，校验真实布局解析与字段别名
+
     const cnLogin = credentialsMod.readOfficialLogin("autoclaw", { keyLoader });
     assert(cnLogin.ok && cnLogin.uid === "874974" && cnLogin.refreshToken === "rt-cn", "uid 取 token（与登录路径同口径），非 profile.accountId");
     assert(cnLogin.deviceId === "c".repeat(64) && cnLogin.name === "173****7208", "device-id.json 元数据与脱敏手机号显示名");
@@ -465,7 +453,7 @@ async function e2e() {
     let badKeyThrew = "";
     try { credentialsMod.readOfficialLogin("autoclaw", { keyLoader: () => crypto.randomBytes(32) }); } catch (e) { badKeyThrew = String((e && e.message) || e); }
     assert(/解密失败/.test(badKeyThrew), "错误密钥如实报解密失败（不静默）");
-    // 单区失败不得掩盖另一区：两区各有独立登录态，一区坏掉只应让它自己出行。
+
     const partial = credentialsMod.readDesktopLogins({
       keyLoader: (localStatePath) => (String(localStatePath).includes("AutoClaw-official") ? testKey : crypto.randomBytes(32)),
     });
@@ -478,10 +466,6 @@ async function e2e() {
     const cbcEncValue = credentialsMod.decryptEncValue(`enc:${chromiumCrypto.encryptCbc(Buffer.from("Bearer cbc-token", "utf8"), cbcMaterial.key).toString("base64")}`, cbcMaterial);
     assert(cbcEncValue === "cbc-token", "AutoClaw CBC 加密字段可解密");
 
-    // e2e（仅 win32）：真 DPAPI 包密钥写 Local State，走完整 scanAutoclaw → importCandidate
-    // 沙箱/CI 里 powershell.exe 可能起不来（DPAPI 要靠它 Protect），给一条跳过路径：
-    // 只跳过这一段的桌面导入断言，其余 e2e（含 #107 的首字节预算解除）照跑——
-    // 否则一个环境限制会把整条闸红掉，真正的回归信号被淹没。
     if (process.platform === "win32" && process.env.AGENTHUB_SKIP_DPAPI !== "1") {
       const { execFileSync } = require("node:child_process");
       const protect = (key) => {
@@ -502,8 +486,8 @@ async function e2e() {
       assert(cnCand.meta.deviceId === "c".repeat(64) && cnCand.file.includes(cnKey) && cnCand.name === "173****7208", "候选携带 deviceId/稳定 file 标签/显示名");
       const importedCn = discovery.importCandidate(cnCand, "autoclaw");
       assert(!!importedCn.id, "新版 CN 候选可导入");
-      // 让国际版解密失败（覆盖其 Local State 密钥），国内版仍须正常出候选，
-      // 国际版如实出一行「加密不可读」——而不是两区一起消失。
+
+
       fs.writeFileSync(path.join(intlDir, "Local State"), JSON.stringify({ os_crypt: { encrypted_key: protect(crypto.randomBytes(32)) } }), "utf8");
       const mixed = discovery.scanAutoclaw();
       const cnRow = mixed.find((c) => c.channel === "autoclaw");
@@ -525,14 +509,11 @@ async function e2e() {
     fs.rmSync(authDir, { recursive: true, force: true });
     assert(credentialsMod.readDesktopLogin("autoclaw").ok === false, "无登录文件时安全返回未找到");
 
-    // —— 7. 首个 SSE 事件必须解除首字节预算（issue #107：漏解除 → 正常长回答被 30s 掐断）
-    // 行为级复现：把预算压到 400ms，假上游首块后延迟 1200ms 才发完。
-    // 漏解除时 400ms 就被 abort（客户端拿到半截回答），修复后整条流走完。
     {
       const { makeAutoClaw } = require("../electron/backend/proxy/autoclaw/adapter.cjs");
       const utilMod = require("../electron/backend/proxy/util.cjs");
       const enc7 = (o) => `data: ${JSON.stringify(o)}\n\n`;
-      // delayed=首块后延迟发完 / empty=只给响应头不给 body（首字节始终不到）
+
       let mode7 = "delayed";
       const srv7 = http.createServer((req, res) => {
         req.resume();
@@ -559,7 +540,7 @@ async function e2e() {
         fetchStream: adapters.fetchStream, pumpSse: adapters.pumpSse, httpJson: adapters.httpJson,
         rules, util: utilMod,
         deviceIds: () => ({ deviceId: "1".repeat(15), machineId: "a".repeat(64) }),
-        firstByteBudgetMs: () => 400, // 真实值 30s，这里压到 400ms 让缺陷在毫秒级暴露
+        firstByteBudgetMs: () => 400,
       });
       const opts7 = (emit) => ({
         account: acc, secrets, model: "glm-5.3",
@@ -574,8 +555,6 @@ async function e2e() {
         assert(r7.status === 200 && deltas === 2, `首块后延迟 1200ms 的第二块仍到达（预算已被首事件解除，实际 delta=${deltas}）`);
         assert(!ev7.some((e) => e.type === "error"), "预算解除后整条流无截断错误");
 
-        // 首字节始终不到（响应头已到、body 空）：预算到点必须按「首字节超时」抛，
-        // 分类器据此不熔断、不冷却账号——否则一次慢请求就能把整条渠道冻结半小时
         mode7 = "empty";
         let emptyErr = null;
         try { await ad7.chat(opts7(() => {})); } catch (e) { emptyErr = e; }

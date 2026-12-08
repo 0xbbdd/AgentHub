@@ -8,16 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 共享配置「收-发」双向最小系统验证：
-// 本地 mock WebDAV（http://127.0.0.1 随机端口）+ 两个互不相干的沙盒设备（隔离 APPDATA），
-// 真实执行 runSharedSync 的完整编排（拉取 → 解封 → applyShared → exportShared → 封套 → 上传）。
-//
-// 时序：
-//   A 发（对端无文件 → 覆盖 404 分支 + 上传）
-//   B 收（应用 A 的映射/Key/清单）→ B 增补自己的数据后再发（合并上传）
-//   A 收（拿到 B 的增补：映射/Key/清单渠道）
-//
-// 用法：ELECTRON_RUN_AS_NODE=1 electron tools/proxy-sharedsync-e2e-smoke.cjs
+
 "use strict";
 const os = require("node:os");
 const path = require("node:path");
@@ -30,12 +21,9 @@ const role = process.argv[2] || "";
 
 async function main() {
   if (!role) return runParent();
-  return runChild(role); // send | receive | receive2
+  return runChild(role);
 }
 
-// ===== mock WebDAV：按路径存取，PUT 201 / GET 200|404，其余 200 =====
-// state.failGet=true 时 GET 一律 500（模拟网络/服务端故障，PUT 仍可用）：
-// 用来验证「远端读不成 → 本轮不上传」，否则本机旧配置会盖掉对端更新的版本
 function startMock() {
   const store = new Map();
   const hits = [];
@@ -58,7 +46,7 @@ function startMock() {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, store, hits, state, port: server.address().port })));
 }
 
-// ===== 父进程：起 mock，依次派发三个子设备，断言收发结果 =====
+
 async function runParent() {
   const assert = (cond, msg) => { if (!cond) throw new Error("父断言失败: " + msg); };
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agenthub-sharedsync-e2e-"));
@@ -85,25 +73,25 @@ async function runParent() {
   });
 
   try {
-    // ---- A 发 ----
+
     const rA = await runChild("send", dirA);
     console.log("[A 发] 完成");
     const repA = JSON.parse(fs.readFileSync(path.join(tmp, "report-send.json"), "utf8"));
     assert(repA.uploaded === true, "A 应完成上传");
-    // 传输层直查：mock 上确实出现了共享配置文件
+
     const storedPath = "/" + ["agenthub-proxy", "pool", "shared-config.json"].join("/");
     assert(mock.store.get(storedPath) && mock.store.get(storedPath).length > 100, "mock 上存在共享配置密文");
 
-    // ---- B 收 + 发 ----
+
     await runChild("receive", dirB, { kASecret: repA.kASecret });
     console.log("[B 收+发] 完成");
     const repB = JSON.parse(fs.readFileSync(path.join(tmp, "report-receive.json"), "utf8"));
 
-    // ---- A 收（B 的增补）----
+
     await runChild("receive2", dirA, { kBSecret: repB.kBSecret });
     console.log("[A 收] 完成");
 
-    // ---- D 拉取失败：远端 GET 500 → 本轮不得上传（避免用本机旧配置盖掉对端更新）----
+
     const putsBeforeD = mock.hits.filter((h) => h.startsWith("PUT")).length;
     mock.state.failGet = true;
     const dirD = path.join(tmp, "deviceD");
@@ -118,7 +106,7 @@ async function runParent() {
     assert(putsAfterD === putsBeforeD, `拉取失败那轮不得产生 PUT（前 ${putsBeforeD} / 后 ${putsAfterD}）`);
     console.log("[D 拉取失败] 完成");
 
-    // ---- 传输层总账：三次上传（A 发、B 发、A2 收后内容未变但记账为空仍会重传一次）----
+
     const puts = mock.hits.filter((h) => h.startsWith("PUT")).length;
     assert(puts >= 2, `至少两次真实 PUT（实际 ${puts}）`);
     console.log(`\n双向收发最小系统 PASS（mock PUT ${puts} 次，GET ${mock.hits.filter((h) => h.startsWith("GET")).length} 次）`);
@@ -129,14 +117,14 @@ async function runParent() {
   process.exit(0);
 }
 
-// ===== 子设备：隔离 APPDATA，真实跑 runSharedSync =====
+
 async function runChild(role2) {
   const tmp = process.argv[3];
   const w = JSON.parse(fs.readFileSync(process.argv[4], "utf8"));
   const extra = JSON.parse(fs.readFileSync(path.join(tmp, `args-${role2}.json`), "utf8"));
   const assert = (cond, msg) => { if (!cond) throw new Error(`子设备 ${role2} 断言失败: ` + msg); };
 
-  // APPDATA 已由父进程注入；先设 env 再 require（config 在 require 时解析目录）
+
   const store = require("../electron/backend/proxy/store.cjs");
   const rules = require("../electron/backend/proxy/rules.cjs");
   const config = require("../electron/backend/config.cjs");
@@ -155,7 +143,7 @@ async function runChild(role2) {
     rules.reload("catalog.json");
 
     const result = {};
-    await poolsync.runSharedSync(w, {}, result); // 对端无文件：走 404 分支 → 只上传
+    await poolsync.runSharedSync(w, {}, result);
     assert(result.sharedUploaded === true, "A 上传应发生");
     assert(!result.sharedFrom, "A 是首站，不应有拉取来源");
     fs.writeFileSync(path.join(tmp, "report-send.json"),
@@ -165,7 +153,7 @@ async function runChild(role2) {
   }
 
   if (role2 === "receive") {
-    // B 自有数据：Key、回退映射、 lobster 清单（T3 更新）；默认 trae 保持 syncedAt 0
+
     const T3 = Date.now();
     const kB = store.createKey({ name: "B-key", route: "auto", dailyQuota: 0, rateLimit: 0 });
     const cfg = config.loadConfig();
@@ -186,7 +174,7 @@ async function runChild(role2) {
     assert(result.sharedCatalogUpdated === 1 && result.sharedCatalogAdded === 0,
       `B 清单应「trae 更新 1、新增 0」（实际 u=${result.sharedCatalogUpdated} a=${result.sharedCatalogAdded}）`);
     assert(result.sharedUploaded === true, "B 合并后应上传");
-    // 语义核验
+
     const hitA = store.findKeyBySecret(extra.kASecret);
     assert(hitA && hitA.route === "trae" && hitA.routeOrder === "cost-first", "A 的 Key 在 B 可鉴权（含路由策略）");
     const cat = rules.get("catalog.json");
@@ -204,7 +192,7 @@ async function runChild(role2) {
   }
 
   if (role2 === "receive2") {
-    // A 二次运行（全新记账）：拉到 B 的增补
+
     const localCat0 = JSON.parse(JSON.stringify(rules.get("catalog.json") || {}));
     console.log("  A2 本地目录:", Object.entries(localCat0).map(([k, v]) => `${k}@${v.syncedAt || 0}(${(v.models || []).length}个)`).join(", "));
     const result = {};
@@ -226,7 +214,7 @@ async function runChild(role2) {
     return;
   }
   if (role2 === "pullerror") {
-    // 远端 GET 报错（由父进程把 mock 切到 500）：可以留痕、可以跳过上传，但不能推自己的版本
+
     const cfgD = config.loadConfig();
     cfgD.proxy.modelAliases = { "本地新别名": "m-local" };
     config.saveConfig(cfgD);

@@ -1,7 +1,4 @@
-/**
- * 能力矩阵完整性门禁：真实适配器集合中的每个数据源/代理渠道都必须有平台能力登记。
- * 用法：node tools/check-platform-capabilities.cjs
- */
+
 "use strict";
 
 const fs = require("node:fs");
@@ -30,5 +27,5 @@ try {
     console.log(`[platform-capabilities] ${sourceIds.length} 个用量源、${channelIds.length} 个代理渠道均有三平台能力登记`);
   }
 } finally {
-  try { fs.rmSync(sandbox, { recursive: true, force: true }); } catch { /* Windows 上数据库句柄可能尚未释放 */ }
+  try { fs.rmSync(sandbox, { recursive: true, force: true }); } catch {   }
 }

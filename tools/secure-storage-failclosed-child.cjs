@@ -1,4 +1,4 @@
-/** 安全存储 fail-closed 子进程探针：无系统钥匙串、无 AGENTHUB_SECRET_KEY 时验证拒绝明文。 */
+
 "use strict";
 
 const assert = require("node:assert/strict");

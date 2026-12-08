@@ -8,9 +8,7 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 设置弹窗 · WebDAV 同步：统一服务器 + 模块根目录/预设/电脑名 + 反代号池同步
-     技能仓库的「中央仓库同步」运行器（进度/日志/设备/报告）不在弹窗里：
-     移到了技能仓库模块顶部「WebDAV 同步」页（views/skills/SkillsWebdavView.vue） -->
+
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onUnmounted } from "vue";
 import * as api from "../../api/ipc";
@@ -21,21 +19,21 @@ import { useSyncStore } from "../../stores/sync";
 const app = useAppStore();
 const syncApp = useSyncStore();
 
-// 连接状态只用来在页头显示「已连接就绪 / 未配置」（运行器在技能仓库 · WebDAV 同步页）
+
 const status = ref<WebDavStatus | null>(null);
 const configured = computed(() => !!status.value?.configured);
 
-// 每次激活都重拉状态与共享配置（服务器配置在本页改，改完主进程即时生效）
+
 const active = computed(() => app.settingsOpen && app.settingsTab === "webdav");
 watch(active, (v) => { if (v) loadPage(); }, { immediate: true });
 
 async function refreshStatus() {
   try {
     status.value = await webdavStatus();
-  } catch { /* 保留旧值 */ }
+  } catch {   }
 }
 
-// 激活即加载：状态 / 共享配置 / 四个板块各自的同步状态
+
 async function loadPage() {
   await refreshStatus();
   loadShared();
@@ -44,8 +42,8 @@ async function loadPage() {
   syncApp.refreshProgress().catch(() => {});
 }
 
-// ===== 统一 WebDAV 服务器（webdavShared）：技能仓库 / 用量统计 / 反代网关 / 记忆中枢共用 =====
-const SYNC_PASSWORD_MASK = "••••••••"; // 与后端掩码约定一致：精确掩码视为「未修改密码」
+
+const SYNC_PASSWORD_MASK = "••••••••";
 const shared = ref<api.SharedWebdavConfig>({
   type: "webdav",
   endpoint: "",
@@ -60,7 +58,7 @@ const sharedSaveMsg = ref("");
 const sharedTesting = ref(false);
 const sharedSaving = ref(false);
 
-// 密码框防误触：显示的是掩码，任何编辑（哪怕只删一个字符）都先清空，避免残缺掩码被当新密码落盘
+
 function onSharedPasswordInput() {
   const v = shared.value.password;
   if (v !== SYNC_PASSWORD_MASK && v.includes("•")) shared.value.password = "";
@@ -87,7 +85,7 @@ async function saveShared() {
     const r = await api.webdavSharedSave(shared.value);
     sharedSaveMsg.value = r?.ok ? "已保存，四个模块的同步即刻生效" : r?.message || "保存失败";
     if (r?.ok) {
-      // 回读掩码态（密码不回显明文）；用量模块内存配置的服务器字段也要刷新
+
       await loadShared();
       await syncApp.reloadConfig().catch(() => {});
       refreshPoolsync();
@@ -99,7 +97,7 @@ async function saveShared() {
     sharedSaving.value = false;
   }
 }
-// 显式清除（后端唯一允许清掉已存密码的入口；后台保存遇空密码会保留密文，防解密失败被覆盖）
+
 async function clearShared() {
   if (!window.confirm("确定清除统一 WebDAV 服务器配置吗？\n\n地址、账号、密码与四个模块根目录将全部清空，四个模块的跨设备同步会立即停用（本机数据不受影响）。")) return;
   sharedSaveMsg.value = "";
@@ -119,12 +117,12 @@ async function clearShared() {
 async function loadShared() {
   try {
     shared.value = await api.webdavSharedGet();
-  } catch { /* 浏览器预览走 mock */ }
+  } catch {   }
 }
 
-// ---- 用量统计模块附带项（跟随共享服务器；预设与电脑名仍存用量模块自己配置里） ----
+
 const syncCfg = syncApp.config;
-// 存储预设（仅备忘记忆）：跟随用量模块配置里的 webdav.preset 字段
+
 const usagePreset = computed({
   get: () => syncCfg.webdav.preset,
   set: (v) => { syncCfg.webdav.preset = v; },
@@ -144,14 +142,14 @@ async function saveUsageExtra() {
   window.setTimeout(() => (usageExtraMsg.value = ""), 3200);
 }
 
-// ---- 用量统计同步（跟随统一服务器；startSync 先落盘配置再后台跑，进度走标准「同步中」弹窗） ----
+
 const usageRunning = computed(() => syncApp.syncing || !!syncApp.sync?.running);
 const usageLastSyncAt = computed(() => syncApp.sync?.lastSyncAt ?? 0);
 function runUsageSync() {
   void syncApp.startSync();
 }
 
-// ---- 技能仓库同步（中央库跨设备同步；进度事件 event:"webdav"） ----
+
 const skillsRunning = computed(() => !!status.value?.running);
 const skillsMsg = ref("");
 async function runSkillsSync() {
@@ -165,7 +163,7 @@ async function runSkillsSync() {
   }
 }
 
-// ---- 反代网关号池同步（压缩包用 WebDAV 密码加密；进度走 app:event 推送） ----
+
 const poolsync = ref<api.ProxyPoolSyncStatus | null>(null);
 const poolsyncMsg = ref("");
 const poolsyncRunning = computed(() => !!poolsync.value?.running);
@@ -174,7 +172,7 @@ let offEvents: (() => void) | undefined;
 async function refreshPoolsync() {
   try {
     poolsync.value = await api.proxyPoolsyncStatus();
-  } catch { /* 浏览器预览走 mock */ }
+  } catch {   }
 }
 async function runPoolsync() {
   poolsyncMsg.value = "";
@@ -195,14 +193,14 @@ function fmtAgoMs(ms: number) {
   return new Date(ms).toLocaleString("zh-CN", { hour12: false });
 }
 
-/** 技能仓库的 lastSyncAt 是 ISO 字符串（WebDavStatus），与毫秒值统一走相对时间格式化 */
+
 function fmtAgoVal(v: number | string | null | undefined) {
   if (!v) return "从未同步";
   const ms = typeof v === "string" ? new Date(v).getTime() : v;
   return ms ? fmtAgoMs(ms) : "从未同步";
 }
 
-// ---- 记忆中枢同步（整体打包上传/下载；进度事件 event:"memory" type:"sync"） ----
+
 const memSync = ref<{ running: boolean; lastSyncAt: number; configured: boolean } | null>(null);
 const memSyncMsg = ref("");
 const memSyncRunning = computed(() => !!memSync.value?.running);
@@ -210,7 +208,7 @@ async function refreshMemSync() {
   try {
     const s = await api.memorySyncStatus();
     memSync.value = { running: s.running, lastSyncAt: s.lastSyncAt, configured: s.configured };
-  } catch { /* 浏览器预览走 mock */ }
+  } catch {   }
 }
 async function runMemSync() {
   memSyncMsg.value = "";
@@ -225,13 +223,11 @@ async function runMemSync() {
   await refreshMemSync();
 }
 
-/** 未配置时引导到上方「统一 WebDAV 服务器」表单（与号池同步页的门控行为对齐） */
+
 function gotoSharedForm() {
   document.getElementById("shared-webdav-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-// 四个板块的同步进度事件合流：号池（proxy/poolsync）、技能（webdav）、记忆（memory/sync）；
-// 运行中就地更新运行态，结束时回读完整状态（拿 lastSyncAt / lastError / 摘要）
 onMounted(() => {
   offEvents = onUpdateEvent((e) => {
     const p = e as { event?: string; type?: string; stage?: string; detail?: string; running?: boolean };
@@ -277,7 +273,7 @@ onUnmounted(() => {
       <div>还没配置 WebDAV 服务器。在下方「统一 WebDAV 服务器」填好地址、账号与应用密码并保存，即可开始跨设备同步。</div>
     </div>
 
-    <!-- 统一 WebDAV 服务器：四个模块共用这一套凭据，根目录各自隔离 -->
+
     <div class="sync-scope" style="display:flex; flex-direction:column; gap:12px">
       <div class="card" id="shared-webdav-card" style="padding: 16px 18px">
         <div class="setting-group" style="margin-bottom: 0">
@@ -328,7 +324,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 各模块根目录：同一台服务器上的隔离目录（默认值即存量数据位置，勿轻易改） -->
+
       <div class="card" style="padding: 16px 18px">
         <div class="setting-group" style="margin-bottom: 0">
           <div class="sg-title" style="margin-bottom: 12px">
@@ -355,7 +351,7 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 快捷同步：四大板块逐一手动触发（共用上方统一服务器与各自根目录；详细进度/报告在各模块同步页） -->
+
     <div class="sync-scope">
       <div class="card" style="padding: 4px 18px 10px">
         <div style="display:flex; align-items:baseline; padding: 12px 0 2px">
@@ -363,7 +359,7 @@ onUnmounted(() => {
           <span style="font-size:11px; color: var(--text-3); margin-left:8px">四大板块共用上方统一服务器 · 可逐个手动触发，详细进度与报告见各模块的「同步」页</span>
         </div>
 
-        <!-- 用量统计 -->
+
         <div class="switch-row" style="align-items: flex-start">
           <div class="s-left">
             <div class="s-title">用量同步</div>
@@ -379,7 +375,7 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- 技能仓库 -->
+
         <div class="switch-row" style="align-items: flex-start">
           <div class="s-left">
             <div class="s-title">技能同步</div>
@@ -397,7 +393,7 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- 反代网关号池 -->
+
         <div class="switch-row" style="align-items: flex-start">
           <div class="s-left">
             <div class="s-title">反代网关 · 号池同步</div>
@@ -422,7 +418,7 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- 记忆中枢 -->
+
         <div class="switch-row" style="align-items: flex-start">
           <div class="s-left">
             <div class="s-title">记忆中枢同步</div>

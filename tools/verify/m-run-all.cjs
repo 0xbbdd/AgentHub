@@ -8,13 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-/**
- * 记忆中枢 · 纯代码自动化验证总运行器
- * 纯 Node.js，零 GUI
- * 用法:
- *   node tools/verify/m-run-all.cjs           (报告模式)
- *   node tools/verify/m-run-all.cjs --assert  (断言模式，有错则退出码 1)
- */
+
 "use strict";
 
 const plumbing = require("./m-plumbing.cjs");

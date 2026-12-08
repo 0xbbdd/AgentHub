@@ -8,18 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 自定义提供商·数据层自测：node scripts/test-provider-store.cjs
-// 只碰 AGENTHUB_DATA_DIR 指向的临时目录（config.cjs 的自测沙箱钩子），不联网、不碰真实数据。
-//
-// 这一层守的是四条会被静默踩坏的约定（每条改动前必红）：
-//   ① agents 表扩列而不是建新表——号池的轮转/冷却/租约/模型级负缓存/用量统计全部零改动生效，
-//      代价是「提供商」与「内置渠道」同住一张表，于是 ②③④ 都必须靠 id 名单而不是靠 kind 列判；
-//   ② 内置行永不当提供商：老库那几行的 kind 由 ALTER 的 DEFAULT 补成 'builtin'，可一条被手改脏的
-//      内置行若只看 kind，会同时出现在渠道列表与提供商列表里（③ 的两道挡）；
-//   ③ 两个视图的分工：channelList() 是路由视图（只给启用中的，停用的不能再被选中），
-//      listProviders() 是管理面视图（含停用的，否则停用条目无法再被打开）；同一份数据、
-//      两种读法必须给出不同集合——这也是本闸的一条正对照；
-//   ④ updated_at 是动态适配器实例缓存的键：saveProvider 不前进它，改完配置就得重启网关。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -47,7 +36,7 @@ const PROVIDER = {
 console.log("① 迁移：六列齐备且幂等");
 {
   store.open();
-  const cols = store.channelList().length; // 触发一次完整读，确保迁移与种子都跑过
+  const cols = store.channelList().length;
   ok(cols === store.CHANNELS.length, `未配置提供商时 channelList 就是内置渠道（${cols} 家）`, cols);
   store.open();
   store.open();
@@ -63,14 +52,14 @@ console.log("\n②③ 两个视图的分工与内置行的第二道挡");
   ok(route.length === store.CHANNELS.length + 1, "提供商不新增渠道条目以外的位置漂移", route.length);
   ok(store.listProviders().map((x) => x.id).join(",") === "rel", "管理面视图只列自建条目", store.listProviders());
 
-  // 停用的条目必须从路由视图消失但留在管理面：否则用户停不掉一个提供商，或者停用后再也打不开它
+
   const off = store.saveProvider(Object.assign({}, p, { enabled: false }));
   ok(off.enabled === false, "enabled=false 存得住", off);
   ok(!store.channelList().some((c) => c.id === "rel"), "停用后不再出现在路由视图（不能被选中）", store.channelList().map((c) => c.id));
   ok(store.listProviders().some((x) => x.id === "rel" && x.enabled === false), "停用后仍列在管理面（能被重新打开）", store.listProviders());
   store.saveProvider(Object.assign({}, off, { enabled: true }));
 
-  // 第二道挡：kind 被写脏的内置行既不能进提供商列表，也不能在路由视图里降级
+
   store.saveProvider({ id: "trae", display: "脏化的内置行", domain: "x", kind: "openai_compat", baseUrl: "http://127.0.0.1:1" });
   ok(!store.listProviders().some((x) => x.id === "trae"), "id 命中内置名单的行绝不进提供商列表", store.listProviders().map((x) => x.id));
   const trae = store.channelList().find((c) => c.id === "trae");
@@ -82,8 +71,8 @@ console.log("\n④ updated_at：动态适配器实例缓存的键");
 {
   const a = store.saveProvider(Object.assign({}, PROVIDER, { display: "第一版" }));
   const b = store.saveProvider(Object.assign({}, a, { display: "第二版" }));
-  // 正对照：这里必须「不相等」。相等的表现是改了 baseUrl 之后网关继续用旧实例打旧端点，
-  // 而用户只看到「配置没生效」，没有任何报错。
+
+
   ok(b.updatedAt !== a.updatedAt, "两次保存的 updatedAt 必须前进（相同即配置改了适配器不换实例）", [a.updatedAt, b.updatedAt]);
   ok(b.display === "第二版" && b.baseUrl === PROVIDER.baseUrl, "整体覆盖语义：未改的字段照原样留着", b);
 }
@@ -103,8 +92,8 @@ console.log("\n⑤ 非法输入按空折叠（存进去的必须是读得出的�
 
 console.log("\n⑥ 坏 JSON 按空处理但必须留痕");
 {
-  // 写路径自己 stringify 对象，产不出坏 JSON；坏 JSON 只可能是用户手改库或上一版异常留下的，
-  // 所以这里绕过写路径直接改库文件（按 store 实际选中的驱动开第二条连接）。
+
+
   store.saveProvider({ id: "badjson", display: "库脏了", kind: "openai_compat", baseUrl: "http://127.0.0.1:3" });
   const Driver = store.driver() === "better-sqlite3" ? require("better-sqlite3") : require("node:sqlite").DatabaseSync;
   const raw = new Driver(path.join(store.proxyDir(), "stats.db"));
@@ -122,7 +111,7 @@ console.log("\n⑥ 坏 JSON 按空处理但必须留痕");
   ok(p && p.extraHeaders && Object.keys(p.extraHeaders).length === 0, "坏 extra_headers 按空对象继续服务（不抛、不清空整条）", p && p.extraHeaders);
   ok(p && Array.isArray(p.models) && p.models.length === 0, "坏 models_json 按空清单", p && p.models);
   ok(warns.some((w) => /extra_headers/.test(w) && /badjson/.test(w)), "留痕里说得出是哪一列哪个渠道（静默丢才是问题）", warns);
-  // 路由视图走同一套 parseJsonMap，一条脏行不许把整个渠道列表拖崩
+
   store.invalidateChannels();
   ok(store.channelList().some((c) => c.id === "badjson" && Object.keys(c.extraHeaders).length === 0), "脏行在路由视图里也只是空对象（不抛、不整表失败）");
 }
@@ -135,14 +124,14 @@ console.log("\n⑦ memo 生命周期与删连 Key");
   store.deleteProvider("acc1p");
   ok(store.listAccounts().filter((a) => a.channel === "acc1p").length === 0, "删提供商连带删掉它的 Key（不留孤儿行）", store.listAccounts().map((a) => a.channel));
 
-  // memo：同一个「已读过」的引用必须复用（证明缓存生效），显式失效后才换新的
+
   const first = store.channelList();
   const again = store.channelList();
   ok(first === again, "channelList 走 memo（两次同一引用）");
   store.invalidateChannels();
   ok(store.channelList() !== first, "invalidateChannels 之后换新的（写路径靠它立刻生效）");
-  // 上一条只测了「手动失效」，这条才是用户能感觉到的那半：改完配置不必重启网关
-  store.channelList(); // 先把 memo 灌满
+
+  store.channelList();
   store.saveProvider({ id: "justnow", display: "刚加的", kind: "openai_compat", baseUrl: "http://127.0.0.1:6" });
   ok(store.channelList().some((c) => c.id === "justnow"), "saveProvider 自己就让 memo 失效（否则新提供商要重启才被选中）", store.channelList().map((c) => c.id));
   store.deleteProvider("justnow");
@@ -163,9 +152,7 @@ console.log("\n⑧ channelDisplay 的四条路");
 
 console.log("\n⑤ 账号 meta：空对象与缺省同义（不许把设备绑定元数据清空）");
 {
-  // 空对象是 truthy，原判据会让它整份替换 meta，把库里的设备绑定元数据（machineId/deviceId/
-  // deviceMid/sid）与备注一并清空——表现是跨机同步后 Qoder 签名失败、小浣熊 200003 串号，
-  // 而那正是这几列存在的意义。`{}` 与「不传 meta」必须同义
+
   const id = store.addAccount({
     channel: "raccoon", uid: "u-meta", name: "meta 测试号", token: "tok-1", refreshToken: "ref-1",
     source: "paste", expiresAt: 0,

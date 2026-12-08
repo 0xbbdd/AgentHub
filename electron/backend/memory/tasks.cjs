@@ -15,9 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · AI 处理任务实现：抽取（摘要/重要度）、打标、归类建议、失效判定、L2 蒸馏、人格画像。
-// 每个任务都是「取素材 → 调模型（走 LlmClient 的标签路由）→ 校验结构 → 回写 MD + 索引 → 记账」，
-// 失败一律不破坏已有数据；结构化输出解析失败只跳过本批，不写半成品。
 "use strict";
 
 const fs = require("fs");
@@ -29,17 +26,10 @@ const profileCache = require("./profile-cache.cjs");
 
 const MAX_BODY_FOR_PROMPT = 700;
 
-// 结构化大输出（L2 蒸馏 / 人格画像）的输出预算：即使用户没开思考，思考型模型（glm-5.3-flash 这类）
-// 也会先写一坨 reasoning_content，它与 JSON 一起计入 output token —— 4000 时几十条素材必被截断，
-// 截断的 JSON 配不平括号、整轮白跑（L2 一直空着的第二个根因）。8000 给「思考 + 完整 JSON」留足余量，
-// 没用满的额度不计费。
 const BIG_JSON_MAX_TOKENS = 8000;
-// 配套超时：思考 + 长 JSON 常在 60~120 秒之间，全局默认 60s 会把「正在正常生成的调用」掐死
+
 const BIG_JSON_TIMEOUT_SEC = 180;
 
-/** 结构化输出的 token 预算：思考型模型先写一段 reasoning_content（实测 2~3k token）再写 JSON，
- *  所以预算里必须有「思考底数」——只按条数算（如 20 条给 1800）会在第一次调用就被截断，
- *  截断的 JSON 配不平 → 整批白跑（extract 历史上约四分之一的失败就是这个）。 */
 function jsonBudgetFor(count, perItem) {
   return Math.min(BIG_JSON_MAX_TOKENS, 2600 + count * perItem);
 }
@@ -52,7 +42,7 @@ function extractJson(text) {
   const start = candidate.search(/[[{]/);
   if (start < 0) return null;
   const slice = candidate.slice(start);
-  // 逐字符配平括号，容错模型在 JSON 后附带解释文字
+
   let depth = 0;
   let inStr = false;
   let esc = false;
@@ -86,11 +76,11 @@ class MemoryTasks {
     this.client = opts.client;
     this.emit = opts.emit || (() => {});
     this.rootDir = opts.rootDir;
-    /** 调度器注入的进度回调（(percent, phase) => void）；独立调用（自检脚本）时为 null */
+
     this.onProgress = opts.onProgress || null;
   }
 
-  /** 上报运行进度：多项目/多组任务按 i/N 报真实推进，单次调用任务按阶段报 */
+
   _progress(percent, phase) {
     if (typeof this.onProgress === "function") this.onProgress(percent, phase);
   }
@@ -109,7 +99,7 @@ class MemoryTasks {
     `).all(Date.now(), limit).filter((r) => this._allowedByPrivacy(r));
   }
 
-  /** 隐私白名单：列入 localOnlyProjects 的项目不进模型（本地算法任务不受影响） */
+
   _allowedByPrivacy(row) {
     const cfg = this.flat();
     const only = cfg["privacy.localOnlyProjects"];
@@ -129,8 +119,6 @@ class MemoryTasks {
       throw e;
     }
   }
-
-  // ---------- 任务 1~3：抽取（摘要 + 重要度）、打标 ----------
 
   async runExtract(batchSize) {
     const rows = this._pending(batchSize || 20);
@@ -163,8 +151,8 @@ class MemoryTasks {
       return { processed: 0, tokens: result.usage.input + result.usage.output, detail: "模型返回的结构无法解析，本批跳过（下轮重试）" };
     }
     let done = 0;
-    // 只标记模型实际返回过的条目：漏返回的（target 为 undefined）保持 pending，
-    // 下轮重试。曾经整批标记 done，模型漏掉的条目被静默消耗、永远不再处理。
+
+
     const processedIds = [];
     for (const entry of parsed) {
       const target = items.find((x) => Number(entry.i) === x.i);
@@ -213,7 +201,7 @@ class MemoryTasks {
       return { processed: 0, tokens: result.usage.input + result.usage.output, detail: "标签结构无法解析，本批跳过" };
     }
     let done = 0;
-    // 只标记模型实际返回过的条目（同上：漏返回的保持 pending 下轮重试）
+
     const processedIds = [];
     for (const entry of parsed) {
       const target = items.find((x) => Number(entry.i) === x.i);
@@ -236,8 +224,6 @@ class MemoryTasks {
     return [...counter.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map((x) => x[0]).filter(Boolean);
   }
 
-  // ---------- 任务 4：归类建议（纯本地，零 token） ----------
-
   runClassify() {
     const generalRows = this.service.index.db.prepare(`
       SELECT id, title, path, summary FROM mem
@@ -246,7 +232,7 @@ class MemoryTasks {
     `).all(Date.now());
     const threshold = Number(this.flat()["classify.fuzzyThreshold"] || 0.62);
     let suggested = 0;
-    // 判重 SQL 备好复用：循环内 prepare 等于每行重新编译
+
     const dupStmt = this.service.index.db.prepare(
       "SELECT id FROM review_queue WHERE kind = 'classify' AND status = 'pending' AND json_extract(payload, '$.memoryId') = ?",
     );
@@ -267,8 +253,6 @@ class MemoryTasks {
     return { processed: generalRows.length, updated: suggested, tokens: 0, detail: `扫描 ${generalRows.length} 条未归类，产出 ${suggested} 条建议` };
   }
 
-  // ---------- 任务 5：失效判定（双时间轴建议，永不自动改） ----------
-
   async runSupersede(batchSize) {
     if (this.flat()["timeline.enabled"] === false) return { processed: 0, tokens: 0, detail: "双时间轴已关闭（配置项 timeline.enabled）" };
     if (this.flat()["timeline.autoDetect"] === false) return { processed: 0, tokens: 0, detail: "已关闭自动识别取代（配置项 timeline.autoDetect）" };
@@ -280,14 +264,14 @@ class MemoryTasks {
     `).all().filter((g) => this._allowedByPrivacy({ project: g.project }));
     if (!groups.length) return { processed: 0, tokens: 0, detail: "没有可判定的 L2 记忆组" };
     const requireConfirm = this.flat()["timeline.requireConfirm"] !== false;
-    // auto.tasks 是 map 类型整键（WHOLE_KEYS），flat() 不拆它——点路径读恒为 undefined，
-    // 曾导致「requireConfirm=false 时高置信自动应用」分支是死代码。按 map 结构取子对象。
+
+
     const autoApply = (this.flat()["auto.tasks"]?.supersede || {}).autoApplyConfidence;
     let suggestions = 0;
     let applied = 0;
     let dropped = 0;
     let tokens = 0;
-    // 组内取数 SQL 备好复用（5 组 × 每次 prepare = 5 次无谓编译）
+
     const rowsStmt = db.prepare(`
       SELECT id, title, summary, created, tags FROM mem
       WHERE layer = 'l2' AND valid_to IS NULL AND superseded_by IS NULL
@@ -321,8 +305,8 @@ class MemoryTasks {
       const pairs = Array.isArray(parsed.pairs) ? parsed.pairs : [];
       for (const p of pairs) {
         if (!p.oldId || !p.newId || p.oldId === p.newId) continue;
-        // 模型复述长 id 会偶发漂移（mem_20260822_xxx 写成 mem_20260817_xxx 这类日期错位，后缀却是对的）：
-        // 错 id 入队后既查不到记忆也无法裁决，只会在收件箱堆成"处理必失败"的死项。必须逐字命中本轮素材才收。
+
+
         if (!knownIds.has(p.oldId) || !knownIds.has(p.newId)) { dropped++; continue; }
         const conf = Number(p.confidence) || 0.5;
         if (!requireConfirm && autoApply && conf >= Number(autoApply)) {
@@ -343,8 +327,6 @@ class MemoryTasks {
     this.emit({ type: "supersede-suggest", count: suggestions });
     return { processed: groups.length, updated: suggestions + applied, tokens, detail: `产出 ${suggestions} 条待确认 + 自动应用 ${applied} 条${dropped ? `，丢弃 ${dropped} 条引用不存在的无效建议` : ""}` };
   }
-
-  // ---------- 任务 6：L2 蒸馏（按项目，增量优先） ----------
 
   async runDistill(opts = {}) {
     const cfg = this.flat();
@@ -376,15 +358,15 @@ class MemoryTasks {
         WHERE layer = 'l1' AND COALESCE(project, '') = ? AND (valid_to IS NULL OR valid_to > ?)
         ORDER BY importance DESC, created DESC LIMIT ?
       `).all(p.project, Date.now(), maxPerProject);
-      if (rows.length < 5) continue; // 少于 5 条素材蒸馏不出稳定结论
+      if (rows.length < 5) continue;
       const knownIds = new Set(rows.map((r) => r.id));
       const prompt = [
         "你是知识蒸馏器。以下是某项目最近的原始记忆记录。",
         "请输出严格 JSON：",
         '{"knowledge":[{"title":"","body":"","tags":[]}],"decisions":[{"title":"","body":"","reason":"","tags":[]}],"glossary":[{"term":"","meaning":""}],"supersedeSuggestions":[{"oldId":"","reason":""}]}',
         "要求：只输出 JSON，不要解释、不要 Markdown 围栏；",
-        // 素材可达 200 条，不封顶时模型会把 4000 output token 全写满并截断 → JSON 配不平 → 整轮蒸馏白跑
-        // （L2 一直空着的第二个根因）。所以既限条数又限长度，并要求合并同类项。
+
+
         "数量上限：knowledge ≤6 条、decisions ≤4 条、glossary ≤10 条、supersedeSuggestions ≤10 条；素材多时合并同类项，宁少勿多；",
         "每条 body ≤120 字；不要编造原文没有的信息；没有内容就返回空数组。",
         "",
@@ -398,7 +380,7 @@ class MemoryTasks {
           messages: [{ role: "user", content: prompt }],
           jsonMode: true,
           maxTokens: BIG_JSON_MAX_TOKENS,
-          // 思考型模型先想后写，大 JSON 的输出时长经常超过全局 60s；这两个任务本来就慢，单独给足时间
+
           timeoutSec: BIG_JSON_TIMEOUT_SEC,
         });
       } catch (e) {
@@ -408,7 +390,7 @@ class MemoryTasks {
       tokens += result.usage.input + result.usage.output;
       const parsed = extractJson(result.text);
       if (!parsed) {
-        // 截断与"模型没按格式吐"要分开说：前者是素材太多/输出预算问题，后者要看模型本身
+
         const truncated = result.finishReason === "length" || (result.usage && result.usage.output >= BIG_JSON_MAX_TOKENS - 100);
         reports.push(`${p.project || "(general)"}：结构无法解析${truncated ? "（输出被 maxTokens 截断，可调小「单项目蒸馏素材上限」）" : ""}，跳过`);
         continue;
@@ -434,8 +416,8 @@ class MemoryTasks {
       }
       for (const s of Array.isArray(parsed.supersedeSuggestions) ? parsed.supersedeSuggestions : []) {
         if (!s.oldId) continue;
-        // 同 runSupersede：模型复述长 id 会漂移（日期位数错位、后缀却对），
-        // 必须逐字命中本轮素材，否则入队就是一条查不到、点不动的死建议
+
+
         if (!knownIds.has(s.oldId)) { dropped++; continue; }
         const supPayload = { oldId: s.oldId, newId: null, confidence: 0.6, reason: s.reason || "蒸馏时的矛盾提示", project: p.project };
         this.service.autoConfirmReview("supersede", this.service.index.reviewAdd("supersede", supPayload), supPayload);
@@ -453,15 +435,15 @@ class MemoryTasks {
   async _writeL2({ type, title, body, tags, project, evidence }) {
     if (!title || !body) return false;
     const clean = String(body).trim().slice(0, 1200);
-    // 判重交给 writeMemory 内部的 L1 哈希兜底（此前的预检公式与 contentHash 不同、
-    // 且没算证据后缀与 tags，永远匹配不上，属死代码）
+
+
     const existing = this.service.index.db.prepare(
       "SELECT id, summary, path FROM mem WHERE layer='l2' AND type = ? AND title = ? AND COALESCE(project,'') = ? AND (valid_to IS NULL OR valid_to > ?)",
     ).get(type, title, project || "", Date.now());
     if (existing) {
-      // 同标题的 L2：走 UPDATE 语义（追加新内容，保留历史）
+
       const cur = this.service.getById(existing.id);
-      if (!cur) return false; // 查询与回读之间行被删/索引变更：跳过，交由下轮重试
+      if (!cur) return false;
       await this.service.updateMemory(existing.id, {
         body: `${cur.body}\n\n---\n\n${clean}`,
         tags: normalizeTags([...(cur.tags || []), ...(Array.isArray(tags) ? tags : [])]),
@@ -489,8 +471,8 @@ class MemoryTasks {
       .filter((x) => x && x.term && x.meaning)
       .map((x) => `- ${String(x.term).trim()} :: ${String(x.meaning).trim().slice(0, 200)}`);
     if (!lines.length) return;
-    // 项目表写入前先查通用表：同名术语不再各项目重复收一份（跨文件去重只对「通用 → 项目」单向生效，
-    // 同名术语在不同项目的专属解释不同，反向合并会误伤）
+
+
     const termOf = (l) => l.replace(/^- /, "").split(" :: ")[0].trim();
     const generalTerms = new Set();
     if (slug) {
@@ -506,19 +488,17 @@ class MemoryTasks {
     for (const l of existing.split("\n")) {
       if (l.startsWith("- ")) existingTerms.add(termOf(l));
     }
-    // 按术语名精确比对：原先用 existing.includes("- 术语") 属子串匹配，
-    // 已有「索引优化」时新术语「索引」会被误判为已存在而静默丢弃
+
+
     const kept = lines.filter((l) => !existingTerms.has(termOf(l)) && !generalTerms.has(termOf(l)));
     if (!kept.length) return;
     const merged = existing ? `${existing.trimEnd()}\n${kept.join("\n")}\n` : `${kept.join("\n")}\n`;
-    // 词典文件按项目作用域生成稳定 id，避免多项目 glossary.md 互相撞 id
+
     const glossId = slug ? `glossary-${String(slug).toLowerCase()}` : "glossary-general";
     const head = existing && existing.startsWith("---") ? "" : `---\nid: ${glossId}\ntype: knowledge\nlayer: l2\ntitle: 术语表\n---\n\n`;
     this.service.store.writeAtomic(rel, head + merged, { backup: true });
     this.service.reindexFile(rel);
   }
-
-  // ---------- 任务 8：人格画像 ----------
 
   async runProfile(opts = {}) {
     const cfg = this.flat();
@@ -535,7 +515,7 @@ class MemoryTasks {
       WHERE (layer = 'l2' OR importance >= 4) AND (valid_to IS NULL OR valid_to > ?)
       ORDER BY importance DESC, created DESC LIMIT ?
     `).all(Date.now(), Math.min(Number(cfg["deep.batchSize"] || 50) * 3, 150))
-      // 隐私白名单：永不上传项目的内容不能拼进画像 prompt
+
       .filter((r) => this._allowedByPrivacy(r));
 
     const prompt = [
@@ -580,7 +560,7 @@ class MemoryTasks {
       const rel = `profile/${name}.md`;
       const abs = path.join(this.rootDir, rel);
       if (fs.existsSync(abs)) {
-        try { fs.copyFileSync(abs, path.join(historyDir, `${name}-${stamp}.md`)); } catch { /* 留档失败不阻塞 */ }
+        try { fs.copyFileSync(abs, path.join(historyDir, `${name}-${stamp}.md`)); } catch {   }
       }
       const pinned = this._readPinned(abs);
       const merged = pinned.length ? `${content}\n\n${pinned.join("\n")}` : content;
@@ -589,7 +569,7 @@ class MemoryTasks {
       written++;
     }
     try {
-      // dataDir 只有框架配置一处来源（构造 options 从不传它），直接取
+
       const dataDir = require("../config.cjs").dataDir();
       if (dataDir) {
         profileCache.syncStoreToCache(this.service.store, dataDir);
@@ -628,13 +608,13 @@ class MemoryTasks {
     const dir = path.join(this.rootDir, "reports");
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, `${kind}-${new Date().toISOString().slice(0, 10)}.md`);
-    // 走原子写：报告写一半崩溃不会留下半个文件（与蒸馏/画像的写入口径一致）
+
     this.service.store.writeAtomic(`reports/${kind}-${new Date().toISOString().slice(0, 10)}.md`,
       `# ${title}\n\n> ${new Date().toLocaleString("zh-CN")}\n\n${lines.join("\n")}\n`);
     return file;
   }
 
-  /** 一批条目的正文一次性取回：按 path 分组只读一次文件（原先逐条 = N 次读盘 + N 次解析） */
+
   _readBodies(ids) {
     const out = new Map();
     const rows = [];

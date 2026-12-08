@@ -8,17 +8,6 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 阿里云无痕验证（滑块）求解器 —— 对齐 AutoClaw 客户端渲染层
-// （ui/aliyun-captcha 的 solve 分支；静默铸造 mintTraceless 为
-//   该渠道领取专用，AgentHub 无此场景，未启用）。
-//
-// 用途：AutoClaw 国际版网页登录前强制过一道风控滑块，拿到不透明 verifyParam
-// 才能向上游换授权地址。SDK 从 o.alicdn.com 加载——主窗口 CSP 必须放行（issue #105：
-// 自 v1.0.0 起 script-src 'self' 一直拦着该域，脚本加载即报「验证码组件加载失败」，
-// 国际版 OAuth 因此从未走通过）。需放行的域与护栏见 index.html 的 CSP 注释。
-//
-// 一次只允许一个验证码流程（SDK 客户端是模块级的）：靠代际号让后发起的一轮
-// 作废前一轮，迟到的回调对照代际号丢弃。
 
 const ALIYUN_CAPTCHA_SCRIPT_URL = "https://o.alicdn.com/captcha-frontend/aliyunCaptcha/AliyunCaptcha.js";
 const SCRIPT_ID = "aliyun-captcha-sdk";
@@ -28,9 +17,9 @@ const BUTTON_ID = "aliyun-captcha-trigger";
 const SCRIPT_LOAD_TIMEOUT_MS = 40000;
 const INIT_TIMEOUT_MS = 40000;
 const VERIFY_TIMEOUT_MS = 120000;
-// SDK 初始化后至少等 2.1s 再点触发按钮（预热没完成时点击无效，客户端实测值）
+
 const MINIMUM_WARMUP_MS = 2100;
-// 初始化结果最多复用 19 分钟（超过重建，避免实例内部状态过期）
+
 const INITIALIZATION_MAX_AGE_MS = 19 * 60000;
 
 export class CaptchaError extends Error {
@@ -79,7 +68,7 @@ let pendingVerification: {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
-/** 阿里云只认短码语言（cn/tw/en/…），传 zh-CN 会被当成不认识回落英文，必须在这里归一 */
+
 function resolveAliyunCaptchaLanguage(language: string): string {
   const normalized = String(language || "").trim().replace(/_/g, "-").toLowerCase();
   if (normalized === "zh-tw" || normalized.startsWith("zh-hant")) return "tw";
@@ -111,7 +100,7 @@ function removeCaptchaElements() {
   document.getElementById(BUTTON_ID)?.remove();
 }
 
-/** 作废当前实例（配置变了 / 失败要重建时调） */
+
 function invalidateInitialization() {
   const instance = captchaInstance;
   initializationGeneration += 1;
@@ -119,14 +108,9 @@ function invalidateInitialization() {
   initializationPromise = null;
   initializedAt = 0;
   removeCaptchaElements();
-  try { instance?.destroy?.(); } catch { /* 实例已不可用 */ }
+  try { instance?.destroy?.(); } catch {   }
 }
 
-/**
- * 备好滑块容器与触发按钮：element 是滑块面板落点，button 是「点它才弹」的触发器。
- * 按钮做成 1×1 透明且 pointer-events:none——用户看不到点不到，触发完全由代码控制，
- * 不会出现「用户自己点出两个滑块」。
- */
 function ensureCaptchaElements(): HTMLButtonElement {
   let element = document.getElementById(ELEMENT_ID);
   if (!element) {
@@ -154,8 +138,6 @@ function ensureCaptchaElements(): HTMLButtonElement {
   return button;
 }
 
-/** SDK 脚本加载。window.AliyunCaptchaConfig 必须在加载**之前**设好（SDK 读它定站点），
- *  设晚了的表现是「验证码弹出来但一直转圈」 */
 function loadAliyunCaptchaScript(config: CaptchaConfig): Promise<void> {
   window.AliyunCaptchaConfig = { region: config.region, prefix: config.prefix };
   if (getInitAliyunCaptcha()) return Promise.resolve();
@@ -204,7 +186,7 @@ function settlePending(pending: NonNullable<typeof pendingVerification>, outcome
   return true;
 }
 
-/** SDK 拿到验证串 → 交给调用方去干它那件事；返回 {captchaResult, bizResult} 决定 SDK 收不收滑块 */
+
 async function captchaVerifyCallback(generation: number, captchaVerifyParam: string): Promise<{ captchaResult: boolean; bizResult: boolean }> {
   const pending = pendingVerification;
   if (!pending || pending.generation !== generation) return { captchaResult: false, bizResult: false };
@@ -225,7 +207,7 @@ async function captchaVerifyCallback(generation: number, captchaVerifyParam: str
   }
 }
 
-/** 初始化 SDK 实例：同配置 19 分钟内复用；配置变了或过期重建 */
+
 function initializeAliyunCaptcha(config: CaptchaConfig): Promise<void> {
   const language = resolveAliyunCaptchaLanguage(currentLanguage());
   const key = `${config.region}:${config.prefix}:${config.sceneId}:${language}`;
@@ -269,7 +251,7 @@ function initializeAliyunCaptcha(config: CaptchaConfig): Promise<void> {
           getInstance: (instance: SdkInstance) => {
             boundInstance = instance;
             if (generation !== initializationGeneration) {
-              try { instance?.destroy?.(); } catch { /* 忽略 */ }
+              try { instance?.destroy?.(); } catch {   }
               return;
             }
             if (!settle(() => {
@@ -277,7 +259,7 @@ function initializeAliyunCaptcha(config: CaptchaConfig): Promise<void> {
               initializedAt = Date.now();
               resolve();
             })) {
-              try { instance?.destroy?.(); } catch { /* 忽略 */ }
+              try { instance?.destroy?.(); } catch {   }
             }
           },
           slideStyle: { width: 360, height: 40 },
@@ -304,7 +286,7 @@ function initializeAliyunCaptcha(config: CaptchaConfig): Promise<void> {
     if (!captchaInstance) throw new CaptchaError("验证码组件不可用，请重试");
   })();
   initializationPromise.catch(() => {
-    // 初始化失败不要把失败的 promise 缓存住（下一次要能重来）
+
     if (initializationPromise) initializationPromise = null;
   });
   return initializationPromise;
@@ -315,12 +297,6 @@ async function waitForWarmup() {
   if (remaining > 0) await sleep(remaining);
 }
 
-/**
- * 走一次完整验证码：初始化 → 预热 → 弹滑块 → 用户拖 → 拿串交给调用方。
- * request(verifyParam)：调用方注入的「用这个串去干那件事」，resolve 出来的值原样成为
- * solve() 的返回值。120 秒超时只包「拖滑块 + 那一次请求」——等登录回调这类长流程
- * 必须放在 solve() 返回之后，否则会被验证码超时误杀（三方状态错乱，实测的坑）。
- */
 export async function solveCaptcha(config: CaptchaConfig, request: (verifyParam: string) => Promise<unknown>): Promise<unknown> {
   await initializeAliyunCaptcha(config);
   await waitForWarmup();
@@ -349,7 +325,7 @@ export async function solveCaptcha(config: CaptchaConfig, request: (verifyParam:
   });
 }
 
-/** 用户取消：把等待中的那次落定为「已取消」并作废实例。有等待返回 true */
+
 export function cancelCaptcha(): boolean {
   const pending = pendingVerification;
   if (!pending) return false;

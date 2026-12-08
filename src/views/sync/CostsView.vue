@@ -24,7 +24,7 @@ const framework = useAppStore();
 const usage = useUsageStore();
 const active = computed(() => framework.activeModule === "sync" && framework.activePage === "costs");
 
-// ===== 汇总（summary 已含费用字段） =====
+
 const summary = computed(() => usage.summary);
 const monthTrendPct = computed(() => {
   const s = summary.value;
@@ -32,7 +32,7 @@ const monthTrendPct = computed(() => {
   return ((s.monthCost - s.monthCostPrev) / s.monthCostPrev) * 100;
 });
 
-// ===== 币种展示：费用数值后端已按显示币种换算，货币符号随设置切换 =====
+
 const currency = computed(() => app.config.billing?.displayCurrency || "CNY");
 const curSymbol = computed(() => (currency.value === "USD" ? "$" : "¥"));
 
@@ -42,8 +42,8 @@ function fmtCost(n: number | null | undefined, digits = 2): string {
   return curSymbol.value + v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
-// ===== 费用趋势（echarts 组件负责渲染与补齐缺失日期） =====
-const trendRange = ref(7); // 默认「最近7天」
+
+const trendRange = ref(7);
 const trend = ref<{ date: string; cost: number }[]>([]);
 const trendRequestId = ref(0);
 
@@ -53,7 +53,7 @@ async function loadTrend() {
     const rows = await api.getTrend(app.totalMode, trendRange.value, null, app.querySource);
     if (requestId === trendRequestId.value) trend.value = rows;
   } catch {
-    /* 拉取失败保留旧趋势数据，避免图表突然清空 */
+
   }
 }
 
@@ -62,7 +62,7 @@ function setRange(days: number) {
   loadTrend();
 }
 
-// ===== 费用榜 =====
+
 const dim = ref<"model" | "provider" | "device">("model");
 const dimLabel = computed(() => (dim.value === "model" ? "模型" : dim.value === "provider" ? "供应商" : "设备"));
 const rank = ref<AggregateRow[]>([]);
@@ -79,10 +79,10 @@ async function loadRank() {
   try {
     const rows = await api.getAggregate(app.totalMode, dim.value, null, null, app.querySource);
     if (requestId !== rankRequestId.value) return;
-    // 后端默认按 token 排序；费用榜语义是按费用降序（未配置的排最后）
+
     rank.value = [...rows].sort((a, b) => b.cost - a.cost || b.totalTokens - a.totalTokens);
   } catch {
-    /* 拉取失败保留旧榜单数据 */
+
   }
 }
 
@@ -91,12 +91,12 @@ function setDim(d: "model" | "provider" | "device") {
   loadRank();
 }
 
-// ===== 加载编排：跟随数据源切换与同步完成刷新（与总览页行为一致） =====
+
 const sourceEnabled = computed(() => app.activeSourceEnabled);
 
 function loadAll() {
   if (sourceEnabled.value) {
-    usage.loadOverview(); // 复用总览加载（summary 含费用字段）
+    usage.loadOverview();
     loadTrend();
     loadRank();
   } else {
@@ -114,7 +114,7 @@ watch(() => app.sync.running, (now) => {
   if (wasRunning && !now && active.value) loadAll();
   wasRunning = now;
 });
-// 在计费规则页改价/导入后切回本页时刷新（同时校验模块与页签，避免其它模块切页误触发）
+
 watch(active, (on) => {
   if (on) loadAll();
 });
@@ -127,7 +127,7 @@ function goBilling() {
 <template>
   <div class="sync-page">
     <template v-if="sourceEnabled">
-      <!-- 未配置价格提醒 -->
+
       <div v-if="summary && summary.unpricedModels > 0" class="cost-banner anim">
         <span class="bdot warn"></span>
         <div class="btext">
@@ -137,7 +137,7 @@ function goBilling() {
         <button class="btn-outline" @click="goBilling">去计费规则补齐</button>
       </div>
 
-      <!-- 费用 KPI -->
+
       <div class="kpis cost-kpis" v-if="summary">
         <div class="kpi">
           <div class="k-label"><span class="kdot"></span>本月费用</div>
@@ -166,10 +166,10 @@ function goBilling() {
       </div>
       <div class="skeleton sk-kpi" v-else style="height: 96px; margin-bottom: 18px"></div>
 
-      <!-- 费用趋势（echarts，时间段选择器默认最近7天） -->
+
       <CostTrendChart :data="trend" :range="trendRange" :currency="currency" @change-range="setRange" />
 
-      <!-- 费用榜 -->
+
       <div class="card">
         <div class="card-head">
           <h2>费用榜</h2><span class="hint">全部时间 · {{ app.sourceName(app.activeSource) }} · 按费用降序</span>
@@ -212,7 +212,7 @@ function goBilling() {
         </div>
       </div>
 
-      <!-- 口径脚注 -->
+
       <div class="card footnote-card">
         <div class="caliper">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>

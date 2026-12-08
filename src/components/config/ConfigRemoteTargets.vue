@@ -8,8 +8,8 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 反代网关 · 配置页「远程实例」板块：桌面连接远程 Docker 版的目标管理。
-     切换目标后整页重载——所有页面数据必须整体换源，局部刷新留到后续做 -->
+
+
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import * as api from "../../api/ipc";
@@ -23,7 +23,7 @@ const testing = ref(false);
 const testResult = ref<{ ok: boolean; message?: string; version?: string; platform?: string } | null>(null);
 
 function editTarget(t: RemoteTarget) {
-  form.value = { id: t.id, alias: t.alias, baseUrl: t.baseUrl, token: "" }; // 令牌留空 = 不修改
+  form.value = { id: t.id, alias: t.alias, baseUrl: t.baseUrl, token: "" };
   testResult.value = null;
 }
 
@@ -87,7 +87,7 @@ async function activate(id: string) {
     await api.remoteTargetsActivate(id);
     await refreshRemoteState();
     toast.success(id === "local" ? "已切回本机，页面即将刷新" : `已切到远程「${nameOf(id)}」，页面即将刷新`);
-    setTimeout(() => window.location.reload(), 400); // 全页面换源
+    setTimeout(() => window.location.reload(), 400);
   } catch (e) {
     toast.error((e as Error).message);
   }

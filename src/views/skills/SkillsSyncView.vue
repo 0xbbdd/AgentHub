@@ -9,7 +9,7 @@
   ============================================================
 -->
 <script setup lang="ts">
-// 技能仓库 · 同步中心：扫描预览 -> 确认执行 -> 看报告。界面只讲三件事：收什么、挂什么、有什么要裁决
+
 import { ref, computed, onMounted } from "vue";
 import { syncPlan, syncExecute, listReports, readReport, openReport, type SyncPlan, type SyncResult, type ReportRow } from "../../api/ipc";
 import { fmtTime } from "../../utils/format";
@@ -37,7 +37,7 @@ const counts = computed(() => {
   return c;
 });
 
-// 预览表只列有动作的行，一切正常的技能不进表格
+
 type Row = { skill: string; kind: "import" | "mount" | "publish" | "conflict" | "error"; source: string; detail: string; conflictId?: string };
 
 const rows = computed<Row[]>(() => {
@@ -175,7 +175,7 @@ onMounted(async () => {
           <div class="es-desc">各工具与中央仓库内容一致，无需变更。</div>
         </div>
       </div>
-      <!-- 孤儿目录：只标记不删除，这里把「是什么、从哪来、怎么处理」一次讲清 -->
+
       <div class="sk-panel sk-mt-16" v-if="plan.orphans.length" style="padding: 0; overflow: hidden">
         <div class="sk-orphan-head">
           <i class="ph ph-folder-plus"></i>

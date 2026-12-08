@@ -1,13 +1,4 @@
-/**
- * Qoder 签名器真机验收工具。
- * 默认只做结构诊断；--load-glue 才构建并加载客户端 WASM 胶水。
- *
- * 用法：
- *   node tools/qoder-signer-acceptance.cjs
- *   node tools/qoder-signer-acceptance.cjs --load-glue
- *   node tools/qoder-signer-acceptance.cjs --load-glue --require-installed --require-runtime
- *   node tools/qoder-signer-acceptance.cjs --json
- */
+
 "use strict";
 
 const signer = require("../electron/backend/proxy/qoderSigner.cjs");

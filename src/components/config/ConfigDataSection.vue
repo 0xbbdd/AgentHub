@@ -8,8 +8,8 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 设置弹窗 · 数据与备份：本机存储（备份压缩包 / 整包还原 / 数据缓存目录）
-     WebDAV 云端侧在同弹窗的「WebDAV 同步」模块 -->
+
+
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useAppStore } from "../../stores/app";
@@ -24,18 +24,18 @@ const syncCfg = syncApp.config;
 const usage = useUsageStore();
 
 const backupInfo = ref<BackupInfo | null>(null);
-const backupBusy = ref(false); // 恢复进行中（备份走同步引擎，看 syncApp.syncing / syncApp.sync.running）
+const backupBusy = ref(false);
 const backupResult = ref<{ ok: boolean; message: string } | null>(null);
 let backupResultTimer = 0;
 const backupButtonDisabled = computed(() => syncApp.syncing || syncApp.sync.running || backupBusy.value);
 
 const dataDirInfo = ref<{ dataDir: string; defaultDataDir: string; isCustom: boolean } | null>(null);
-const dataDirInput = ref(""); // 手动输入的新路径（仅编辑态使用）
+const dataDirInput = ref("");
 const dataDirResult = ref<{ ok: boolean; message: string } | null>(null);
 const editingDataDir = ref(false);
 let dataDirResultTimer = 0;
 
-// 每次激活都重拉备份信息与缓存目录（可能在别处被改动）
+
 const active = computed(() => framework.settingsOpen && framework.settingsTab === "data");
 watch(active, (v) => { if (v) { refreshBackupInfo(); loadDataDirInfo(); } }, { immediate: true });
 
@@ -46,7 +46,7 @@ async function refreshBackupInfo() {
     backupInfo.value = null;
   }
 }
-/** 修改备份目录：复用系统目录选择对话框，选定即落盘 */
+
 async function browseBackupDir() {
   const r = await syncApi.browseDataDir();
   if (r?.ok && r.path) {
@@ -55,17 +55,17 @@ async function browseBackupDir() {
     await refreshBackupInfo();
   }
 }
-/** 恢复默认备份目录（重新跟随数据缓存目录） */
+
 async function resetBackupDir() {
   syncCfg.localBackup.dir = "";
   await syncApp.save();
   await refreshBackupInfo();
 }
-/** 立即备份：走同步引擎强制备份模式 */
+
 function backupNow() {
   syncApp.startSync("backup");
 }
-/** 从压缩包恢复：整包还原数据与设置，成功后重拉配置与页面数据 */
+
 async function restoreBackup() {
   const r = await syncApi.browseBackupFile();
   if (!r?.ok || !r.path) return;
@@ -78,7 +78,7 @@ async function restoreBackup() {
     const res = await syncApi.restoreBackup(r.path);
     backupResult.value = res;
     if (res?.ok) {
-      // 配置与数据已被整包替换：重拉配置、数据源清单与页面数据（不重复启动进度轮询）
+
       await syncApp.reloadConfig();
       await syncApp.loadSources();
       usage.resetOverview();
@@ -108,7 +108,7 @@ async function loadDataDirInfo() {
     dataDirInfo.value = null;
   }
 }
-/** 浏览选择目录（系统对话框） */
+
 async function browseDataDir() {
   const r = await syncApi.browseDataDir();
   if (r?.ok && r.path) {
@@ -120,7 +120,7 @@ function startEditDataDir() {
   dataDirInput.value = dataDirInfo.value?.dataDir || "";
   editingDataDir.value = true;
 }
-/** 保存新目录：可选迁移旧缓存数据（默认迁移） */
+
 async function applyDataDir(migrate: boolean) {
   const target = dataDirInput.value.trim();
   const r = await syncApi.setDataDir(target, migrate);
@@ -133,7 +133,7 @@ async function applyDataDir(migrate: boolean) {
     syncApp.dataDir = r.dataDir || target;
   }
 }
-/** 恢复默认目录 */
+
 async function resetDataDir() {
   const ok = window.confirm("确定恢复默认数据缓存目录吗？\n\n将回退到用户主目录下的 .Dosage_sync（重启后生效），当前自定义目录下的数据不会被删除。");
   if (!ok) return;
@@ -161,7 +161,7 @@ function openSyncDataDir() {
       </div>
     </div>
 
-    <!-- 本机存储：无 WebDAV 时的数据安全网（备份压缩包 + 整包还原 + 缓存目录） -->
+
     <div class="card" style="padding: 6px 18px">
       <div class="switch-row" style="align-items: flex-start">
         <div class="s-left">

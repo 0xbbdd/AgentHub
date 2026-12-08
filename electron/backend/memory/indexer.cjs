@@ -15,10 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 索引层：node:sqlite + FTS5 external content 双索引 + 触发器自动同步。
-// 硬结论来自实测：bigram 预分词、external content 表、
-// 触发器只对索引列变更触发（修正清单 F1）、混合评分放应用层。
-// node:sqlite 调用全部收敛在本文件（可行性复核 R2：未来 API 变更只改这里）。
 "use strict";
 
 const fs = require("fs");
@@ -29,8 +25,6 @@ const { tokenize, weightedTitle } = require("./tokenizer.cjs");
 
 const SCHEMA_VERSION = 1;
 
-// INSERT 触发器单独成常量：DDL 初始化用它，全量重建「摘掉 → 末尾装回」也用它，
-// 保证两处永远同源（分头写死迟早漂移，而漂移的后果是 FTS 静默不再同步）
 const FTS_INSERT_TRIGGER = `
 CREATE TRIGGER IF NOT EXISTS mem_ai AFTER INSERT ON mem BEGIN
   INSERT INTO mem_fts(rowid, t_title, t_summary, t_body, t_tags)
@@ -191,12 +185,6 @@ const MEM_COLS = [
   "access_count", "last_hit_at",
 ];
 
-// mem 表各列类型（存量库列自愈用）。
-// 为什么需要：CREATE TABLE IF NOT EXISTS 不会给已存在的表加列——历史上每次加列
-// （project / valid_to / access_count…）都没有迁移步骤，老库 open 后 upsert 直接抛
-// "no such column"，整个记忆读写崩、前端显示「记忆中枢未启用」（1.73.0 教训：
-// access_count/last_hit_at 两列无迁移，升级用户索引全挂、记忆全部读不出来）。
-// 对 MEM_COLS 全集比对 table_info，缺什么补什么；幂等（已存在的列跳过）。
 const MEM_COL_TYPES = {
   id: "TEXT", path: "TEXT", anchor: "TEXT", type: "TEXT", layer: "TEXT",
   title: "TEXT", summary: "TEXT", tags: "TEXT", project: "TEXT", agent: "TEXT",
@@ -213,7 +201,7 @@ class MemoryIndex {
   constructor(dbFile) {
     this.file = dbFile;
     this.db = null;
-    /** 库版本高于本程序时进入只读模式：所有写入口都要先看这个标记 */
+
     this.readOnly = false;
   }
 
@@ -225,24 +213,19 @@ class MemoryIndex {
     db.exec("PRAGMA synchronous = NORMAL");
     db.exec("PRAGMA mmap_size = 268435456");
     db.exec("PRAGMA temp_store = MEMORY");
-    // REPLACE 引发的隐式 DELETE 默认（recursive_triggers=OFF）不触发 FTS 清理触发器，
-    // 旧行残留导致 docsize 与 mem 漂移——selfCheck 每次都检出不一致，触发十几秒的全表
-    // FTS 重建（一键修复「卡死」的根源）。开 ON 让 REPLACE 正确走触发器，FTS 保持一致。
+
     db.exec("PRAGMA recursive_triggers = ON");
     db.exec(DDL);
-    // 存量库列自愈：DDL 的 CREATE TABLE IF NOT EXISTS 对已存在的表不会加列，
-    // 老库（跨任意历史版本）upsert 会抛 no such column，整个记忆读写崩。
-    // 对 MEM_COLS 全集比对 table_info，缺什么补什么。SQLite ALTER 每语句一列，
-    // 逐列 try：重复列名/极端库损坏都不阻断启动（下轮 open 继续自愈）。
+
     try {
       const existing = new Set(db.prepare("PRAGMA table_info(mem)").all().map((c) => c.name));
       for (const [col, type] of Object.entries(MEM_COL_TYPES)) {
         if (!existing.has(col)) db.exec(`ALTER TABLE mem ADD COLUMN ${col} ${type}`);
       }
-    } catch { /* 极端损坏留给 selfCheck/重建路径处理 */ }
+    } catch {   }
     const v = db.prepare("PRAGMA user_version").get().user_version;
     if (v > SCHEMA_VERSION) {
-      // 更新版应用写的库：只读保护，不降级写
+
       db.exec("PRAGMA query_only = ON");
       this.readOnly = true;
     } else if (v < SCHEMA_VERSION) {
@@ -252,7 +235,7 @@ class MemoryIndex {
     if (!this.readOnly) {
       try {
         db.prepare("UPDATE review_queue SET status = 'resolved', resolved = ? WHERE kind = 'supersede-done' AND status = 'pending'").run(Date.now());
-      } catch { /* 兼容降级 */ }
+      } catch {   }
     }
     this._prepare();
     this.selfCheck();
@@ -267,32 +250,30 @@ class MemoryIndex {
     this._deleteByPath = this.db.prepare("DELETE FROM mem WHERE path = ?");
     this._getMeta = this.db.prepare("SELECT value FROM mem_meta WHERE key = ?");
     this._setMeta = this.db.prepare("INSERT OR REPLACE INTO mem_meta (key, value) VALUES (?, ?)");
-    // 下面几条都在逐条写入/导入的热路径上：每次调用重新 prepare 等于每次重新编译 SQL，
-    // 批量导入几万条时这块开销可观，一律在 open 时备好
+
+
     this._getById = this.db.prepare("SELECT * FROM mem WHERE id = ? ORDER BY updated DESC LIMIT 1");
     this._findByHashActive = this.db.prepare(
       "SELECT * FROM mem WHERE hash = ? AND (valid_to IS NULL OR valid_to > ?) ORDER BY created DESC LIMIT 1",
     );
     this._findBySessionTitle = this.db.prepare("SELECT id FROM mem WHERE session = ? AND title = ? LIMIT 1");
     this._getIdsByPath = this.db.prepare("SELECT id FROM mem WHERE path = ?");
-    // upsert 是 INSERT OR REPLACE：新列不写就会在重写时被重置，先取旧热度再带上
+
     this._getHeat = this.db.prepare("SELECT access_count, last_hit_at FROM mem WHERE id = ? AND path = ?");
-    // 命中计数：access_count/last_hit_at 不在 mem_au 触发器的 OF 列表里，不触发 FTS 重建。
-    // COALESCE 兜 NULL：ALTER TABLE ADD COLUMN DEFAULT 0 后存量行读出来仍是 NULL
-    // （SQLite 不物化默认值），裸 +1 会让存量记忆的热度永远不涨
+
     this._hitStmt = this.db.prepare("UPDATE mem SET access_count = COALESCE(access_count, 0) + 1, last_hit_at = ? WHERE id = ?");
     this._clearLinks = this.db.prepare("DELETE FROM mem_link WHERE src = ?");
     this._deleteLinksByNode = this.db.prepare("DELETE FROM mem_link WHERE src = ? OR dst = ?");
     this._insertLink = this.db.prepare("INSERT OR IGNORE INTO mem_link (src, dst, kind) VALUES (?, ?, ?)");
   }
 
-  /** 仍有效的同内容条目（L1 去重判定） */
+
   findByHashActive(hash) {
     if (!hash) return null;
     return this._findByHashActive.get(hash, Date.now()) || null;
   }
 
-  /** 同会话同标题（导入的「同一件事换个说法」判定） */
+
   findBySessionTitle(session, title) {
     if (!session) return null;
     return this._findBySessionTitle.get(session, title) || null;
@@ -300,8 +281,8 @@ class MemoryIndex {
 
   close() {
     if (!this.db) return;
-    try { this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch { /* 关闭前尽力回收 WAL */ }
-    try { this.db.close(); } catch { /* 重复关闭忽略 */ }
+    try { this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch {   }
+    try { this.db.close(); } catch {   }
     this.db = null;
   }
 
@@ -316,8 +297,6 @@ class MemoryIndex {
     return true;
   }
 
-  /** 摘掉 INSERT 触发器：全量重建时逐行维护 FTS 是重复劳动（末尾会 rebuildFts 全量重灌）。
-   *  只摘 mem_ai；mem_ad / mem_au 保留（删除与更新路径仍要同步 FTS）。 */
   dropInsertTrigger() {
     if (this.readOnly) return false;
     const existed = this.db.prepare("SELECT COUNT(*) c FROM sqlite_master WHERE type='trigger' AND name='mem_ai'").get().c > 0;
@@ -325,7 +304,7 @@ class MemoryIndex {
     return existed;
   }
 
-  /** 装回 INSERT 触发器（与 SCHEMA 里的定义同源文本，避免两处 DDL 漂移） */
+
   restoreInsertTrigger() {
     if (this.readOnly) return false;
     this.db.exec(FTS_INSERT_TRIGGER);
@@ -336,10 +315,6 @@ class MemoryIndex {
     return this.db.prepare("SELECT COUNT(*) c FROM sqlite_master WHERE type='trigger' AND name='mem_ai'").get().c > 0;
   }
 
-  // 启动自检：FTS 索引与内容表不一致 → 触发器漏建/损坏，自动重建。
-  // 注意：external content 表的 COUNT(*) 直接读内容表（实测 2026-09-24：触发器缺失时
-  // COUNT 与 mem 完全相同但 MATCH 全空），所以必须看 shadow 表 docsize——每个已索引
-  // 文档一行，与 mem 行数不一致即索引残缺。只读模式下不能重建，只报告交给用户处理。
   selfCheck() {
     const mem = this.db.prepare("SELECT COUNT(*) AS c FROM mem").get().c;
     let fts, ftsW;
@@ -347,7 +322,7 @@ class MemoryIndex {
       fts = this.db.prepare("SELECT COUNT(*) AS c FROM mem_fts_docsize").get().c;
       ftsW = this.db.prepare("SELECT COUNT(*) AS c FROM mem_fts_w_docsize").get().c;
     } catch {
-      // shadow 表都不存在 = FTS 表本身损坏，按不一致处理触发重建
+
       fts = -1;
       ftsW = -1;
     }
@@ -377,12 +352,12 @@ class MemoryIndex {
     return Date.now() - t0;
   }
 
-  // entry: 一条记忆（节或文件）。body 原文仅参与分词与 hash，不落库。
+
   upsertOne(entry, cfg) {
     if (this.readOnly) return false;
     const boost = cfg && cfg.titleBoost ? cfg.titleBoost : 3;
-    // INSERT OR REPLACE 会整行重建，热度两列必须显式带旧值，否则每次重写都清零。
-    // entry 显式传值优先（导入/测试可覆盖），否则沿用旧行。
+
+
     const prev = this._getHeat.get(entry.id, entry.path);
     const accessCount = entry.accessCount != null ? entry.accessCount : (prev ? prev.access_count || 0 : 0);
     const lastHitAt = entry.lastHitAt != null ? entry.lastHitAt : (prev ? prev.last_hit_at : null);
@@ -432,8 +407,8 @@ class MemoryIndex {
     if (!Array.isArray(refs)) return;
     for (const r of refs) {
       const s = String(r);
-      // file: 前缀是文件锚定引用（不是记忆间链接）：若误归为 'mem'，
-      // graphStats 的断链查询会把 dst 不在 mem 表的每条文件链接都数成断链
+
+
       const kind = s.startsWith("project:") ? "project" : s.startsWith("topic:") ? "topic" : s.startsWith("file:") ? "file" : "mem";
       this._insertLink.run(id, s.replace(/^project:/, "").replace(/^topic:/, ""), kind);
     }
@@ -472,11 +447,6 @@ class MemoryIndex {
     return this._getById.get(id) || null;
   }
 
-  /**
-   * 检索命中计数（best-effort）：一次检索命中的记忆 id 各 +1，刷新 last_hit_at。
-   * 调用方必须自己 try/catch —— 热度记账失败绝不能影响检索结果。
-   * 返回实际更新的行数；只读模式或异常一律返回 0。
-   */
   recordHits(ids) {
     if (this.readOnly || !Array.isArray(ids) || !ids.length) return 0;
     const now = Date.now();
@@ -485,16 +455,12 @@ class MemoryIndex {
       for (const id of ids) this._hitStmt.run(now, id);
       this.db.exec("COMMIT");
     } catch (e) {
-      try { this.db.exec("ROLLBACK"); } catch { /* 连接已坏，交给上层 */ }
+      try { this.db.exec("ROLLBACK"); } catch {   }
       return 0;
     }
     return ids.length;
   }
 
-  /**
-   * 检索审计（best-effort）：一行一次检索。纪律与 recordHits 相同——失败不影响检索。
-   * 顺手清理 90 天前的旧日志（命中 ts 索引，代价可忽略），防止表无限增长。
-   */
   logRecall(entry) {
     if (this.readOnly) return false;
     try {
@@ -510,7 +476,7 @@ class MemoryIndex {
         hitIds.length ? JSON.stringify(hitIds.slice(0, 100)) : null,
         Number(entry.latencyMs) || 0,
       );
-      // 90 天留存：DELETE 走 idx_recall_log_ts，单次检索路径上多这一次也远不到 1ms
+
       this.db.prepare("DELETE FROM recall_log WHERE ts < ?").run(Date.now() - 90 * 86400000);
       return true;
     } catch {
@@ -581,8 +547,8 @@ class MemoryIndex {
   }
 
   reviewList(status, kind) {
-    // kind 必须进 SQL：原实现先 LIMIT 500 再在 JS 里按 kind 过滤，
-    // 队列里非目标类别的条目一多，目标类别就会少于 500 条甚至为空
+
+
     const clauses = [];
     const params = [];
     if (status) { clauses.push("status = ?"); params.push(status); }
@@ -599,9 +565,6 @@ class MemoryIndex {
     return true;
   }
 
-  /** 惰性作废：引用记忆已不存在的 pending 建议（模型输出 id 漂移、记忆被删除后残留的孤儿）。
-      待确认列表每次拉取时顺带清扫，死项不再留在收件箱里让用户"点了必失败"。
-      payload 损坏的同样作废（用户对它也无从裁决）。返回清理条数。 */
   sweepStaleReview() {
     if (this.readOnly) return 0;
     const rows = this.db.prepare(

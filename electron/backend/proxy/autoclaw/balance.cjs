@@ -8,22 +8,18 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · AutoClaw 余额（协议事实：官方客户端实测）
-//
-// 四个端点聚合：钱包 v2 → 兜底 v1 → 即将过期（失败不阻塞）→ 订阅（失败不影响积分）。
-// 积分是原始数值透传（无单位换算；balance_view 是上游带格式的展示串）。
-// 登录态失效业务码 410000/400000（HTTP 200 body 内）→ authError。
+
 "use strict";
 
 const AUTH_EXPIRED_CODES = [410000, 400000];
 
-/** 业务码失效判定：HTTP 200 但 body.code 命中失效码族 */
+
 function isAuthExpired(data) {
   const code = Number(data && data.code);
   return AUTH_EXPIRED_CODES.includes(code);
 }
 
-/** v2 钱包归一：display 真值过滤 → priority 升序（缺失视为最大） */
+
 function normalizeWalletsV2(data) {
   const wallets = Array.isArray(data && data.wallets) ? data.wallets : [];
   return wallets
@@ -37,7 +33,7 @@ function normalizeWalletsV2(data) {
     }));
 }
 
-/** v1 兜底归一：仅 status=active 实例，按 scope 归类累加 */
+
 const WALLET_SCOPE_LABELS = {
   daily: "赠送积分",
   monthly: "订阅积分",
@@ -63,8 +59,6 @@ function normalizeWalletsV1(data) {
   return { total, wallets: [...byScope.values()] };
 }
 
-/** 订阅归一：结构未实测过（上游深嵌套形态不明），按浅层候选字段扫描（深度 ≤3）。
- *  找不到任何已知字段 → 返回 null（不编造订阅信息）。 */
 const SUB_FIELDS = {
   planName: ["productName", "planName", "memberName", "subscribeName", "vipName"],
   status: ["status", "subscribeStatus", "memberStatus"],
@@ -104,12 +98,6 @@ function normalizeSubscription(root) {
   return found;
 }
 
-/**
- * 余额查询主流程（纯协议函数，由 adapter.queryCredits 注入 httpJson/头构造）：
- *   env = { cfg, token, headers, httpJson }；headers 为已构造好的 userapi 签名头。
- * 成功返回 { credits, expiresAt: 0, unit, wallets, subscription, detail }；
- * 失效返回 { authError: true, message }；其它失败抛错（由 adapter 包成 { error }）。
- */
 async function queryBalance(env) {
   const { cfg, token, headers, httpJson } = env;
   const base = String(cfg.userapiBase || "").replace(/\/+$/, "");
@@ -128,7 +116,7 @@ async function queryBalance(env) {
     return r;
   };
 
-  // 主链路：钱包 v2（失败/结构不符 → v1 兜底）
+
   let totalBalance = null;
   let wallets = [];
   const v2 = await get(cfg.walletsPath || "/agent-assetmgr/api/v2/wallets?biz_app_id=autoclaw");
@@ -149,7 +137,7 @@ async function queryBalance(env) {
     }
   }
 
-  // 即将过期（辅助信息，失败不阻塞）
+
   let expiring = null;
   try {
     const r = await get(cfg.pointsExpiringPath || "/agent-assetmgr/api/v1/points/expiring?biz_app_id=autoclaw");
@@ -162,9 +150,9 @@ async function queryBalance(env) {
         expireTimeType: String(d.expire_time_type || ""),
       };
     }
-  } catch { /* 辅助查询失败不升级错误 */ }
+  } catch {   }
 
-  // 订阅（失败不影响积分结果）
+
   let subscription = null;
   let subscriptionError = "";
   try {
@@ -180,7 +168,7 @@ async function queryBalance(env) {
 
   return {
     credits: Math.round(totalBalance * 100) / 100,
-    expiresAt: 0, // 积分无统一到期概念；expire 信息在 expiring/subscription 里，不冒充 token 到期
+    expiresAt: 0,
     unit: "积分",
     wallets,
     subscription,

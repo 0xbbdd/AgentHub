@@ -8,7 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 兼容门面：历史模块继续使用这里的 API，实际路径语义统一收敛到 platform/paths.cjs。
+
 "use strict";
 const os = require("node:os");
 const paths = require("./platform/paths.cjs");

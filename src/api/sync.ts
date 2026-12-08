@@ -8,7 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// IPC 封装：Electron 环境下通过 preload 桥接调用主进程；浏览器环境下回退到本地 mock（便于独立开发/预览 UI）。
+
 import type {
   SyncConfig, Summary, DeviceMeta, DeviceBreakdown, SyncLog, SyncProgress, SourceHealth, SourceInfo, UsageRecord, TotalMode, AggregateRow,
   PriceEntry, PriceRow, UnpricedModel, ImportPreview, ImportPreviewItem, RemotePricingConfig, ModelAlias,
@@ -17,7 +17,7 @@ import type {
 } from "../types/sync";
 type InvokeFn = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
 
-/** Electron preload 桥接（window.agenthub.invoke / onUpdateEvent） */
+
 declare global {
   interface Window {
     agenthub?: {
@@ -35,31 +35,31 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
   if (isElectron()) {
     return (await window.agenthub!.invoke(cmd, args)) as T;
   }
-  // 浏览器回退：直接走 mock
+
   const { mock } = await import("./sync-mock");
   return (await mock.invoke(cmd, args)) as T;
 }
 
-// ===== 配置 =====
+
 export const loadConfig = () => call<SyncConfig>("sync_load_config");
 export const saveConfig = (cfg: SyncConfig) => call<{ ok: boolean; message: string }>("sync_save_config", { config: JSON.parse(JSON.stringify(cfg)) });
-// ===== 数据源 =====
+
 export const listSources = () => call<SourceInfo[]>("list_sources");
 export const detectSource = (source: string) => call<{ ok: boolean; path: string | null; deviceId: string | null }>("detect_source", { source });
 export const healthSource = () => call<SourceHealth[]>("health_source");
 
-// ===== 汇总查询 =====
+
 export const getSummary = (mode: TotalMode, deviceId?: string | null, source?: string | null) => call<Summary>("get_summary", { mode, deviceId, source });
 export const getDevices = (mode: TotalMode, source?: string | null) => call<DeviceMeta[]>("get_devices", { mode, source });
 export const getDeviceBreakdowns = (mode: TotalMode, deviceId?: string | null, source?: string | null) => call<DeviceBreakdown[]>("get_device_breakdowns", { mode, deviceId, source });
-// day 非空时为单日模式：返回该天 0-23 时逐小时趋势（date="HH:00"），cacheHitRate 为每日/每小时缓存命中率
+
 export const getTrend = (mode: TotalMode, days: number, deviceId?: string | null, source?: string | null, day?: string | null) =>
   call<{ date: string; total: number; cost: number; inputTokens: number; cacheReadTokens: number; cacheHitRate: number; models?: Record<string, number> }[]>("get_trend", { mode, days, deviceId, source, day });
-// 热力图行后端实际返回 cost（每日费用，DayModal 展示用），类型如实声明
+
 export const getHeatmap = (mode: TotalMode, start: string, end: string, deviceId?: string | null, source?: string | null) => call<{ date: string; total: number; cost?: number; inputTokens?: number; cacheReadTokens?: number; callCount?: number }[]>("get_heatmap", { mode, start, end, deviceId, source });
 export const getAggregate = (mode: TotalMode, dim: "model" | "provider" | "device" | "source", from: number | null, to: number | null, source?: string | null) =>
   call<AggregateRow[]>("get_aggregate", { mode, dim, from, to, source });
-/** 维度取值列表（下拉选项）：后端只做 GROUP BY，不跑计费聚合，比 getAggregate 快一个数量级 */
+
 export const getDimensions = (dim: "model" | "provider" | "source", source?: string | null) =>
   call<string[]>("get_dimensions", { dim, source });
 export const getRecords = (filter: {
@@ -67,11 +67,6 @@ export const getRecords = (filter: {
   model: string | null; provider: string | null; status: string | null; limit: number; offset: number;
 }) => call<{ records: UsageRecord[]; total: number }>("get_records", filter);
 
-// ===== 同步 =====
-/** opts.mode="backup"：强制本机备份（未配置 WebDAV 时顶栏「立即读取」即此语义） */
-// start_sync 正常返回 null（后台运行、进度另走 get_sync_progress 轮询），被主进程拒绝时返回
-// { ok:false, message }——渲染层必须读这个返回值才有提示可显（原先类型写成 void，等于宣布「无返回值」，
-// 于是主进程那句拒绝理由被静默丢弃）
 export const startSync = (opts?: { mode: "backup" }) => call<{ ok: false; message: string } | null>("start_sync", opts ? { mode: opts.mode } : undefined);
 export const cancelSync = () => call<void>("cancel_sync");
 export const getSyncProgress = () => call<SyncProgress>("get_sync_progress");
@@ -79,14 +74,12 @@ export const getSyncLogs = (args: { limit: number; offset: number; kind?: string
   call<{ total: number; rows: SyncLog[] }>("get_sync_logs", args);
 export const clearSyncLogs = () => call<void>("clear_sync_logs");
 
-// ===== 本机存储（备份压缩包） =====
+
 export const getBackupInfo = () => call<BackupInfo>("get_backup_info");
 export const browseBackupFile = () => call<{ ok: boolean; canceled?: boolean; path: string | null }>("browse_backup_file");
-/** 整包还原：覆盖当前数据与设置为备份时点状态；成功后前端需重拉配置与页面数据 */
+
 export const restoreBackup = (path: string) => call<{ ok: boolean; message: string; restoredConfig?: boolean }>("restore_backup", { path });
 
-// ===== 导出 =====
-/** 导出筛选条件：与明细页 getRecords 同一套字段；缺省时导出全部明细 */
 export interface ExportFilter {
   from: number | null;
   to: number | null;
@@ -99,11 +92,11 @@ export interface ExportFilter {
 export const exportData = (format: "csv" | "json", filter?: ExportFilter | null) =>
   call<{ ok: boolean; path: string | null; message: string }>("export_data", { format, filter: filter ?? null });
 
-// ===== 设备 =====
+
 export const deleteDevice = (deviceId: string) =>
   call<{ ok: boolean; message: string }>("delete_device", { deviceId });
 
-// ===== 计费 =====
+
 export const getPrices = () => call<PriceRow[]>("get_prices");
 export const getPriceVersions = (providerId: string | null, modelId: string) =>
   call<PriceEntry[]>("get_price_versions", { providerId, modelId });
@@ -125,7 +118,7 @@ export const pullRemotePricing = (force = false) =>
 export const getRemotePricingStatus = () =>
   call<RemotePricingConfig & { lastAt: number | null; lastHash: string | null; lastModels: number | null }>("get_remote_pricing_status");
 
-// ===== New API 站点价格源（来源 newapi，优先级仅次于手动）=====
+
 export const pullNewApiPricing = (force = false) =>
   call<{ ok: boolean; message: string }>("pull_newapi_pricing", { force });
 export const getNewApiPricingStatus = () => call<NewApiPricingStatus>("get_newapi_pricing_status");
@@ -133,7 +126,7 @@ export const previewNewApiPricing = () => call<NewApiPreview>("preview_newapi_pr
 export const applyNewApiPricing = (items: NewApiPreviewItem[]) =>
   call<{ ok: boolean; message: string }>("apply_newapi_pricing", { items });
 
-// ===== 其它 =====
+
 export const openDataDir = () => call<void>("sync_open_data_dir");
 export const getDataDir = () => call<string>("sync_get_data_dir");
 export const getDataDirInfo = () => call<DataDirInfo>("get_data_dir_info");

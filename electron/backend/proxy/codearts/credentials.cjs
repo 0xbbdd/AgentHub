@@ -8,24 +8,14 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · CodeArts 凭据解析与续期（ensure_fresh）
-//
-// 凭据是一次 OAuth/PKCE 登录换来的临时三元组（AK/SK/STS），到期前 15 分钟就要续。
-// 「长期那一半」是 OAuth 上下文（DPoP 密钥对 + code_verifier）——续期不能只靠 refresh token：
-// 同一个令牌请求还要出示当初登录所用的 PKCE verifier 与 DPoP 私钥，所以凭据是一整块，不能只存 AK/SK/STS。
-//
-// 续期两条纪律：
-//   * 同一个 refresh token 只能换一次 → 进程级单飞表，并发 401 共享同一次刷新（防轮换互相践踏）；
-//   * 刷新走 ensure_fresh 必须回写账号记录（这是本机自己的库），身份/域名不允许被续期结果改掉（串号防护）。
+
 "use strict";
 
 const oauth = require("./oauth.cjs");
 
-// 到期前 15 分钟就续（refreshMarginMs 可经 headers.json 覆盖）
+
 const REFRESH_MARGIN_MS = 15 * 60 * 1000;
 
-// 凭据整块存在 store 的 token 列（JSON 串，列本身由 store 加密落盘）；这里摊回字段。
-// 旧的扁平形态（手工粘贴凭据 JSON）继续认，别把历史账号读成空凭据。
 function unpack(secrets) {
   const raw = String((secrets && secrets.token) || "");
   if (!raw.startsWith("{")) return null;
@@ -37,7 +27,7 @@ function unpack(secrets) {
   }
 }
 
-// 从账号行的凭据字段（整块 JSON / 扁平字段 / meta）还原出完整凭据对象
+
 function credentialFrom(account, secrets) {
   const s = secrets || {};
   const packed = unpack(secrets);
@@ -68,8 +58,6 @@ function parseExpiryMs(v) {
   return 0;
 }
 
-/** 凭据整块 → store 的两个加密列。DPoP 私钥与 PKCE verifier 也在整块里：
- *  只存 AK/SK/STS 的账号一小时后必然续不回来，等于一次性凭据。 */
 function toStoreFields(credential) {
   const expiresMs = parseExpiryMs(credential.expires_at);
   return {
@@ -90,16 +78,16 @@ function valid(credential) {
   return !!(credential && credential.access_key_id && credential.secret_access_key && credential.security_token);
 }
 
-// 是否临期（到期前 REFRESH_MARGIN_MS 内）
+
 function expiring(credential) {
-  if (!credential || !credential.expires_at) return true; // 没写到期时间按临期处理
+  if (!credential || !credential.expires_at) return true;
   return credential.expires_at - Date.now() <= REFRESH_MARGIN_MS;
 }
 
-// 进程级单飞表：同一 refresh token 的并发续期共享同一次
+
 const flights = new Map();
 
-// 从 refresh token 的 JWT 载荷补身份（续期响应不带身份）
+
 function inheritIdentity(fresh, existing) {
   const fromJwt = oauth.identityFromRefreshToken(fresh.refresh_token);
   return {
@@ -113,11 +101,6 @@ function inheritIdentity(fresh, existing) {
   };
 }
 
-/**
- * 确保拿到可用凭据（force=true 不看临期窗口，401 之后强制刷一次）。
- * 返回 { ok, credential, refreshed?, fields? }；失败 { ok:false, message, status? }。
- * `fields` 是可直接交给 store.updateAccount 的回写补丁（整块凭据）。
- */
 async function ensureFresh(account, secrets, force) {
   const existing = credentialFrom(account, secrets);
   if (!force && !expiring(existing)) {
@@ -133,7 +116,7 @@ async function ensureFresh(account, secrets, force) {
     try {
       const fresh = await oauth.refreshCredential(existing);
       const merged = inheritIdentity(fresh, existing);
-      // 身份 / 域名不允许被续期结果改掉（串号防护）；凭据整块回写
+
       merged.domain_id = existing.domain_id || merged.domain_id;
       merged.user_id = existing.user_id || merged.user_id;
       return { ok: true, credential: merged, refreshed: true, fields: toStoreFields(merged) };

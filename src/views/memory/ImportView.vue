@@ -14,7 +14,7 @@
   https://github.com/0xbbdd/AgentHub
   本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
 -->
-<!-- 记忆中枢 · 导入与去重：点「导入」自动先干跑再确认（无需两步走）+ 去重强度三档 + 人工裁决在「待确认」收件箱 -->
+
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { ElMessageBox } from "element-plus";
@@ -60,7 +60,7 @@ const progress = ref<{ phase: string; done: number; total: number; created: numb
 const busy = ref("");
 const detecting = ref<{ id: string; text: string } | null>(null);
 const editSource = ref<SourceCard | null>(null);
-/** 弹窗开关与选中的来源分开：关闭动画跑完后才清 editSource，标题才不会提前变空 */
+
 const editOpen = ref(false);
 const detectOpen = ref(false);
 const editForm = ref({ name: "", path: "", kind: "jsonl", enabled: true, table: "" });
@@ -68,19 +68,19 @@ const lastReport = ref("");
 const previewOpen = ref(false);
 const pairsOpen = ref(false);
 const reportOpen = ref(false);
-/** 去重四层漏斗：默认收起，避免占一屏 */
+
 const funnelOpen = ref(false);
 
-/** 模型与网关是配置页的子板块：留跳转提示后进配置页 */
+
 function openModels() {
   mem.configTabHint = "__models__";
   app.openModuleConfig();
 }
 
-/** 干跑后预览卡底部的内联确认条状态（比 MessageBox 更直观，不弹遮挡） */
+
 const dryrunConfirm = ref<{ ids?: string[]; wouldCreate: number } | null>(null);
 
-/** 去重强度三档（映射到 L1/L2/L4 三个开关，用户不必知道分层细节） */
+
 type Strength = "off" | "standard" | "deep";
 const dedupStrength = computed<Strength>(() => {
   const l1 = mem.cfg("dedup.l1.enabled", true) !== false;
@@ -94,7 +94,7 @@ const STRENGTH_TEXT: Record<Strength, string> = {
   standard: "标准（本地近似判重，零成本）",
   deep: "深度（含语义判定，耗 token）",
 };
-/** 强度档位固定顺序（分段控件的列序与滑块位置都按它算） */
+
 const STRENGTH_ORDER: Strength[] = ["off", "standard", "deep"];
 
 async function refresh() {
@@ -108,44 +108,38 @@ async function refresh() {
   try {
     dedup.value = (await api.memoryDedupStatus()) as unknown as DedupStatus;
   } catch {
-    /* 忽略 */
+
   }
   try {
     queueCount.value = (await api.memoryDedupReviewList()).items.length;
   } catch {
-    /* 忽略 */
+
   }
   try {
     pairs.value = (await api.memoryDedupPairsGet()).pairs;
   } catch {
-    /* 忽略 */
+
   }
   try {
     progress.value = (await api.memoryImportProgress()) as unknown as typeof progress.value;
   } catch {
-    /* 忽略 */
+
   }
   try {
     const r = await api.memoryImportReport();
     lastReport.value = r.content || "";
   } catch {
-    /* 忽略 */
+
   }
 }
 
-/** 导入进度弹窗：导入是长任务（分批 + 幂等 + 可中断），进度走真实 done/total，
-    结束后把新建/合并/跳过/敏感跳过一起显示在弹窗里，不靠 toast 一闪而过 */
 const importOpen = ref(false);
 const importStartedAt = ref(0);
 const importScope = ref("");
 const importResult = ref<{ ok: boolean; message: string; extra?: string[] } | null>(null);
-/** 干跑阶段也进弹窗：大来源的扫描要几秒到几十秒，没有反馈会以为点了没反应 */
+
 const importPhase = ref("");
 
-/**
- * 导入：点一次触发干跑；干跑结果写到下方「导入预览」卡，并出内联确认条。
- * 用户在卡里点「确认导入 N 条」才真正写入；点「取消」则丢弃本次确认（预览卡仍保留供查看）。
- */
 async function runImport(ids?: string[]) {
   const scope = ids?.length === 1 ? `「${sources.value.find((s) => s.id === ids[0])?.name || "该来源"}」` : "全部已启用来源";
   importScope.value = scope;
@@ -158,7 +152,7 @@ async function runImport(ids?: string[]) {
   try {
     const pv = (await api.memoryImportPreview({ sourceIds: ids })) as unknown as PreviewShape;
     preview.value = pv;
-    // 干跑完成 → 关掉进度弹窗，把决策权交给预览卡底部的内联确认条
+
     importOpen.value = false;
     dryrunConfirm.value = { ids, wouldCreate: pv.wouldCreate + pv.wouldMerge };
   } catch (e) {
@@ -168,7 +162,7 @@ async function runImport(ids?: string[]) {
   }
 }
 
-/** 预览卡内联确认：开始真正写入 */
+
 async function confirmApply() {
   const ids = dryrunConfirm.value?.ids;
   dryrunConfirm.value = null;
@@ -198,7 +192,7 @@ async function confirmApply() {
   }
 }
 
-/** 全库去重巡检：同样走进度弹窗（耗 token，可能跑很久） */
+
 const scanOpen = ref(false);
 const scanStartedAt = ref(0);
 const scanResult = ref<{ ok: boolean; message: string; extra?: string[] } | null>(null);
@@ -237,7 +231,7 @@ async function saveEdit() {
 }
 
 async function toggleSource(s: SourceCard) {
-  // table 映射必须带上：后端按整份清单重建配置，漏字段等于把用户手填的表名抹掉
+
   const list = sources.value.map((x) => ({
     id: x.id, name: x.name, kind: x.kind, path: x.path,
     enabled: x.id === s.id ? !x.enabled : x.enabled,
@@ -266,7 +260,7 @@ async function resetCursor(s: SourceCard) {
   }
 }
 
-/** 来源卡动作菜单：卡上只留「导入该来源」，其余低频/排障动作收进 ⋯ */
+
 function sourceAction(s: SourceCard, cmd: string) {
   if (cmd === "edit") openEdit(s);
   else if (cmd === "toggle") void toggleSource(s);
@@ -318,7 +312,7 @@ async function clearPair(pair?: string) {
 
 const sizeText = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`);
 
-/** 来源格式的显示名：把「怎么读」一并说清（加密库要解密、日志是准实时增量） */
+
 const KIND_TEXT: Record<string, string> = {
   sqlite: "SQLite 会话库 · 权威源",
   jsonl: "JSONL 会话日志 · 准实时",
@@ -328,7 +322,7 @@ const KIND_TEXT: Record<string, string> = {
 };
 const kindText = (kind: string) => KIND_TEXT[kind] || kind;
 
-/** 后端事件里的阶段名 → 弹窗上给用户看的中文（不暴露内部英文阶段码） */
+
 const PHASE_TEXT: Record<string, string> = {
   scan: "扫描来源（找出新增内容）",
   preview: "解析来源内容",
@@ -344,10 +338,10 @@ onMounted(async () => {
   offEvent = api.onUpdateEvent((e) => {
     const p = e as { event?: string; type?: string; phase?: string; done?: number; total?: number };
     if (p.event !== "memory") return;
-    if (!active.value) return; // 页面 v-show 保活：隐藏时不回灌（切回时 watch(active) 会重拉进度）
+    if (!active.value) return;
     if (p.type === "import") {
       const q = p as { created?: number; skipped?: number };
-      // created/skipped 用事件载荷的真实值（缺省回落到已有进度），不能硬写 0 盖掉
+
       progress.value = {
         phase: p.phase || "",
         done: p.done || 0,
@@ -356,7 +350,7 @@ onMounted(async () => {
         skipped: q.skipped ?? progress.value?.skipped ?? 0,
         running: p.phase !== "done" && p.phase !== "error",
       };
-      // 事件驱动的进度回灌弹窗：导入是后端在跑，前端只负责如实显示它报的数
+
       if (importOpen.value) {
         if (p.phase && p.phase !== "done" && p.phase !== "error") {
           importPhase.value = PHASE_TEXT[p.phase] || p.phase;
@@ -393,7 +387,7 @@ watch(active, (v) => {
       </div>
     </div>
 
-    <!-- 导入/巡检的进行态都在各自弹窗里（原来这里有一张内联进度卡，与弹窗重复） -->
+
     <div v-if="progress?.running" class="mem-card">
       <div class="mem-row" style="justify-content: space-between; font-size: 12px">
         <span>后台导入中：{{ PHASE_TEXT[progress.phase] || progress.phase }} · 已处理 {{ progress.done }}<template v-if="progress.total"> / {{ progress.total }}</template></span>
@@ -465,7 +459,7 @@ watch(active, (v) => {
       </div>
       <div v-else class="mem-empty">还没有干跑过 —— 点上方「导入全部来源」会先干跑、再在卡片底部出确认条</div>
 
-      <!-- 干跑后的内联确认条：替代 MessageBox，决策与摘要在同一张卡里 -->
+
       <div v-if="preview && dryrunConfirm" class="mem-banner" style="margin-top: 12px">
         ✓ 干跑完成：共 {{ formatInteger(dryrunConfirm.wouldCreate) }} 条会写入记忆库（分批提交，幂等可中断）。
         <span class="b-grow"></span>
@@ -509,7 +503,7 @@ watch(active, (v) => {
       <div class="mem-row" style="gap: 10px; flex-wrap: wrap">
         <span class="mem-row" style="gap: 6px">
           <span class="mem-hint">强度</span>
-          <!-- 三选一走分段控件（与浏览页的层级筛选、用量统计的区间选择同款），不再用小胶囊当单选按钮 -->
+
           <span class="mem-switch is-3" :style="{ '--sw-i': STRENGTH_ORDER.indexOf(dedupStrength) }" role="radiogroup" aria-label="去重强度">
             <span class="sw-thumb"></span>
             <el-tooltip
@@ -599,7 +593,7 @@ watch(active, (v) => {
       </div>
     </div>
 
-    <!-- 来源编辑弹窗（与全模块弹窗统一：MemDialog；原来是自绘侧滑抽屉，样式与设置弹窗不一致） -->
+
     <MemDialog v-model:open="editOpen" :title="`编辑来源：${editSource?.name || ''}`" sub="路径写进本机配置，不随同步走" width="560px">
       <div class="mem-col">
         <div class="mem-section">
@@ -639,7 +633,7 @@ watch(active, (v) => {
       </template>
     </MemDialog>
 
-    <!-- 深度探测结果弹窗（原来是一段内联 pre，把来源卡片越撑越长） -->
+
     <MemDialog v-model:open="detectOpen" title="深度探测结果" sub="看看这个来源内部有哪些表/字段，用来确认路径填对了" width="760px">
       <pre class="mem-pre">{{ detecting?.text || "（无内容）" }}</pre>
       <template #foot>
@@ -647,7 +641,7 @@ watch(active, (v) => {
       </template>
     </MemDialog>
 
-    <!-- 导入进度：干跑 → 确认 → 写入，全过程与结果都在这一个弹窗里 -->
+
     <MemProgressDialog
       v-model:open="importOpen"
       :title="`导入记忆 · ${importScope}`"
@@ -663,7 +657,7 @@ watch(active, (v) => {
       @cancel="() => api.memoryImportCancel().then(() => ElMessage.info('已请求中断（已提交批次不回滚）')).catch((e) => ElMessage.error(String((e as Error).message || e)))"
     />
 
-    <!-- 全库去重巡检进度 -->
+
     <MemProgressDialog
       v-model:open="scanOpen"
       title="全库去重巡检"

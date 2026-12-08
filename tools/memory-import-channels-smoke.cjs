@@ -15,14 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 导入渠道自测（Trae 系加密会话库 / Antigravity 会话日志）：
-//   ① 发现与探测：一个来源覆盖多个应用目录，体量按实际日志/库统计；
-//   ② 抽取口径：只收「说过的话」（Trae 的 general/task 两表、Antigravity 的 USER_INPUT/PLANNER_RESPONSE），
-//      工具调用 / 思考 / 系统消息 / 附加元数据一律不收；
-//   ③ 增量：游标读到头再跑必须 0 新增，追加内容后只读新增；
-//   ④ 引擎接线：新格式可保存、默认来源合并进存量清单、干跑+导入全链路可跑通。
-// 夹具里的 Trae 库是现场用内置 SQLCipher 造的加密库（与真机同格式同密钥）。
-// 用法：ELECTRON_RUN_AS_NODE=1 electron.exe tools/memory-import-channels-smoke.cjs
 "use strict";
 
 const fs = require("fs");
@@ -52,12 +44,10 @@ function check(name, cond, extra) {
   return false;
 }
 
-// ---------- 夹具 ----------
-
 const TRAE_APP = "TraeFixture";
 const TRAE_APP2 = "TraeFixture CN";
 
-/** 用内置 SQLCipher 现造一个 Trae 同构加密库（明文写入会被 parseTrae 的 keyed 读取拒掉，造真库才有效） */
+
 function makeTraeDb(dbFile, rows) {
   fs.mkdirSync(path.dirname(dbFile), { recursive: true });
   const db = sqlcipher.open(dbFile);
@@ -87,9 +77,9 @@ function makeTraeDb(dbFile, rows) {
 }
 
 const traeRows = [
-  // 用户话：正文在 chat_message_general.content 的 type=text 元素里
+
   { session: "sess-1", messageId: "m1", role: "user", type: "general", at: 1750000000, general: JSON.stringify([{ type: "text", text_content: "第一条用户消息：把项目归档页的表格改成固定表头，滚动时表头不跟着走。" }]) },
-  // 助手话：正文在 chat_message_task.content 的 messages[].plan_item.thought 里（工具调用字段不是话）
+
   {
     session: "sess-1",
     messageId: "m2",
@@ -103,11 +93,11 @@ const traeRows = [
       ],
     }),
   },
-  // 图片消息不是正文；过短内容与已删除行都不该进来
+
   { session: "sess-1", messageId: "m3", role: "user", type: "general", at: 1750000120, general: JSON.stringify([{ type: "image", text_content: "不算正文的图片占位内容——长度够但不该收进来" }]) },
   { session: "sess-1", messageId: "m4", role: "user", type: "general", at: 1750000180, general: JSON.stringify([{ type: "text", text_content: "太短" }]) },
   { session: "sess-1", messageId: "m5", role: "user", type: "general", at: 1750000240, deleted: 1, general: JSON.stringify([{ type: "text", text_content: "这条已经删除，不该被导入成记忆，长度特意写得很长很长很长。" }]) },
-  // harness 注入块不是用户说的话
+
   { session: "sess-1", messageId: "m6", role: "user", type: "general", at: 1750000300, general: JSON.stringify([{ type: "text", text_content: "<system-reminder>这是运行时注入的环境说明，不该被导入成记忆。</system-reminder>" }]) },
 ];
 
@@ -124,7 +114,7 @@ function writeAntigravityFixture(root) {
   const file = path.join(dir, "transcript.jsonl");
   fs.writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n", "utf8");
 
-  // 会话摘要库：workspace_uris 里是 URL 编码的 file URI，用来定工程目录
+
   const sumDb = path.join(root, "antigravity", "conversation_summaries.db");
   const db = new DatabaseSync(sumDb);
   db.exec("CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, workspace_uris TEXT)");
@@ -135,7 +125,7 @@ function writeAntigravityFixture(root) {
   );
   db.close();
 
-  // IDE 版只写 overview.txt，且没有摘要库：工程目录退回用户输入里的 Active Document
+
   const ideDir = path.join(root, "antigravity-ide", "brain", "conv-beta", ".system_generated", "logs");
   fs.mkdirSync(ideDir, { recursive: true });
   const ideLines = [
@@ -209,7 +199,7 @@ async function main() {
     check("Trae：游标按应用分别记录水位", Number(files[TRAE_APP].lastId) === 6 && Number(files[TRAE_APP2].lastId) === 1, JSON.stringify(files));
     const again = parsers.parseTrae(traeSource, traeRun.nextCursor, { batchSize: 500 }, () => {});
     check("Trae：读到头后复跑 0 新增", again.items === 0 && !again.more, JSON.stringify({ items: again.items, more: again.more }));
-    // 增量：给第一个应用追加两条（一条用户、一条助手），只该读到这两条
+
     if (sqlcipher.available()) {
       const db = sqlcipher.open(db1);
       sqlcipher.queryAll(db, "INSERT INTO chat_message (session_id, message_id, message_role, message_type, created_at) VALUES ('sess-1','m7','user','general',1750002000)");
@@ -238,7 +228,7 @@ async function main() {
   check("Antigravity：游标按「应用/会话/文件」记字节水位", Object.keys(agRun.nextCursor.files).length === 2 && Number(agRun.nextCursor.files["antigravity/conv-alpha/transcript.jsonl"]) === fs.statSync(ag.file).size, JSON.stringify(agRun.nextCursor.files));
   const agAgain = parsers.parseAntigravity(agSource, agRun.nextCursor, { batchSize: 500, maxFiles: 50 }, () => {});
   check("Antigravity：读到头后复跑 0 新增", agAgain.items === 0 && !agAgain.more, JSON.stringify({ items: agAgain.items, more: agAgain.more }));
-  // 增量：追加一条模型回复，只该读到这一条
+
   const appended = readLines(ag.ideFile);
   appended.push({ step_index: 2, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: "2026-08-02T09:01:00Z", content: "又补了一条：顶部容器的高度跟着标题行对齐，避免多出一行空白。" });
   fs.appendFileSync(ag.ideFile, JSON.stringify(appended[appended.length - 1]) + "\n", "utf8");
@@ -251,7 +241,7 @@ async function main() {
   svc = new MemoryService(memRoot, memCfg, { deviceId: "dev_channels", onEvent: () => {} }).init();
   importer = new ImportEngine({ service: svc, rootDir: memRoot, getConfig: () => svc.flat(), emit: () => {}, memCfg, expandPath: (p) => p });
 
-  // 存量清单（老用户的配置）：缺两个新来源，且留着一条历史上登记错误的 trae-solo
+
   importer.saveSources([
     { id: "codex", name: "Codex 会话", kind: "jsonl", path: path.join(srcRoot, "nothing"), enabled: false, priority: 1 },
     { id: "trae-solo", name: "Trae Solo 会话", kind: "sqlite", path: "C:\\old\\TRAE SOLO\\database.db", enabled: true, priority: 2 },
@@ -264,7 +254,7 @@ async function main() {
   check("新格式不会被降级成 md（保存后仍为 trae）", merged.find((s) => s.id === "trae").kind === "trae", JSON.stringify(merged.find((s) => s.id === "trae")));
   check("未知格式仍回退成 md（白名单兜底）", importer.saveSources([{ id: "x", name: "X", kind: "unknown", path: "" }]).sources[0].kind === "md", JSON.stringify(importer.saveSources([{ id: "x", name: "X", kind: "unknown", path: "" }]).sources[0]));
 
-  // 只留两个新来源跑全链路
+
   importer.saveSources([
     { id: "trae", name: "Trae 系会话", kind: "trae", path: srcRoot, enabled: true, priority: 1 },
     { id: "antigravity", name: "Antigravity 会话", kind: "antigravity", path: srcRoot, enabled: true, priority: 2 },
@@ -277,7 +267,7 @@ async function main() {
     JSON.stringify(scan.sources.map((s) => ({ id: s.id, exists: s.exists, items: s.items, estimate: s.estimate }))),
   );
   const preview = await importer.preview({ limit: 200 });
-  // 夹具里 [2][3] 段落各追加过内容，全量应为：Trae（m1/m2/n1 + 追加 m7/m8）5 条 + Antigravity（两侧各 2 + 追加 1）5 条
+
   const expectCreate = sqlcipher.available() ? 10 : 5;
   check("干跑：算出的可新建条数与抽取口径一致", preview.wouldCreate + preview.wouldMerge === expectCreate, JSON.stringify({ wouldCreate: preview.wouldCreate, wouldMerge: preview.wouldMerge, sensitive: preview.sensitive }));
   check("干跑：样例里两个来源都露了脸", new Set(preview.samples.map((s) => s.source)).size >= 1, JSON.stringify(preview.samples.map((s) => s.source)));
@@ -292,13 +282,10 @@ async function main() {
   const rerun = await importer.apply({});
   check("导入：复跑 0 新增（游标生效）", rerun.created === 0 && svc.index.counts().total === totalAfter, JSON.stringify({ created: rerun.created, total: svc.index.counts().total }));
 
-  // 归档：把写入的条目按角色看一眼，确认 user/assistant 都落了库
+
   const rows = svc.index.db.prepare("SELECT title FROM mem ORDER BY title").all().map((r) => r.title);
   check("导入：用户与助手条目都进了索引", rows.some((t) => t.startsWith("第一条用户消息")) && rows.some((t) => t.startsWith("已按要求把表格")) && rows.some((t) => t.startsWith("已经把刷新按钮")) && rows.some((t) => t.startsWith("顶部容器已经只保留")), JSON.stringify(rows));
 
-  // ===== [5] Trae 库重建自愈：客户端重装/清数据后 chat_message.id 从 1 重来，
-  // 旧水位（m.id > from）若不做收缩检测会把新内容永久挡在外面（静默零导入）。
-  // 放在最后跑：本段会替换夹具库，前面的段落仍按原库内容断言
   console.log("[5] Trae 库重建自愈（旧水位不许把重建后的新内容永久挡住）");
   if (sqlcipher.available()) {
     const cursorFile2 = path.join(memRoot, "_import", "cursors.json");
@@ -327,12 +314,12 @@ main()
     try {
       if (svc) svc.index.close();
     } catch {
-      /* 忽略关闭异常 */
+
     }
     try {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     } catch {
-      /* 临时目录可能仍被占用，留待系统清理 */
+
     }
     process.exit(code);
   })
@@ -341,7 +328,7 @@ main()
     try {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     } catch {
-      /* 忽略 */
+
     }
     process.exit(1);
   });

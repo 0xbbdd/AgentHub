@@ -8,9 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 沙箱自测：记忆清理（cleanupScan / cleanupRun）——隔离临时库构造五类异常记忆，逐类断言；
-// 不触碰已安装应用与真实记忆库。
-// 用法：ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/electron.exe tools/verify-cleanup-e2e.cjs
+
 "use strict";
 const fs = require("fs");
 const os = require("os");
@@ -27,7 +25,7 @@ function check(name, cond, extra) {
   console.log(`  ✗ ${name}${extra ? ` — ${extra}` : ""}`);
   return false;
 }
-/** 路径比较：NTFS 大小写不敏感，比对时统一折叠（索引给小写 slug、磁盘给目录真名） */
+
 const fold = (p) => String(p || "").replace(/\\/g, "/").toLowerCase();
 
 async function main() {
@@ -44,7 +42,7 @@ async function main() {
   const abs = (rel) => path.join(root, rel);
   const inIndex = (id) => !!svc.index.getById(id);
 
-  // ---- 造数据：五类（报错两类：目录 / 真文件但读取失败）----
+
   const kSuperseded = await w("旧事实", "项目用 React。", "projA");
   const kNew = await w("新事实", "项目改用 Vue3。", "projA");
   await svc.markSuperseded(kSuperseded.id, kNew.id, "e2e");
@@ -52,12 +50,12 @@ async function main() {
   const kMissing = await w("文件丢了的记忆", "正文仍在索引里。", "projB");
   fs.rmSync(abs(kMissing.path), { force: true });
 
-  // 报错 A：路径被换成目录（read 返回 null，且移不进回收站 → 只清索引行）
+
   const kErrorDir = await w("被换成目录的记忆", "读取必失败。", "projB");
   fs.rmSync(abs(kErrorDir.path), { force: true });
   fs.mkdirSync(abs(kErrorDir.path), { recursive: true });
 
-  // 报错 B：真文件但读取失败（用 read 桩模拟权限/损坏：不进回收站说不通，必须进）
+
   const kErrorFile = await w("读不出来的记忆", "文件在，读取被桩掉。", "projB");
   const origRead = svc.store.read.bind(svc.store);
   svc.store.read = (rel) => (fold(rel) === fold(kErrorFile.path) ? null : origRead(rel));
@@ -72,7 +70,7 @@ async function main() {
   const kKeep = await w("正常记忆不该被清", "这是一条完全正常的记忆。", "projD");
   const kKeep2 = await w("第二条正常记忆", "也不该被清。", "projD");
 
-  // ---- ① 开关全关：什么都不该删 ----
+
   console.log("① 开关全关（默认）");
   const scanOff = svc.cleanupScan({ conflictPaths: [kConflict.path] });
   check("扫描给出五类计数（默认关只统计不执行）", typeof scanOff.counts.superseded === "number" && typeof scanOff.counts.invalid === "number", JSON.stringify(scanOff.counts));
@@ -81,7 +79,7 @@ async function main() {
   check("全关时异常记忆与正常记忆都还在", inIndex(kSuperseded.id) && inIndex(kConflict.id) && fs.existsSync(abs(shellReal)) && inIndex(kKeep.id));
   check("全关时 enabled 全 false", Object.values(scanOff.enabled).every((v) => v === false), JSON.stringify(scanOff.enabled));
 
-  // ---- ② 开五个开关：扫描计数 ----
+
   console.log("② 开启五类开关后扫描");
   cfg.set({
     "cleanup.autoDeleteSuperseded": true,
@@ -100,7 +98,7 @@ async function main() {
   check("正常记忆不在任何一类里", [scan.items.missing, scan.items.error, scan.items.invalid, scan.items.conflict, scan.items.superseded]
     .every((arr) => arr.every((x) => fold(typeof x === "string" ? x : x.path) !== fold(kKeep.path) && fold(typeof x === "string" ? x : x.path) !== fold(kKeep2.path))));
 
-  // ---- ③ 执行清理 ----
+
   console.log("③ 执行清理");
   const r = await svc.cleanupRun({ conflictPaths: [kConflict.path] });
   check("五类：失效 1 / 不存在 1 / 报错 2 / 冲突 1 / 无效 1",
@@ -115,7 +113,7 @@ async function main() {
   check("两条正常记忆原样保留", inIndex(kKeep.id) && inIndex(kKeep2.id) && fs.existsSync(abs(kKeep.path)));
   check("空壳文件已从原处移走", !fs.existsSync(abs(shellReal)));
 
-  // 回收站：失效 / 报错(文件) / 冲突 / 无效 四份；normal 不在、missing 与 报错(目录) 不在
+
   const trash = svc.trashList();
   const trashFold = trash.map((t) => fold(t.originPath));
   check("回收站收到四份", trash.length === 4, JSON.stringify(trash.map((t) => t.originPath)));
@@ -127,10 +125,10 @@ async function main() {
   check("回收站不含 missing 与 报错目录（没有可入站的内容）",
     !trashFold.includes(fold(kMissing.path)) && !trashFold.includes(fold(kErrorDir.path)));
 
-  // 冲突清理由调度器负责把记录摘掉：这里验证返回值带出被删路径，供 dropConflicts 使用
+
   check("返回被删冲突路径（供同步模块摘记录）", Array.isArray(r.conflictPaths) && r.conflictPaths.length === 1 && fold(r.conflictPaths[0]) === fold(kConflict.path), JSON.stringify(r.conflictPaths));
 
-  // ---- ④ 回收站到期彻底删除（30 天）----
+
   console.log("④ 回收站到期彻底删除");
   const purged0 = svc.trashPurge(30);
   check("未到期：一个都不删", purged0.removed === 0, JSON.stringify(purged0));
@@ -146,7 +144,7 @@ async function main() {
   check("其余三份仍在回收站", fs.readdirSync(trashDir).filter((f) => !f.endsWith(".meta.json")).length === 3, JSON.stringify(fs.readdirSync(trashDir)));
   check("默认保留期 30 天（配置 schema 默认值）", Number(svc.flat()["storage.trashKeepDays"]) === 30, String(svc.flat()["storage.trashKeepDays"]));
 
-  // ---- ⑤ 调度器接线：cleanup 任务在任务表里，且按开关真正删记忆 ----
+
   console.log("⑤ 调度器接线（cleanup 任务）");
   const { MemoryScheduler } = require("../electron/backend/memory/scheduler.cjs");
   const sched = new MemoryScheduler({ service: svc, tasks: {}, getConfig: () => svc.flat(), emit: () => {} });
@@ -155,7 +153,7 @@ async function main() {
   check("任务表含「异常记忆清理」", !!taskRow && taskRow.name === "异常记忆清理", JSON.stringify((st.tasks || []).map((t) => t.id)));
   check("默认开启、节奏每天 11:20、不调模型", !!taskRow && taskRow.enabled === true && taskRow.daily === "11:20" && taskRow.needsModel === false, JSON.stringify(taskRow));
 
-  // 再造一条失效记忆：任务跑一次应把它清掉（证明任务真的按开关执行，而不是空转）
+
   const kSup2 = await w("又要失效", "被取代。", "projE");
   const kNew2 = await w("新的", "取代前者。", "projE");
   await svc.markSuperseded(kSup2.id, kNew2.id, "e2e-sched");
@@ -164,7 +162,7 @@ async function main() {
   check("任务详情含清理计数与回收站保留天数", /失效 1/.test(rec.detail) && /30 天/.test(rec.detail), rec.detail);
   check("失效记忆被任务清掉", !inIndex(kSup2.id));
 
-  // 五类开关全关：任务只清回收站，不扫五类（记忆不动）
+
   cfg.set({
     "cleanup.autoDeleteSuperseded": false, "cleanup.autoDeleteMissing": false, "cleanup.autoDeleteError": false,
     "cleanup.autoDeleteConflict": false, "cleanup.autoDeleteInvalid": false,

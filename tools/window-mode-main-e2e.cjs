@@ -8,9 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 真实 main.cjs 的轻量模式 E2E：Playwright 启动真实主进程，验证关窗释放、托盘存活、
-// 二次启动唤回和窗口几何恢复。Windows/macOS/Linux 共用同一套断言。
-// Linux 外层需要 xvfb-run + dbus-run-session。
+
 "use strict";
 
 const fs = require("node:fs");
@@ -109,7 +107,7 @@ async function rendererCount(app) {
     await sleep(1200);
     test("M1 真实 main.cjs 起了窗口（渲染进程存在）", (await rendererCount(app)) >= 1);
 
-    // 从主进程调用 BrowserWindow.close()：与用户点关闭按钮走同一个 close 事件链。
+
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());
     await sleep(4000);
     const after = await rendererCount(app);
@@ -118,18 +116,18 @@ async function rendererCount(app) {
     test("M3 主进程仍存活（托盘常驻、后台服务不受影响）", mainAlive === true);
 
     let state = {};
-    try { state = JSON.parse(fs.readFileSync(path.join(DATA, "window-state.json"), "utf8")); } catch { /* 无状态 */ }
+    try { state = JSON.parse(fs.readFileSync(path.join(DATA, "window-state.json"), "utf8")); } catch {   }
     const bounds = state.bounds || {};
     test("M4 关窗时写回的是恢复出的用户几何（非默认值）—— 证明恢复链路真的生效",
       bounds.width === 1180 && bounds.height === 760 && bounds.x === 140 && bounds.y === 110,
       `实际 ${JSON.stringify(bounds)}`);
 
     let log = "";
-    try { log = fs.readFileSync(path.join(DATA, "logs", "crash.log"), "utf8"); } catch { /* 无日志 */ }
+    try { log = fs.readFileSync(path.join(DATA, "logs", "crash.log"), "utf8"); } catch {   }
     test("M5 crash.log 留有 lightweight-enter 取证（可事后排查）",
       /lightweight-enter/.test(log), log.split(/\r?\n/).slice(-8).join("\n"));
 
-    // 第二个实例触发 single-instance → showWindow → 重建窗口。
+
     second = spawn(ELECTRON, [".", `--user-data-dir=${DATA}`, ...guiArgs()], {
       cwd: ROOT,
       env,
@@ -147,7 +145,7 @@ async function rendererCount(app) {
 
     await sleep(1000);
     let state2 = {};
-    try { state2 = JSON.parse(fs.readFileSync(path.join(DATA, "window-state.json"), "utf8")); } catch { /* 无状态 */ }
+    try { state2 = JSON.parse(fs.readFileSync(path.join(DATA, "window-state.json"), "utf8")); } catch {   }
     const bounds2 = state2.bounds || {};
     test("M7 唤回后几何仍是用户原位置（未被重置为默认）",
       bounds2.width === 1180 && bounds2.height === 760,
@@ -158,11 +156,11 @@ async function rendererCount(app) {
     try {
       const pages = app ? app.windows() : [];
       if (pages[0]) await pages[0].screenshot({ path: path.join(ROOT, "window-mode-main-e2e-failure.png"), fullPage: true });
-    } catch { /* 截图失败不覆盖原异常 */ }
+    } catch {   }
   } finally {
-    try { if (second) second.kill(); } catch { /* 已退出 */ }
-    try { if (app) await app.close(); } catch { /* 已退出 */ }
-    try { server.kill(); } catch { /* 已退出 */ }
+    try { if (second) second.kill(); } catch {   }
+    try { if (app) await app.close(); } catch {   }
+    try { server.kill(); } catch {   }
   }
 
   console.log(`\n  真实 main.cjs 端到端: 通过 ${pass}  失败 ${fail}`);

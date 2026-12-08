@@ -8,9 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-/**
- * AgentHub · 记忆中枢 Antigravity Agent 接入纯代码自动化审核
- */
+
 "use strict";
 
 const fs = require("fs");
@@ -59,7 +57,7 @@ const tmpDir = path.join(os.tmpdir(), "agenthub-agy-test-" + Date.now());
 fs.mkdirSync(tmpDir, { recursive: true });
 
 try {
-  // 测试场景 A：文件初始为空文件（0 字节）
+
   const emptyConfigFile = path.join(tmpDir, "empty_mcp.json");
   fs.writeFileSync(emptyConfigFile, "", "utf8");
 
@@ -73,7 +71,7 @@ try {
   assert.ok(data1.mcpServers["agenthub-memory"], "已成功注入条目");
   console.log("   ✓ 0 字节空配置文件注入测试通过");
 
-  // 测试场景 B：已有配置（模拟用户已配好的 API Server 等已有工具）
+
   const existingConfigFile = path.join(tmpDir, "existing_mcp.json");
   const initialContent = {
     mcpServers: {
@@ -97,7 +95,7 @@ try {
   assert.strictEqual(data2.mcpServers["agenthub-memory"].command, cmd.command);
   console.log("   ✓ 保持已有条目无损合并注入测试通过");
 
-  // 卸载测试：卸载 agenthub-memory 必须保留原有条目
+
   const uninjectRes = inject.uninjectJsonConfig(mockAdapterExisting);
   assert.ok(uninjectRes.ok, "卸载成功");
   const data3 = JSON.parse(fs.readFileSync(existingConfigFile, "utf8"));
@@ -105,7 +103,7 @@ try {
   assert.strictEqual(data3.mcpServers["agenthub-memory"], undefined, "agenthub-memory 条目必须已被干净清理");
   console.log("   ✓ 干净卸载且不损伤其他已有条目测试通过");
 
-  // 测试场景 C：GEMINI.md 指令受控块注入与卸载
+
   const ruleFile = path.join(tmpDir, "GEMINI.md");
   const originalRule = "# Global AI Rules\n\n- ALWAYS communicate in Simplified Chinese.\n";
   fs.writeFileSync(ruleFile, originalRule, "utf8");

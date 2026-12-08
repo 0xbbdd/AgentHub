@@ -8,10 +8,7 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 反代网关 · 配置页（右上「配置」按钮切换的模块页）：服务 / 请求与路由 / 额度监控 / 安全与数据 / 规则热加载
-     内容承接原反代网关「设置」页签；页面内的二级子板块 tab 在这里切换；
-     设置统一读写框架整体配置（config.json 的 proxy 段）；
-     端口/绑定地址属例外：保存后同进程 stop→listen 秒级重启监听 -->
+
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import * as api from "../../api/ipc";
@@ -22,9 +19,9 @@ import ProxyUpstreamDialog from "../ProxyUpstreamDialog.vue";
 import ConfigRemoteTargets from "./ConfigRemoteTargets.vue";
 
 const app = useAppStore();
-// 上游启闭弹窗（渠道级开关：关闭的渠道在反代网关全部页面动态隐藏，重新打开立即恢复）
+
 const upOpen = ref(false);
-// 页面内的二级子板块：服务与路由 / 监控与安全 / 规则文件 / 远程实例
+
 const tab = ref<"service" | "monitor" | "rules" | "remote">("service");
 const rules = ref<ProxyRuleFile[]>([]);
 const vault = ref<{ encrypted: boolean; driver: string; dataDir: string } | null>(null);
@@ -32,18 +29,18 @@ const saving = ref(false);
 const msg = ref("");
 const msgErr = ref(false);
 const running = ref(false);
-// 优先渠道候选 = 号池当前渠道（渠道后续扩充时自动跟进，不写死）
+
 const channels = ref<{ id: string; display: string }[]>([]);
-// 全局回退模型候选 = 合并模型目录
+
 const models = ref<ProxyModel[]>([]);
 
-/** 打开框架设置弹窗并落到「同步时间」页（周期类配置统一在那里改） */
+
 function gotoTiming() {
   app.settingsTab = "timing";
   app.settingsOpen = true;
 }
 
-/** 当前周期状态摘要（引导行里给用户看现状）：自动签到按渠道开，这里汇总已开启的渠道数 */
+
 const autoCheckinChannels = computed(() =>
   Object.values(app.config.proxy.checkinAutoRules || {}).filter((r) => r && r.enabled).length
 );
@@ -54,8 +51,6 @@ const proxyTimingSummary = computed(() =>
   ].join(" · "),
 );
 
-// 渠道降级时长：后端存毫秒，界面按秒编辑（免敲六个零）。
-// set 用 Number.isFinite 判数（|| 会把合法的 0 当 falsy 跳回默认），非法输入回默认再钳最小 10s
 const channelCooldownSec = computed({
   get: () => Math.round((Number(app.config.proxy.channelCooldownMs) || 120000) / 1000),
   set: (v: number) => {
@@ -80,15 +75,15 @@ async function refresh() {
     const st = await api.proxyStatus();
     running.value = st.running;
   } catch {
-    /* 浏览器预览走 mock */
+
   }
 }
 
-// 每次激活都重拉规则 / 保险库 / 运行状态（规则文件可能被外部改过）
+
 const active = computed(() => app.activeModule === "proxy" && app.activePage === "config");
 watch(active, (v) => { if (v) refresh(); }, { immediate: true });
 
-/** 保存：整体配置落盘；端口/绑定变化时重启监听，其余项热生效 */
+
 async function save() {
   if (saving.value) return;
   saving.value = true;
@@ -104,13 +99,10 @@ async function save() {
     app.config.proxy.rateLimitPerMin = Math.max(0, Math.round(Number(app.config.proxy.rateLimitPerMin) || 0));
     app.config.proxy.concurrency = Math.max(1, Math.round(Number(app.config.proxy.concurrency) || 1));
     app.config.proxy.channelFailoverMax = Math.min(10, Math.max(1, Math.round(Number(app.config.proxy.channelFailoverMax) || 3)));
-    // 判数用 Number.isFinite 而不是 ||：合法的 0（= 关闭预警）会被 || 当 falsy 跳回默认值
+
     const esd = Number(app.config.proxy.expiringSoonDays);
     app.config.proxy.expiringSoonDays = Math.min(3650, Math.max(0, Math.round(Number.isFinite(esd) ? esd : 1)));
-    // 保留期只认 1~3650：非正值（0 / 负数 / 空串 / 垃圾）一律兜底默认 90，与后端两处同一口径
-    // （setUsageRetention 忽略非法值保留现值、cleanupUsage 兜底 90）。刻意不把 0 钳成 1——
-    // 那等于静默把保留期改成一天，下次启动 GC 会把一天前的流水整批删掉；真要清空走统计页
-    // 那个带确认的「清理」按钮。空串得先掐掉再 Number：Number("") === 0 会被当成合法输入。
+
     const urd = Number(String(app.config.proxy.usageRetentionDays ?? "").trim() || NaN);
     app.config.proxy.usageRetentionDays = Number.isFinite(urd) && Math.round(urd) >= 1 ? Math.min(3650, Math.round(urd)) : 90;
     app.config.proxy.channelCooldownMs = Math.max(10000, Math.round(Number(app.config.proxy.channelCooldownMs) || 120000));
@@ -162,7 +154,7 @@ function openDataDir() {
       </div>
     </div>
 
-    <!-- 二级子板块 tab：页面内切换，不占横条菜单的位置 -->
+
     <div class="cfg-subtabs">
       <button class="cfg-subtab" :class="{ active: tab === 'service' }" @click="tab = 'service'"><i class="ph ph-gear-six"></i>服务与路由</button>
       <button class="cfg-subtab" :class="{ active: tab === 'monitor' }" @click="tab = 'monitor'"><i class="ph ph-chart-bar"></i>监控与安全</button>
@@ -309,7 +301,7 @@ function openDataDir() {
     <div class="grid-2">
       <div class="card">
         <div class="card-title">额度监控</div>
-        <!-- 周期类配置统一在「设置 · 同步时间」管理，这里只读状态并引导 -->
+
         <div class="set-row">
           <div class="set-info">
             <div class="set-name">自动刷新与定时签到</div>
@@ -383,7 +375,7 @@ function openDataDir() {
       </div>
     </div>
 
-    <!-- 上游启闭弹窗（渠道级开关）：关闭的渠道在反代网关全部页面动态隐藏，重新打开立即恢复 -->
+
     <ProxyUpstreamDialog :open="upOpen" @close="upOpen = false" />
   </div>
 </template>

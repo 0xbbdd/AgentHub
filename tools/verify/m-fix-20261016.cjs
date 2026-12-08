@@ -8,10 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-/**
- * 审查修复专项验证：scheduler 时间回拨不再全量写记账 / tasks 漏标不再静默消耗。
- * 用法：node tools/verify/m-fix-20261016.cjs
- */
+
 "use strict";
 
 const os = require("os");
@@ -42,7 +39,7 @@ try {
     getConfig: () => ({ "auto.enabled": true, "auto.tasks": {} }),
     emit: (e) => events.push(e),
   });
-  // 模拟回拨：_lastTickAt 设为未来，下一轮 now < _lastTickAt - 5min
+
   scheduler._lastTickAt = Date.now() + 10 * 60000;
   const before = {};
   for (const id of ["extract", "supersede", "distill", "consolidate", "profile", "cleanup", "health"]) {
@@ -60,8 +57,8 @@ try {
 
   console.log("\n[F2] 正常 tick 不误伤（回拨修复后任务仍可到期入队）");
   const queueBefore = scheduler.queue.length;
-  service.index.setMeta("mem_sched_extract", "0"); // 强制 extract 立即到期
-  await scheduler._tickInner(); // _tickInner 是 async：due 计算在首个 await 之后，必须 await
+  service.index.setMeta("mem_sched_extract", "0");
+  await scheduler._tickInner();
   check("到期任务入队", () => {
     assert.ok(scheduler.queue.length > queueBefore || service.index.getMeta("mem_sched_extract") !== "0");
   });
@@ -69,7 +66,7 @@ try {
   console.log("\n[F3] judgeL4 prompt 对字符串 tags 不抛 TypeError");
   const { DedupEngine } = require("../../electron/backend/memory/dedup.cjs");
   const dedup = new DedupEngine({ service, emit: () => {} });
-  // 直接验证 tags 处理的两种形态（与 dedup.cjs judgeL4 内联口径一致）
+
   const fmt = (tags) => `标签：${Array.isArray(tags) ? tags.join(",") : String(tags || "")}`;
   check("字符串 tags 正常渲染", () => {
     assert.strictEqual(fmt("索引,性能"), "标签：索引,性能");

@@ -8,20 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · 商汤小浣熊桌面客户端本机环境探测（进程检测 / 关闭 / 启动 / 安装定位）
-//
-// 为什么切号前必须关客户端：桌面端与 box-agent ACP 运行时各自在内存里持有一份登录态，
-// 运行期间会刷新并把它回写进 ~/.box-agent/config/auth.json（raccoonAuth.cjs 文件头：
-// 两侧内存态不同步就是"实测掉登录根因"）。不关进程直接切号，客户端一退出/一刷新
-// 就把刚写入的新账号覆盖回旧账号 —— 表现为"退出登录影响了切号结果"。
-//
-// 探测口径（保守：宁误报不漏报。漏报=静默覆盖登录态，误报=多一次确认框，代价不对称）：
-//   ① box-agent-acp.exe：ASCII 进程名，tasklist 无编码风险
-//   ② 商汤小浣熊.exe：中文进程名，Node→cmd→tasklist 走 Unicode 命令行实测可用；
-//      命中判定只看输出里是否出现 ".exe"（未命中时 tasklist 输出中文提示，与编码无关）
-//   ③ Electron lockfile（%APPDATA%\office-raccoon\lockfile）内 PID 查活：客户端运行时存在、
-//      正常退出即删；三条线索取或，任一可用即可兜住其余场景（中文名/进程名变更）
-// 非 Windows 平台不做进程保护（小浣熊桌面端以 Windows 为主），相关函数安全降级。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -30,11 +17,11 @@ const { execSync } = require("node:child_process");
 const { roamingAppData, localAppData } = require("../platform-paths.cjs");
 const hostPlatform = require("../platform/index.cjs");
 
-/** 客户端进程：主进程 + 内嵌 ACP 运行时，两者运行期间都会回写 auth.json */
+
 const PROC_MAIN = "商汤小浣熊.exe";
 const PROC_ACP = "box-agent-acp.exe";
 
-/** Electron lockfile PID 查活（宽松解析：取首个 ≥2 位数字串；格式随 Electron 版本变，不依赖具体形状） */
+
 function lockfileAlive() {
   if (!hostPlatform.isWindows()) return false;
   try {
@@ -46,7 +33,7 @@ function lockfileAlive() {
   }
 }
 
-/** 客户端是否在运行（三线索取或；main=桌面主进程，acp=ACP 运行时，lock=lockfile） */
+
 function isRaccoonRunning() {
   const main = hostPlatform.process.isRunning(PROC_MAIN);
   const acp = hostPlatform.process.isRunning(PROC_ACP);
@@ -54,10 +41,8 @@ function isRaccoonRunning() {
   return { running: main || acp || lock, main, acp, lock };
 }
 
-/** 关闭全部相关进程并等待退出（默认 8s 超时；杀不掉返回 false，调用方中止切换）。
- *  等待只盯两个进程是否消失（lockfile 可能异常残留，不参与退出判定，避免 PID 复用误判拖死流程） */
 function killRaccoon(timeoutMs = 8000) {
-  // 主客户端与 ACP 运行时都必须退出；强制关闭避免内存态再次回写登录文件。
+
   return hostPlatform.process.killMany([PROC_MAIN, PROC_ACP], {
     force: true,
     tree: true,
@@ -65,7 +50,7 @@ function killRaccoon(timeoutMs = 8000) {
   });
 }
 
-/** 安装路径候选表 + 运行中进程反查（找不到返回空串，由调用方降级为"手动打开"提示） */
+
 function findRaccoonExe() {
   if (!hostPlatform.isWindows()) return "";
   const localData = localAppData();
@@ -84,7 +69,7 @@ function findRaccoonExe() {
   ];
   const installed = hostPlatform.process.findExecutable(dirs.map((dir) => path.join(dir, PROC_MAIN)));
   if (installed) return installed;
-  // 运行中进程反查：ACP 等子进程路径含 <install>\resources\ → 上溯出安装根再拼主程序名
+
   try {
     const out = execSync(
       'powershell -NoProfile -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like \'*raccoon-ai*\' } | Select-Object -ExpandProperty Path"',
@@ -97,13 +82,13 @@ function findRaccoonExe() {
       const cand = m ? path.join(m[1], PROC_MAIN) : p;
       try {
         if (fs.existsSync(cand) && /\.exe$/i.test(cand) && !/uninstall|box-agent/i.test(cand)) return cand;
-      } catch { /* 下一个 */ }
+      } catch {   }
     }
-  } catch { /* 反查失败按未找到处理 */ }
+  } catch {   }
   return "";
 }
 
-/** 启动客户端（分离进程，不阻塞；失败如实返回，不影响已完成的切号） */
+
 function launchRaccoon(exe) {
   const file = exe || findRaccoonExe();
   if (!file) return { ok: false, message: "未找到小浣熊可执行文件，请手动打开客户端" };

@@ -8,16 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 轻量模式自测：窗口三态决策 + 窗口状态持久化/越界收敛
-//
-// 覆盖两个纯逻辑模块（不 require electron，故可在裸 node 下跑）：
-//   electron/backend/window-mode.cjs   —— decideCloseAction / lightweightToggleState
-//   electron/backend/window-state.cjs  —— clampBounds / pickState / save+load 往返
-//
-// 这两个模块的价值恰恰在于「决策表容易写错、越界逻辑容易漏」，
-// 所以本自测把真值表逐行钉死：改坏任何一格都会红。
-//
-// 用法：node tools/window-mode-selftest.cjs
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -45,7 +36,7 @@ function eq(actual, expected, label) {
 
 console.log("\n  轻量模式自测");
 
-// ─────────────── 一、关窗决策真值表 ───────────────
+
 console.log("\n  [1] decideCloseAction 真值表");
 
 T("S1 quitting=true 一律放行真退出（哪怕开着托盘常驻+轻量）", () => {
@@ -72,11 +63,11 @@ T("S4b 托盘创建失败 → quit（不得留下无入口后台进程）", () =
 });
 
 T("S5 缺字段/畸形输入不炸，且按最保守语义回落", () => {
-  // 全空：minimizeToTray 非 true → destroy（保守：宁可释放也不悄悄改成常驻）
+
   eq(mode.decideCloseAction({}), "destroy");
   eq(mode.decideCloseAction(), "destroy");
   eq(mode.decideCloseAction(null), "destroy");
-  // 只有字符串 "true" 不算 true（配置来自 JSON，必须严格判等）
+
   eq(mode.decideCloseAction({ minimizeToTray: "true", lightweightMode: "true" }), "destroy");
 });
 
@@ -106,7 +97,7 @@ T("S8 ACTIONS 常量与决策返回值闭合（防新增动作忘了登记）", 
   for (const a of all) if (!mode.ACTIONS.includes(a)) throw new Error("决策返回了未登记的动作：" + a);
 });
 
-// ─────────────── 二、窗口状态持久化 ───────────────
+
 console.log("\n  [2] window-state 往返与清洗");
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "ah-wstate-"));
@@ -119,11 +110,11 @@ T("S9 save/load 往返：尺寸+位置+最大化原样回来", () => {
 
 T("S10 状态文件损坏/不存在 → 返回空对象，绝不抛错（否则启动即崩）", () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "ah-wstate-bad-"));
-  eq(wstate.load(d), {});                                   // 不存在
+  eq(wstate.load(d), {});
   fs.writeFileSync(wstate.statePath(d), "{ 这不是 JSON", "utf8");
-  eq(wstate.load(d), {});                                   // 截断的 JSON
+  eq(wstate.load(d), {});
   fs.writeFileSync(wstate.statePath(d), "[1,2,3]", "utf8");
-  eq(wstate.load(d), {});                                   // 是数组不是对象
+  eq(wstate.load(d), {});
   fs.writeFileSync(wstate.statePath(d), "null", "utf8");
   eq(wstate.load(d), {});
 });
@@ -140,17 +131,17 @@ T("S11 pickState 只收白名单字段，挡住外部塞进来的任意键", () 
 T("S12 pickState 遇到畸形 bounds 时逐项丢弃（不写半个坏状态进盘）", () => {
   eq(wstate.pickState({ bounds: { width: "宽", height: null } }), {});
   eq(wstate.pickState({ bounds: null }), {});
-  eq(wstate.pickState({ maximized: "true" }), {});                   // 字符串不算
-  eq(wstate.pickState({ bounds: { width: 1280, height: 820 } }), { bounds: { width: 1280, height: 820 } }); // 无 x/y 合法
+  eq(wstate.pickState({ maximized: "true" }), {});
+  eq(wstate.pickState({ bounds: { width: 1280, height: 820 } }), { bounds: { width: 1280, height: 820 } });
 });
 
-// ─────────────── 三、越界收敛（显示器拔掉/换分辨率） ───────────────
+
 console.log("\n  [3] clampBounds 越界收敛");
 
 const D1 = [{ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }];
 const D2 = [
   { workArea: { x: 0, y: 0, width: 1920, height: 1040 } },
-  { workArea: { x: 1920, y: 0, width: 1920, height: 1040 } },   // 第二块屏
+  { workArea: { x: 1920, y: 0, width: 1920, height: 1040 } },
 ];
 
 T("S13 正常坐标原样保留，不误调整", () => {
@@ -167,7 +158,7 @@ T("S15 显示器被拔掉（坐标落在已不存在的屏）→ 拉回主屏且
   const r = wstate.clampBounds({ x: 2100, y: 100, width: 1280, height: 820 }, D1, { width: 1280, height: 820 });
   eq(r.adjusted, true);
   eq(r.reason, "offscreen");
-  // 整窗必须落在主屏工作区内
+
   if (r.x < 0 || r.y < 0 || r.x + r.width > 1920 || r.y + r.height > 1040) {
     throw new Error("拉回后仍越界：" + JSON.stringify(r));
   }
@@ -227,10 +218,6 @@ T("S21 畸形输入（NaN/字符串/缺省）一律不抛错，且结果始终�
 
 fs.rmSync(TMP, { recursive: true, force: true });
 
-// ─────────────── 三、main.cjs 接线守卫（源码级）───────────────
-// 为什么需要：轻量模式会**销毁窗口**，用户下次唤回必然走 createWindow() 重建。
-// 若窗口画布底色写死深色，浅色主题下重建就会先铺黑底再被首帧覆盖 → **闪黑** ✗。
-// 决策逻辑再对，接线被改回去也白修，故把这一点钉死。
 console.log("\n  [3] main.cjs 接线守卫");
 const mainSrc = fs.readFileSync(path.join(ROOT, "electron", "main.cjs"), "utf8");
 

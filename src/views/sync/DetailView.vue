@@ -22,11 +22,11 @@ const app = useSyncStore();
 const framework = useAppStore();
 const active = computed(() => framework.activeModule === "sync" && framework.activePage === "detail");
 
-// 费用列/抽屉的货币符号跟随计费显示币种
+
 const currency = computed(() => app.config.billing?.displayCurrency || "CNY");
 
 const filter = reactive({
-  from: "", // "YYYY-MM-DD"，空为不限
+  from: "",
   to: "",
   model: null as string | null,
   provider: null as string | null,
@@ -52,7 +52,7 @@ const statusText: Record<string, { label: string; cls: string }> = {
   cancelled: { label: "已取消", cls: "warn" },
 };
 
-/** 日期字符串 → 当日毫秒区间（本地时区），空为 null */
+
 function rangeToMs() {
   return {
     from: filter.from ? new Date(`${filter.from}T00:00:00`).getTime() : null,
@@ -60,7 +60,7 @@ function rangeToMs() {
   };
 }
 
-/** 当前筛选 → 导出条件（与列表查询同一套语义） */
+
 function exportFilter() {
   const { from, to } = rangeToMs();
   return { from, to, deviceId: filter.device, source: app.querySource, model: filter.model, provider: filter.provider, status: filter.status };
@@ -77,8 +77,8 @@ async function load() {
 }
 
 async function loadOptions() {
-  // 模型 / 供应商下拉从真实数据动态生成，避免硬编码漏项；失败保留旧选项。
-  // 走轻量维度接口（原为拿选项跑两次全表 getAggregate，切源时要多等约 300ms）
+
+
   try {
     const [models, providers] = await Promise.all([
       api.getDimensions("model", app.querySource),
@@ -87,7 +87,7 @@ async function loadOptions() {
     modelOptions.value = models;
     providerOptions.value = providers;
   } catch {
-    /* 下拉选项加载失败不阻断列表使用 */
+
   }
 }
 
@@ -95,7 +95,7 @@ onMounted(() => {
   if (!active.value) return;
   load();
   loadOptions();
-  // 设备下拉不依赖总览页是否加载过（源未启用/总览失败时也能筛选设备）
+
   usage.refreshDevices();
 });
 
@@ -125,7 +125,7 @@ watch(() => app.totalMode, () => {
   loadOptions();
 });
 
-// 同步结束后自动刷新列表与下拉选项（页面用 v-show 常驻，需手动触发）
+
 watch(() => app.sync.running, (now, prev) => {
   if (prev && !now && active.value) {
     load();
@@ -134,7 +134,7 @@ watch(() => app.sync.running, (now, prev) => {
   }
 });
 
-// 在计费规则页改价/导入或切换数据源后切回明细时刷新（同时校验模块与页签）
+
 watch(active, (on) => {
   if (on) {
     load();
@@ -186,7 +186,7 @@ function openRecord(r: UsageRecord) {
     { k: "缓存命中", v: formatToken(r.cacheReadTokens) },
     { k: "缓存写入", v: formatToken(r.cacheCreationTokens) },
     { k: "额度 credits", v: r.credits != null ? r.credits.toFixed(2) : "—" },
-    // 费用按记录发生时刻的价格版本计算；原生为该模型计费币种金额
+
     ...(billingOn ? [
       { k: "费用", v: r.priced ? formatCost(r.costDisplay, 6, currency.value) : "未配置价格" },
       { k: "费用（原生币种）", v: r.priced ? `${(r.costNative ?? 0).toFixed(6)} ${r.costCurrency || ""}` : "—" },
@@ -303,8 +303,6 @@ const totalPages = () => Math.max(1, Math.ceil(usage.recordsTotal / pageSize));
       </div>
     </div>
 
-    <!-- 用量明细详情弹窗：外壳与左下角「设置」弹窗同一条全局 .el-dialog 玻璃配方，
-         头部同款标题+副标题结构；kv 行样式自带（sync.css 的 .kv 限定 .sync-scope 内，teleport 后命不中） -->
     <el-dialog v-model="detailShow" width="560px" align-center append-to-body>
       <template #header>
         <div>
@@ -323,7 +321,7 @@ const totalPages = () => Math.max(1, Math.ceil(usage.recordsTotal / pageSize));
 </template>
 
 <style scoped>
-/* 筛选栏固定在页面顶部：滚动只发生在下方表格区，筛选操作始终可及 */
+
 .detail-bar {
   position: sticky;
   top: 0;
@@ -336,17 +334,13 @@ const totalPages = () => Math.max(1, Math.ceil(usage.recordsTotal / pageSize));
   box-shadow: none;
 }
 
-/* 明细列表去掉内部行分隔线：行距与 hover 底色承担区分 */
+
 .table-bare tbody td {
   border-bottom: none;
   padding-top: 13px;
   padding-bottom: 13px;
 }
 
-/* 筛选区的 el 控件：宽度和高度对齐原 f-select/f-input（34px），不抢布局节奏
-   注意：el-date-picker/el-select 模板根是 tooltip 包裹的多节点结构，组件 scoped 的
-   data-v 透传不到 .el-date-editor/.el-select 根上，直接 .f-date{width} 命不中（默认 220px），
-   必须借 .filters 后代 :deep 穿透 */
 .filters :deep(.f-date),
 .filters :deep(.f-el-select) {
   width: 150px;
@@ -356,8 +350,8 @@ const totalPages = () => Math.max(1, Math.ceil(usage.recordsTotal / pageSize));
   min-height: 34px;
   font-size: 13px;
 }
-/* ===== 详情弹窗内部（外壳玻璃面/关闭钮/弹出动画来自 element.css 全局 .el-dialog 规则） ===== */
-/* 头部：与 SettingsDialog 的 sd-title/sd-sub 同一声明 */
+
+
 .sd-title {
   font-size: 15px;
   font-weight: 700;
@@ -371,7 +365,7 @@ const totalPages = () => Math.max(1, Math.ceil(usage.recordsTotal / pageSize));
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* kv 键值行：对齐 sync.css 的 .kv 排版节奏；首行免线（头部已有分隔线） */
+
 .dlg-kv {
   display: flex;
   justify-content: space-between;

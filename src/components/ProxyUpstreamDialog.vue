@@ -8,18 +8,14 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 上游启闭弹窗（渠道级开关）：各渠道图标 + 名称 + 启用开关
-     开关 = 该渠道在反代网关中是否启用与可见：关闭后反代网关全部页面动态隐藏该渠道
-     （卡片/下拉/调用等一律不存在），重新打开立即恢复。
-     数据走 proxy_channel_list（全量含已关闭渠道，带 enabled）；
-     切换走 proxy_channel_toggle（后端写 proxy.channelEnabled + 广播 status 事件，各页面事件刷新即动态显隐） -->
+
 <script setup lang="ts">
 import { ref, watch } from "vue";
 import * as api from "../api/ipc";
 import type { ProxyChannelView } from "../types";
 import { channelName } from "../views/proxy/format";
-// 渠道图标与首字母徽章统一从 channelIcons 取：号池页顶部切换条也用同一份，
-// 免得两处各存一张映射表、新渠道只补了一边
+
+
 import { CHANNEL_ICONS, channelInitial as initial } from "../views/proxy/channelIcons";
 
 const props = defineProps<{ open: boolean }>();
@@ -50,8 +46,6 @@ watch(
   { immediate: true }
 );
 
-/** 切换即生效：后端写配置 + 广播事件，各页面重新拉取即动态显隐；
- *  失败回滚开关并报错（乐观更新只做本地一瞬，以 IPC 返回为准） */
 async function toggle(row: ProxyChannelView, next: boolean) {
   if (busyId.value) return;
   busyId.value = row.id;
@@ -77,7 +71,7 @@ async function toggle(row: ProxyChannelView, next: boolean) {
   <Teleport to="body">
     <div v-if="open" class="p-mask" @click.self="emit('close')">
       <div class="p-dlg glass up-dlg" role="dialog" aria-modal="true" aria-label="上游启闭">
-        <!-- 头部：图标 + 标题 + 问号说明 + 关闭 -->
+
         <header class="up-head">
           <span class="up-head-icon"><i class="ph ph-plugs-connected"></i></span>
           <div class="up-head-text">
@@ -100,7 +94,7 @@ async function toggle(row: ProxyChannelView, next: boolean) {
 
         <div v-if="err" class="up-err">{{ err }}</div>
 
-        <!-- 渠道列表：图标 + 名称 + 启用开关 -->
+
         <div class="up-list">
           <div v-if="loading && !rows.length" class="up-empty">加载中…</div>
           <div v-else-if="!rows.length" class="up-empty">暂无渠道</div>
@@ -122,7 +116,7 @@ async function toggle(row: ProxyChannelView, next: boolean) {
               @click="toggle(row, row.enabled === false)"
             ></button>
           </div>
-          <!-- 占位卡：提示后续新渠道会出现在这里（不参与交互） -->
+
           <div v-if="rows.length" class="up-row up-more">
             <span class="up-more-icon"><i class="ph ph-plus"></i></span>
             <div class="up-info">
@@ -145,7 +139,7 @@ async function toggle(row: ProxyChannelView, next: boolean) {
 .up-dlg {
   width: 580px;
 }
-/* 头部：图标 + 标题 + 关闭（与号池页 add-dlg 同构） */
+
 .up-head {
   display: flex;
   align-items: flex-start;
@@ -175,7 +169,7 @@ async function toggle(row: ProxyChannelView, next: boolean) {
   align-items: center;
   gap: 6px;
 }
-/* 问号小图标：悬停出操作说明（弹层走全局 .qa-tip 玻璃样式） */
+
 .up-qa {
   font-size: 12px;
   color: var(--text-3);
@@ -220,7 +214,7 @@ async function toggle(row: ProxyChannelView, next: boolean) {
   font-size: 11px;
 }
 
-/* 渠道列表：两列卡片网格（minmax(0,1fr) 防长渠道名把列撑破溢出） */
+
 .up-list {
   margin-top: 12px;
   display: grid;
@@ -253,12 +247,12 @@ async function toggle(row: ProxyChannelView, next: boolean) {
 :root[data-theme="light"] .up-row {
   background: rgba(15, 23, 42, 0.04);
 }
-/* 占位卡：虚线弱化态，与渠道卡同构但不可交互 */
+
 .up-more {
   border-style: dashed;
   background: transparent;
 }
-/* 亮色下 :root[data-theme] .up-row 特异性更高，须同特异性覆盖回透明 */
+
 :root[data-theme="light"] .up-more {
   background: transparent;
 }
@@ -293,7 +287,7 @@ async function toggle(row: ProxyChannelView, next: boolean) {
   object-fit: contain;
   display: block;
 }
-/* 关闭的渠道图标弱化置灰 */
+
 .up-icon.off {
   filter: grayscale(1);
   opacity: 0.45;
@@ -327,7 +321,7 @@ async function toggle(row: ProxyChannelView, next: boolean) {
   flex: none;
 }
 
-/* 底部：计数摘要 + 完成 */
+
 .up-foot {
   display: flex;
   align-items: center;

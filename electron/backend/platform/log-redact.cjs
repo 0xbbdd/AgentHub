@@ -1,7 +1,4 @@
-/**
- * 崩溃/诊断日志脱敏。所有进入 crash.log 的字符串都必须先经过这里，
- * 覆盖 Authorization/Bearer、JWT、常见 token/secret/password/cookie/session 键值对和常见 API Key 形态。
- */
+
 "use strict";
 
 const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\b/g;

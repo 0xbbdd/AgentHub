@@ -9,15 +9,7 @@
   ============================================================
 -->
 <script setup lang="ts">
-// 反代网关 · 网络代理（「网络代理」页签）：出网出口池。
-//
-// 网关向上游的每一次请求都从 adapters.cjs 的 netproxy.fetchThrough 出去，本页维护的
-// 就是它取用的那份出口集合：
-//   · 出口（条目）：命名 + 协议（http / socks5）+ 主机端口 + 可选账号密码，可单独启停；
-//   · 出口策略：直连（默认）/ 固定一条 / 轮询启用条目；
-//   · 测试：连一次测试网址，回「通不通 + 状态码 + 出口 IP + 耗时」，结果落进条目
-//     （重启 / 换页回来还看得到上次测出来是什么，但它只是历史事实，不参与选路）。
-// 存储与校验都在后端 netproxy.cjs（proxyDir/netproxy.json，密码走加密信封）。
+
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useAppStore } from "../../stores/app";
 import * as api from "../../api/ipc";
@@ -56,7 +48,7 @@ async function load() {
     data.value = r;
     mode.value = r?.mode || "off";
     fixedId.value = r?.fixedId || "";
-    // 已删除的条目不再留在选择集里
+
     const alive = new Set((r?.items || []).map((i) => i.id));
     selectedIds.value = new Set([...selectedIds.value].filter((id) => alive.has(id)));
   } catch (e) {
@@ -67,7 +59,7 @@ async function load() {
 }
 
 onMounted(load);
-// v-show 常驻页：切回本页时刷新（出口可能在另一台设备 / 容器里改过）
+
 watch(
   () => app.activeModule === "proxy" && app.activePage === "netproxy",
   (on) => { if (on) load(); }
@@ -79,7 +71,7 @@ function flashStrategy(ok: boolean, text: string) {
   strategyMsgTimer = window.setTimeout(() => { strategyMsg.value = null; }, 6000);
 }
 
-/** 策略与设置：改完立刻落盘，下一次上游请求就按新策略走（不必重启网关） */
+
 async function saveStrategy() {
   if (strategyBusy.value) return;
   if (mode.value === "fixed" && !fixedId.value) {
@@ -96,7 +88,7 @@ async function saveStrategy() {
     flashStrategy(true, "已保存，立即生效");
   } catch (e) {
     flashStrategy(false, String((e as Error).message || e));
-    // 保存失败时把控件退回后端实际状态，避免「界面显示轮询、实际还在直连」
+
     rollbackStrategy();
   } finally {
     strategyBusy.value = false;
@@ -108,7 +100,7 @@ function rollbackStrategy() {
   fixedId.value = data.value?.fixedId || "";
 }
 
-/** 切到「固定出口」时若还没指定，自动选第一条启用的（少一次手点，也避免保存被后端挡回） */
+
 function onModeChange(next: string | number | boolean | undefined) {
   const m = String(next) as ProxyNetProxyMode;
   mode.value = m;
@@ -155,7 +147,7 @@ async function toggleItem(item: ProxyNetProxyItem, next: boolean) {
   }
 }
 
-/** 单条测试：结果直接写回条目（后端也落盘，别处打开能看到） */
+
 async function testItem(item: ProxyNetProxyItem) {
   if (testing[item.id]) return;
   testing[item.id] = true;
@@ -170,7 +162,7 @@ async function testItem(item: ProxyNetProxyItem) {
   }
 }
 
-/** 批量测试：并发 3 条（代理服务多半有并发限制，一次全推容易互相拖慢） */
+
 async function batchTest() {
   if (batchTesting.value) return;
   const targets = items.value.filter((i) => selectedIds.value.has(i.id));
@@ -212,7 +204,7 @@ async function batchDelete() {
   }
 }
 
-/** 单条删除：文案与批量删除分开写（「删 1 条」不该套用「选中的 N 条」的说法） */
+
 async function deleteItem(item: ProxyNetProxyItem) {
   if (!window.confirm(`确定删除出口「${item.name}」吗？\n\n${item.protocol}://${item.host}:${item.port}\n\n删除后引用它的「固定出口」策略会回落直连。`)) return;
   try {
@@ -223,8 +215,6 @@ async function deleteItem(item: ProxyNetProxyItem) {
     err.value = String((e as Error).message || e);
   }
 }
-
-// ===== 出口表单（新增 / 编辑）=====
 
 const formOpen = ref(false);
 const editingId = ref("");
@@ -271,7 +261,7 @@ function openEdit(item: ProxyNetProxyItem) {
   formOpen.value = true;
 }
 
-/** 表单 → 提交载荷；明显写错的先在本地挡住（后端还会再校一次，文案一致） */
+
 function draftPayload() {
   const name = form.name.trim();
   if (!name) return { error: "请填写代理名称" } as const;
@@ -294,7 +284,7 @@ function draftPayload() {
   } as const;
 }
 
-/** 未保存也能测：先确认能通，再决定要不要存 */
+
 async function testDraft() {
   if (formTesting.value) return;
   const draft = draftPayload();
@@ -338,8 +328,6 @@ async function saveForm() {
     formBusy.value = false;
   }
 }
-
-// ===== 代理设置（测试网址 / 超时）=====
 
 const settingsOpen = ref(false);
 const settingsBusy = ref(false);
@@ -402,7 +390,7 @@ const MODE_LABEL: Record<ProxyNetProxyMode, string> = { off: "直连", fixed: "�
     <div class="page-body">
       <div v-if="err" class="card err-card"><div class="s-desc" style="color: var(--err)">{{ err }}</div></div>
 
-      <!-- 出口策略：改完立即落盘，下一次上游请求就按新策略走 -->
+
       <div class="card strategy-card">
         <div class="strategy-row">
           <div class="s-left">
@@ -435,7 +423,7 @@ const MODE_LABEL: Record<ProxyNetProxyMode, string> = { off: "直连", fixed: "�
         </div>
       </div>
 
-      <!-- 工具条：多选后原地换成批量条，表格不因多出一条状态带而整体下移 -->
+
       <div class="toolbar">
         <template v-if="selectedCount">
           <span class="batch-info">已选 {{ selectedCount }} 条</span>
@@ -520,7 +508,7 @@ const MODE_LABEL: Record<ProxyNetProxyMode, string> = { off: "直连", fixed: "�
       </div>
     </div>
 
-    <!-- 新增 / 编辑出口 -->
+
     <Teleport to="body">
       <div v-if="formOpen" class="p-mask" @click.self="!formBusy && (formOpen = false)">
         <div class="p-dlg np-dlg" role="dialog" aria-modal="true" :aria-label="editingId ? '编辑出口' : '新增出口'">
@@ -591,7 +579,7 @@ const MODE_LABEL: Record<ProxyNetProxyMode, string> = { off: "直连", fixed: "�
       </div>
     </Teleport>
 
-    <!-- 代理设置 -->
+
     <Teleport to="body">
       <div v-if="settingsOpen" class="p-mask" @click.self="!settingsBusy && (settingsOpen = false)">
         <div class="p-dlg np-dlg" role="dialog" aria-modal="true" aria-label="代理设置">
@@ -626,7 +614,7 @@ const MODE_LABEL: Record<ProxyNetProxyMode, string> = { off: "直连", fixed: "�
 </template>
 
 <style scoped>
-/* 策略卡：与设置页的 .switch-row 同一套「左说明 + 右控件」版式 */
+
 .strategy-card {
   padding: 6px 18px;
 }
@@ -652,7 +640,7 @@ const MODE_LABEL: Record<ProxyNetProxyMode, string> = { off: "直连", fixed: "�
   width: 220px;
 }
 
-/* 工具条：批量条与说明共用一个槽位 */
+
 .toolbar {
   display: flex;
   align-items: center;
@@ -733,7 +721,7 @@ const MODE_LABEL: Record<ProxyNetProxyMode, string> = { off: "直连", fixed: "�
   padding: 26px 0;
 }
 
-/* 弹窗表单 */
+
 .np-dlg {
   width: 560px;
 }

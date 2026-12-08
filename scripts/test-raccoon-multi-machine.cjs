@@ -8,16 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 小浣熊「多机共用一套凭据」自测：刷新被服务端拒 → 先拉远端取新凭据再判死；刷新成功回传。
-// 运行：node scripts/test-raccoon-multi-machine.cjs
-// 全程离线：fetch 与 WebDAV 传输层都打桩，只碰 AGENTHUB_DATA_DIR 指向的临时目录。
-//
-// 缺陷回顾（本文件逐条钉死，改动前必红）：
-//   ① refresh_token 单副本、用后轮换作废 ⇒ 另一台机器同步过去的那份早晚作废，
-//      刷新必吃 401/200822。原实现只重读**本机** auth.json（跨机取不到）⇒ 直接判 expired
-//      ⇒ 号池标「需重新登录」；
-//   ② 刷新成功后对端手里的 refresh 立刻作废，而回传要等到下一轮定时同步（小时级）
-//      ⇒ 这段时间对端一用就掉登录。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
@@ -27,10 +18,10 @@ const assert = require("node:assert");
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "ah-raccoon-mm-"));
 process.env.AGENTHUB_DATA_DIR = path.join(TMP, "data");
 process.env.APPDATA = path.join(TMP, "appdata");
-// raccoonAuth 读的是 ~/.box-agent/config/auth.json：把家目录也钉进沙箱，绝不碰真实登录文件
+
 process.env.USERPROFILE = path.join(TMP, "home");
 process.env.HOME = process.env.USERPROFILE;
-process.env.AGENTHUB_POOL_PUSH_DEBOUNCE_MS = "40"; // 去抖窗口缩到 40ms，自测不必等 60s
+process.env.AGENTHUB_POOL_PUSH_DEBOUNCE_MS = "40";
 fs.mkdirSync(process.env.AGENTHUB_DATA_DIR, { recursive: true });
 fs.mkdirSync(process.env.APPDATA, { recursive: true });
 fs.mkdirSync(process.env.USERPROFILE, { recursive: true });
@@ -50,16 +41,16 @@ function ok(cond, name, extra) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = Date.now();
-const PASS = "agenthub-selftest-pass"; // ≥8 位，避开弱口令告警
-const DEV_B = "bbbbbbbb"; // 远端设备 id（本机是 aaaaaaaa）
+const PASS = "agenthub-selftest-pass";
+const DEV_B = "bbbbbbbb";
 
-/** 造一枚假 JWT：只求 payload.exp 可解（util.jwtDecode 不验签） */
+
 function jwt(expMs, sid) {
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
   return `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ exp: Math.floor(expMs / 1000), ...(sid ? { sid } : {}) })}.sig`;
 }
 
-// ===== 打桩：配置（WebDAV 已配好）+ WebDAV 传输层（内存远端） =====
+
 config.moduleWebdav = () => ({ endpoint: "https://dav.example.com", username: "u", password: PASS, passphrase: PASS, root: "/agenthub-proxy" });
 const realLoadConfig = config.loadConfig.bind(config);
 config.loadConfig = () => {
@@ -88,16 +79,16 @@ webdav.setActiveSignal = () => {};
 webdav.isNetworkError = () => false;
 webdav.describeFailure = (_t, e) => String((e && e.message) || e);
 
-// ===== 打桩：上游 fetch =====
+
 let fetchCalls = [];
-let refreshRoutes = []; // [{ expectRefresh, status, body }]
+let refreshRoutes = [];
 function installFetch() {
   fetchCalls = [];
   global.fetch = async (url, opts) => {
     const u = String(url);
     const body = opts && opts.body ? String(opts.body) : "";
     let sent = "";
-    try { sent = JSON.parse(body).refresh_token || ""; } catch { /* 非刷新请求 */ }
+    try { sent = JSON.parse(body).refresh_token || ""; } catch {   }
     fetchCalls.push({ url: u, sent });
     for (const r of refreshRoutes) {
       if (r.urlPart && !u.includes(r.urlPart)) continue;
@@ -108,13 +99,13 @@ function installFetch() {
   };
 }
 
-/** 把「另一台设备」的号池归档放进内存远端 */
+
 function putRemoteArchive(accounts, devId = DEV_B) {
   const snap = { format: "agenthub-proxy-pool@1", deviceId: devId, deviceName: "另一台", exportedAt: now, channel: "", accounts };
   remote.files.set(`${devId}.zip`, poolsync.encodeArchive(snap, PASS));
 }
 
-/** 造一个真实账号行（走 store，拿到的是 row：与适配器实际收到的形状一致） */
+
 function seedAccount({ uid, token, refreshToken }) {
   const id = store.addAccount({ channel: "raccoon", uid, name: "小浣熊 " + uid, token, refreshToken, source: "oauth", expiresAt: 0, meta: { deviceId: "d-" + uid } });
   return store.getAccount(id);
@@ -135,12 +126,12 @@ const remoteRow = (o) => ({
   const ad = adapters.get("raccoon");
   ok(!!ad, "拿到 raccoon 适配器");
 
-  // ===== ① 401 后从远端号池取到新 refresh ⇒ 刷新成功（旧实现直接判 expired） =====
+
   console.log("\n[1] 刷新被拒 → 拉远端取新凭据 → 重试成功");
   {
     const UID = "1001";
     const row = seedAccount({ uid: UID, token: jwt(now - 60000), refreshToken: "rt-old" });
-    // 本机这份是 2 小时前刷出来的（真实场景：本机刷完、对端之后又刷了一次并轮换）
+
     store.updateAccount(row.id, { token: jwt(now - 60000), refreshToken: "rt-old", tokenAt: now - 7200000 });
     putRemoteArchive([remoteRow({ uid: UID, token: jwt(now - 60000), refreshToken: "rt-rotated", tokenAt: now - 1000, tokenExp: now - 60000 })]);
     installFetch();
@@ -159,7 +150,7 @@ const remoteRow = (o) => ({
     ok(sentSeq[0] === "rt-old" && sentSeq[1] === "rt-rotated", "先用旧值试、再拿远端新值重试（顺序钉死）", sentSeq.join("→"));
   }
 
-  // ===== ② 远端 refresh 与手里相同但 access 还活着 ⇒ 直接采用，不重复刷新 =====
+
   console.log("\n[2] 远端没换 refresh 但 access 仍在线 → 直接采用（省一次轮换）");
   {
     const UID = "1002";
@@ -179,7 +170,7 @@ const remoteRow = (o) => ({
     ok(fetchCalls.filter((c) => c.url.includes("/auth/v1/refresh")).length === 1, "只朝刷新端点发过一次请求（不再多刷一次把对端作废）");
   }
 
-  // ===== ③ 三条兜底全不成立 ⇒ 才判 expired，且文案说明「已尝试拉取」 =====
+
   console.log("\n[3] 兜底全不成立 → 判失效，文案分流");
   {
     const UID = "1003";
@@ -196,13 +187,13 @@ const remoteRow = (o) => ({
     ok(String(r.message).includes("已从其他设备拉取过"), "文案说明已尝试跨机取新凭据", r.message);
   }
 
-  // ===== ④ WebDAV 不可用时不阻断：照旧判失效，但不会卡住，且不谎报「已尝试拉取」 =====
+
   console.log("\n[4] WebDAV 未配置 → 不阻断刷新链路");
   {
     const UID = "1004";
     const row = seedAccount({ uid: UID, token: jwt(now - 60000), refreshToken: "rt-x" });
     const realModuleWebdav = config.moduleWebdav;
-    config.moduleWebdav = () => null; // 未配置
+    config.moduleWebdav = () => null;
     installFetch();
     refreshRoutes = [
       { urlPart: "/auth/v1/refresh", status: 401, body: { code: 401 } },
@@ -216,12 +207,12 @@ const remoteRow = (o) => ({
     ok(!String(r.message).includes("已从其他设备拉取过"), "没拉成就不说「已拉取」（文案不谎报动作）", r.message);
   }
 
-  // ===== ⑤ 刷新成功后去抖回传；且回传模式绝不碰墓碑与共享配置 =====
+
   console.log("\n[5] 刷新成功 → 去抖回传（uploadOnly）");
   {
     remote.puts = [];
     poolsync.pushSoon();
-    poolsync.pushSoon(); // 去抖：窗口内再来一次不发第二次
+    poolsync.pushSoon();
     poolsync.pushSoon();
     await sleep(300);
     const names = remote.puts.map((p) => p.name);
@@ -231,7 +222,7 @@ const remoteRow = (o) => ({
     ok(!names.some((n) => n.includes("shared-config")), "回传不动共享配置（模型映射/API Key 不该跟着刷号走）");
   }
 
-  // ===== ⑥ sid 变化留告警（被顶号可诊断），首次记录不告警 =====
+
   console.log("\n[6] sid 比对：换会话才告警");
   {
     const UID = "1006";
@@ -254,10 +245,6 @@ const remoteRow = (o) => ({
     ok(Number(st.token_at) > 0, "sid 告警不污染凭据时刻");
   }
 
-  // ===== ⑦ 拉取失败要把原异常交给 run 的分类器（取消态 / 网络文案都挂在它上面） =====
-  // 重构把拉取循环抽进 pullChannel 时最容易踩的坑：catch 里压成字符串 → AbortError 不再是
-  // AbortError（号池同步页「已取消」变成「失败」）、TypeError 不再是网络错误（可读文案退化成
-  // 裸的 "fetch failed"）。这里直接钉「分类器收到的就是原异常」。
   console.log("\n[7] 拉取失败的原异常不被压平（取消 / 网络错误）");
   {
     const realList = webdav.list;

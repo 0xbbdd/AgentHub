@@ -8,10 +8,7 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 左栏双卡片：上 = 品牌 + 四大模块切换；下 = 当前模块的总览概况
-     概况数据全部来自真实统计：skills 走轻量 IPC（skills_side_stats）、sync 走 usage store、
-     proxy 走号池/Keys/网关状态、memory 走记忆中枢统计 IPC；模块顺序自定义在「设置 · 通用」
-     版本 / 署名 / GitHub / 亮暗 / 设置入口统一收在最左下角 -->
+
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { ElMessageBox } from "element-plus";
@@ -35,14 +32,12 @@ const memStore = useMemoryStore();
 const usageApp = useSyncStore();
 const usage = useUsageStore();
 
-// 事件合流：poolsync/credits、memory 写入/索引等事件密集到达时，
-// 侧栏卡片的刷新被合并成有节制的几次，不再逐事件打 IPC（事件风暴 → IPC 风暴）
 const scheduleProxyRefresh = coalesceAsync(() => Promise.all([refreshProxyMeta(), refreshChannels()]), 800);
 const scheduleMemoryRefresh = coalesceAsync(refreshMemoryStats, 800);
 
-// 版本号从主进程取（浏览器预览时 mock 返回 0.1.0）
+
 const version = ref("v0.1.0");
-// 板块启用态（issue #91）：停用板块的统计 IPC 一律不打（后台已停，打了也没意义）
+
 function modOn(k: string) {
   const mods = app.config.modules as Partial<Record<string, { enabled: boolean }>> | undefined;
   const m = mods?.[k];
@@ -55,7 +50,7 @@ function refreshStatsForEnabled(only?: string) {
   if (want("memory") && modOn("memory")) refreshMemoryStats();
   if (want("sync") && modOn("sync")) ensureUsageSummary();
 }
-/** 侧栏 GitHub 入口：交由主进程 shell.openExternal 用默认浏览器打开仓库 */
+
 function openRepo() {
   api.openRepoPage().catch(() => {});
 }
@@ -64,13 +59,13 @@ onMounted(async () => {
   try {
     version.value = "v" + (await api.getAppVersion());
   } catch {
-    /* 取不到就用默认 */
+
   }
-  // 网关启停/号池同步都经 app:event 广播：侧栏卡片只订阅不轮询。
-  // 原来只在切模块时刷一次，本模块内点「启动服务」后卡片会一直停在「网关未启动」
+
+
   offProxyEvent = api.onUpdateEvent((e) => {
     const p = e as { event?: string; type?: string; module?: string; enabled?: boolean };
-    // 板块开关切换（issue #91）：启用时补一轮该板块统计，停用时不动（卡片由置灰态呈现）
+
     if (p.event === "module-toggled") {
       if (p.enabled) refreshStatsForEnabled(p.module);
       return;
@@ -79,7 +74,7 @@ onMounted(async () => {
       scheduleProxyRefresh();
       return;
     }
-    // 记忆中枢：写入 / 索引 / 桥状态变化时刷新侧栏卡片（实时条数）
+
     if (p.event === "memory") scheduleMemoryRefresh();
   });
 });
@@ -91,7 +86,7 @@ onUnmounted(() => {
   scheduleProxyRefresh.cancel();
   scheduleMemoryRefresh.cancel();
 });
-// 切模块时刷新对应板块的实时统计：延后到本帧绘制后再发 IPC，确保点击切换瞬时响应
+
 watch(
   () => app.activeModule,
   (m) => {
@@ -105,7 +100,7 @@ watch(
       } else if (m === "skills") {
         refreshSkillsStats();
       } else if (m === "sync") {
-        // OverviewView 激活时会自行 loadOverview，侧栏避免在同刻发起第二轮重复查询
+
         ensureUsageSummary(app.activePage !== "overview");
       } else if (m === "memory") {
         refreshMemoryStats();
@@ -114,17 +109,17 @@ watch(
   }
 );
 
-// ===== 技能仓库 · 轻量真实统计（manifest / 冲突 / 工具目录一层列表，不做全量哈希） =====
+
 const skillsStats = ref<api.SkillsSideStats | null>(null);
 async function refreshSkillsStats() {
   try {
     skillsStats.value = await api.skillsSideStats();
   } catch {
-    /* 拉不到保留旧值 */
+
   }
 }
 
-// ===== 反代网关 · 网关状态 + Key 数（真实） =====
+
 const proxyRunning = ref(false);
 const proxyKeyCount = ref(0);
 async function refreshProxyMeta() {
@@ -133,11 +128,11 @@ async function refreshProxyMeta() {
     proxyRunning.value = !!st.running;
     proxyKeyCount.value = st.keyCount ?? 0;
   } catch {
-    /* 保留旧值 */
+
   }
 }
 
-// ===== 记忆中枢 · 真实概况（条数 / 今日 / 待处理 / 项目 / 已连通 Agent / 索引一致率） =====
+
 type MemoryOverview = {
   enabled: boolean; total: number; today: number; l2: number; projects: number; pending: number;
   agents: number; verifiedAgents: number; consistent: boolean;
@@ -146,7 +141,7 @@ type MemoryOverview = {
 const memoryOverview = ref<MemoryOverview | null>(null);
 async function refreshMemoryStats() {
   try {
-    // 三个查询互不依赖，并发取回；任一失败只降级对应字段，不拖垮整卡
+
     const [st, stats, projects] = await Promise.all([
       api.memoryStatus(),
       api.memoryStats().catch(() => null),
@@ -169,11 +164,11 @@ async function refreshMemoryStats() {
         .map((p) => ({ slug: p.slug, name: p.name, count: p.count, latest: p.latest })),
     };
   } catch {
-    /* 模块未启用或未初始化时保留旧值静默降级 */
+
   }
 }
 
-/** 概况行/项目行点击：跳到对应页面（与仪表盘 KPI 的跳转口径一致） */
+
 function gotoMemory(page: string) {
   if (app.activeModule !== "memory" || app.settingsOpen) {
     app.selectModule("memory");
@@ -182,7 +177,7 @@ function gotoMemory(page: string) {
   app.activePage = page;
 }
 
-// ===== 用量统计 · 今日费用 / tokens（真实；summary 已由总览页加载过则直接复用） =====
+
 async function ensureUsageSummary(force = false) {
   if (!force && usage.summary) return;
   if (usage.loading) return;
@@ -193,7 +188,7 @@ const syncTodayTokens = computed(() => usage.summary?.todayTokens ?? 0);
 const billingOn = computed(() => !!usageApp.config.billing?.enabled);
 const currency = computed(() => usageApp.config.billing?.displayCurrency || "CNY");
 
-// ===== 模块卡片的运行状态与统计（全部真实数据，无 mock） =====
+
 const MODULE_META = computed<Record<ModuleKey, { state: string; level: "ok" | "warn"; stats: { v: string; label: string; unit?: string }[] }>>(() => {
   const sk = skillsStats.value;
   const syncStats: { v: string; label: string; unit?: string }[] = [
@@ -237,7 +232,7 @@ const MODULE_META = computed<Record<ModuleKey, { state: string; level: "ok" | "w
             : "等待 Agent 调用",
       level: memoryOverview.value && memoryOverview.value.pending === 0 && memoryOverview.value.verifiedAgents > 0 ? "ok" : "warn",
       stats: [
-        // 普通 = 总量 − 深层 L2；「N 个 Agent 已连通」已在右上状态，这里只报记忆条数
+
         { v: memoryOverview.value ? String(Math.max(0, memoryOverview.value.total - memoryOverview.value.l2)) : "-", label: "普通记忆", unit: "条" },
         { v: memoryOverview.value ? String(memoryOverview.value.l2) : "-", label: "深层记忆", unit: "条" },
       ],
@@ -245,7 +240,7 @@ const MODULE_META = computed<Record<ModuleKey, { state: string; level: "ok" | "w
   };
 });
 
-// 反代网关 · 渠道额度（真实数据：号池各渠道的积分余量与可用账号；渠道增减自动跟进）
+
 type ProxyChannelRow = {
   id: string;
   display: string;
@@ -255,8 +250,8 @@ const channels = ref<ProxyChannelRow[]>([]);
 async function refreshChannels() {
   channels.value = (await api.proxyPool().catch(() => channels.value)) || [];
 }
-// 死渠道（有号已过期 且 在线余额合计 0）不占侧栏那一行：它们不可用却和可用渠道长得一样，
-// 渠道一多就把真正要看的挤下去。判据落在 channelHealth.ts 里，理由是那条规则错了会静默藏号。
+
+
 const visibleChannels = computed(() => {
   const now = Date.now();
   return channels.value.filter((c) => !isUnusableChannel(c.summary, now));
@@ -268,19 +263,19 @@ const fmtDay = (ts: number) => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 };
 
-// 上游启闭弹窗（渠道级开关：关闭的渠道在反代网关全部页面动态隐藏）
+
 const upOpen = ref(false);
 
-// 模块图标（线稿 path，复刻 design.html）
+
 const MODULE_ICONS: Record<ModuleKey, string> = {
   skills: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>',
   sync: '<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v5h-5"/>',
   proxy: '<path d="M4 17l6-6-6-6"/><path d="M12 19h8"/>',
-  // 记忆中枢：脑/记忆背包（同款线稿：外轮廓 + 内部层线）
+
   memory: '<path d="M12 3a6 6 0 0 0-6 6v9a3 3 0 0 0 3 3h9a3 3 0 0 0 3-3V9a6 6 0 0 0-6-6z"/><path d="M9 10h6M9 14h6"/>',
 };
 
-// ===== 下卡片：模块总览概况（标题 / 提示全部接真实统计） =====
+
 const OVERVIEW = computed<Record<ModuleKey, { title: string; hint: string }>>(() => ({
   skills: {
     title: "工具连接",
@@ -294,7 +289,7 @@ const OVERVIEW = computed<Record<ModuleKey, { title: string; hint: string }>>(()
   },
 }));
 
-// 用量统计 · 设备用量（真实数据：usage store 的设备列表，原「用量记录同步」侧栏同款）
+
 const devices = computed(() => usage.devices);
 const allTotalTokens = computed(() => usage.devices.reduce((s, d) => s + (d.totalTokens || 0), 0));
 
@@ -303,7 +298,7 @@ function onSelectDevice(deviceId: string | null) {
     suppressNextClick = false;
     return;
   }
-  // 点设备行跳到总览页并按设备过滤（与原应用一致）；行内左滑是删除手势，不触发跳转
+
   if (app.activeModule !== "sync" || app.activePage !== "overview" || app.settingsOpen) {
     app.activeModule = "sync";
     app.activePage = "overview";
@@ -312,13 +307,13 @@ function onSelectDevice(deviceId: string | null) {
   usage.selectDevice(deviceId);
 }
 
-// ===== 设备行左滑删除（桌面端按横向拖拽实现：向左拖出删除区，松手停在展开态）=====
-const swipedId = ref(""); // 当前展开删除区的设备 id
+
+const swipedId = ref("");
 let swipe = { id: "", startX: 0, dx: 0, active: false, moved: false };
 let suppressNextClick = false;
 
 function onDevicePointerDown(d: DeviceMeta, e: PointerEvent) {
-  if (d.isLocal) return; // 本机设备不可删
+  if (d.isLocal) return;
   swipe = { id: d.deviceId, startX: e.clientX, dx: 0, active: true, moved: false };
   (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 }
@@ -333,10 +328,10 @@ function onDevicePointerUp(d: DeviceMeta, e: PointerEvent) {
   if (!swipe.active || swipe.id !== d.deviceId) return;
   swipe.active = false;
   const el = e.currentTarget as HTMLElement;
-  // 清掉内联 transform，交给 .swiped 类控制展开/复位，避免收起后残留 -56px
+
   el.style.transform = "";
   if (swipe.moved) suppressNextClick = true;
-  // 拖过阈值（-36px）停在展开态，否则弹回
+
   if (swipe.dx < -36) {
     swipedId.value = d.deviceId;
   } else if (swipedId.value === d.deviceId) {
@@ -346,7 +341,7 @@ function onDevicePointerUp(d: DeviceMeta, e: PointerEvent) {
   swipe.moved = false;
 }
 
-/** 删除退役设备：确认弹窗 → 后端先删 WebDAV 远端数据再清本地（与原应用一致） */
+
 async function removeDevice(d: DeviceMeta) {
   swipedId.value = "";
   try {
@@ -356,7 +351,7 @@ async function removeDevice(d: DeviceMeta) {
       { confirmButtonText: "确认删除", cancelButtonText: "取消", type: "warning" }
     );
   } catch {
-    return; // 取消
+    return;
   }
   const r = await syncApi.deleteDevice(d.deviceId);
   if (!r || !r.ok) {
@@ -368,8 +363,6 @@ async function removeDevice(d: DeviceMeta) {
   await usage.loadOverview();
 }
 
-// 技能仓库 · 各工具真实挂载状态（skills_side_stats：目录一层列表 + manifest 挂载台账）
-// 某工具的挂载数 = manifest 里指向该工具的挂载条目；目录不存在即未命中
 const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean }[]>(() => {
   const sk = skillsStats.value;
   if (!sk) return [];
@@ -384,7 +377,7 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
 
 <template>
   <aside class="side-col">
-    <!-- 上卡片：品牌 + 模块切换 -->
+
     <div class="side glass">
       <div class="brand">
         <img class="brand-mark" :src="logoUrl" alt="AgentHub" />
@@ -432,7 +425,7 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
             <div v-for="s in MODULE_META[mod.key].stats" :key="s.label" class="mc-stat">
               <b>{{ s.v }}<span v-if="s.unit" class="mc-unit">{{ s.unit }}</span></b><span>{{ s.label }}</span>
             </div>
-            <!-- 上游启闭（仅反代网关卡）：渠道级开关入口，弹窗内各渠道图标 + 名称 + 开关 -->
+
             <el-tooltip v-if="mod.key === 'proxy'" content="上游启闭：控制各渠道在反代网关中的启用与可见" placement="top">
               <button class="mc-up-btn" @click.stop="upOpen = true">
                 <i class="ph ph-plugs-connected"></i>上游启闭
@@ -443,14 +436,14 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
       </nav>
     </div>
 
-    <!-- 下卡片：当前模块的总览概况 + 左下角全局操作 -->
+
     <div class="side-overview glass">
       <div class="ov-head">
         <span class="ov-title">{{ OVERVIEW[app.activeModule].title }}</span>
         <span class="ov-hint">{{ OVERVIEW[app.activeModule].hint }}</span>
       </div>
       <div class="ov-body">
-        <!-- 用量统计：设备用量（真实数据；非本机设备左滑出删除，确认后连 WebDAV 远端一起删） -->
+
         <template v-if="app.activeModule === 'sync'">
           <el-tooltip content="点击查看所有电脑数据汇总" placement="right">
             <div class="ov-row ov-pick" :class="{ selected: usage.selectedDeviceId === null }" @click="onSelectDevice(null)">
@@ -490,7 +483,7 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
           </el-tooltip>
         </template>
 
-        <!-- 技能仓库：工具连接（真实扫描目标 + 技能计数） -->
+
         <template v-else-if="app.activeModule === 'skills'">
           <div v-for="t in TOOLS" :key="t.name" class="ov-row">
             <div class="grow">
@@ -504,7 +497,7 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
           </div>
         </template>
 
-        <!-- 记忆中枢：概况（条数/今日/待处理/最近项目/已连通 Agent/索引一致率；每行可点跳对应页面） -->
+
         <template v-else-if="app.activeModule === 'memory'">
           <template v-if="memoryOverview">
             <el-tooltip content="点击查看记忆浏览" placement="right">
@@ -587,7 +580,7 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
           </div>
         </template>
 
-        <!-- 反代网关：渠道额度（号池实时数据，渠道增减自动跟进） -->
+
         <template v-else>
           <div v-for="c in visibleChannels" :key="c.id" class="ov-row">
             <div class="grow">
@@ -606,7 +599,7 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
         </template>
       </div>
 
-      <!-- 左下角全局操作：版本 / 署名 / GitHub / 亮暗 / 设置 -->
+
       <div class="side-foot">
         <div class="foot-meta">
           <div class="foot-ver">{{ version }}</div>
@@ -624,7 +617,7 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
             <i class="ph" :class="app.isDark ? 'ph-moon' : 'ph-sun'"></i>
           </button>
         </el-tooltip>
-        <!-- 红点用 .dot-host 承载定位，避免按钮溢出裁剪 -->
+
         <span class="dot-host">
           <el-tooltip content="设置" placement="top">
             <button class="btn btn-ghost settings-btn" @click="app.openSettings('general')">
@@ -636,13 +629,13 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
       </div>
     </div>
 
-    <!-- 上游启闭弹窗（渠道级开关）：关闭的渠道在反代网关全部页面动态隐藏，重新打开立即恢复 -->
+
     <ProxyUpstreamDialog :open="upOpen" @close="upOpen = false" />
   </aside>
 </template>
 
 <style scoped>
-/* 左栏外层：上下双卡片列。极矮窗口（浏览器预览等无缩放兜底时）整体可滚 */
+
 .side-col {
   grid-area: side;
   display: flex;
@@ -655,7 +648,7 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
   width: 4px;
 }
 
-/* ===== 上卡片：品牌 + 模块切换 ===== */
+
 .side {
   border-radius: var(--r-panel);
   display: flex;
@@ -693,16 +686,16 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
   color: var(--text-3);
   margin-top: 1px;
 }
-/* 左下角的图标按钮用项目统一按钮（.btn.btn-ghost），这里只管图标字号与呼吸间距 */
+
 .side-foot .ph {
   font-size: 15px;
 }
-/* 设置齿轮：承载「有更新」红点的定位上下文（红点样式见 global.css 的 .dot-ping） */
+
 .side-foot .settings-btn {
   position: relative;
 }
 
-/* 模块卡片（顺序自定义入口在「设置 · 通用」，支持拖拽排序） */
+
 .modules {
   display: flex;
   flex-direction: column;
@@ -718,7 +711,7 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
   position: relative;
   transition: background 0.2s var(--ease), border-color 0.2s, transform 0.15s;
 }
-/* 已停用板块（issue #91）：低对比置灰、禁用指针交互反馈，右上角「已停用」角标 */
+
 .module-card.disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -765,7 +758,7 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
   border-radius: var(--r-pill);
   background: var(--accent);
 }
-/* 激活指示条呼吸：明暗缓慢起伏 */
+
 @media (prefers-reduced-motion: no-preference) {
   .module-card.active::before {
     animation: barBreathe 3s ease-in-out infinite;
@@ -820,7 +813,7 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* 反代网关免责问号：红色的问号小图标，缓慢呼吸式闪动提醒，悬停停住并高亮（弹层样式见 element.css 的 .qa-tip） */
+
 .mc-qa {
   font-size: 12px;
   color: var(--danger, #f26d6d);
@@ -845,7 +838,7 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
 }
 .mc-stats {
   display: flex;
-  flex-wrap: wrap; /* 挤不下时「上游启闭」按钮换行右对齐，数字不被压缩 */
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 12px;
   margin-top: 8px;
@@ -856,7 +849,7 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
   font-weight: 600;
   display: block;
 }
-/* 数字后的弱化单位（台/个/条）：与下卡片 .ov-unit 同构的两段式 */
+
 .mc-unit {
   font-size: 9px;
   font-weight: 500;
@@ -868,7 +861,7 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
   font-size: 9px;
   color: var(--text-3);
 }
-/* 上游启闭小按钮（仅反代网关卡）：绿色描边常态，悬停点亮加深，与免责问号同色系 */
+
 .mc-up-btn {
   margin-left: auto;
   display: inline-flex;
@@ -906,7 +899,7 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
   white-space: nowrap;
   flex-shrink: 0;
 }
-/* 状态圆点：带一圈持续荡开的涟漪（warn 时跟随警示色） */
+
 .mc-dot {
   width: 5px;
   height: 5px;
@@ -948,7 +941,7 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
   background: var(--warn-dim);
 }
 
-/* 左下角全局操作条（概况卡底部，常驻可见） */
+
 .side-foot {
   margin-top: 8px;
   border-top: 1px solid var(--line);
@@ -982,10 +975,10 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
   font-weight: 600;
 }
 
-/* ===== 下卡片：模块总览概况 ===== */
+
 .side-overview {
   flex: 1;
-  /* 高度下限：保证标题 / 底部操作条常驻，再矮就交给 side-col 滚动 */
+
   min-height: 150px;
   border-radius: var(--r-panel);
   display: flex;
@@ -1030,7 +1023,7 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
   border-radius: var(--r-sm);
   font-size: 12px;
 }
-/* 悬停底色只给未选中行：亮色主题下这条选择器权重更高，会盖掉选中高亮 */
+
 .ov-row:not(.selected):hover {
   background: rgba(255, 255, 255, 0.035);
 }
@@ -1067,7 +1060,7 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
   color: var(--text-2);
   flex-shrink: 0;
 }
-/* 渠道额度数字后的单位（积分/Tokens/Credits）：弱化小字，与号池页两段式同构 */
+
 .ov-unit {
   font-size: 9px;
   font-weight: 500;
@@ -1088,7 +1081,7 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
   background: var(--warn-dim);
   color: var(--warn);
 }
-/* 可选中行（「全部电脑」与各设备行共用同一套指针/过渡/选中高亮，样式完全一致） */
+
 .ov-pick {
   cursor: pointer;
   user-select: none;
@@ -1097,10 +1090,10 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
 .ov-pick.selected {
   background: var(--accent-dim);
 }
-/* 设备行：在可选中行之上叠加左滑删除手势（行体左移，露出右侧删除按钮） */
+
 .ov-device {
   position: relative;
-  touch-action: pan-y; /* 纵向滚动不受影响，横向拖动才是删除手势 */
+  touch-action: pan-y;
   transition: transform 0.18s var(--ease), background 0.15s;
 }
 .ov-device .ov-del {
@@ -1122,12 +1115,12 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
 .ov-device:active .ov-del {
   opacity: 1;
 }
-/* 行容器不能裁掉左移露出的删除按钮以外的部分：删掉行间距分割线错位即可 */
+
 .ov-body {
   overflow-x: clip;
 }
 
-/* 设备在线圆点（在线涟漪，离线置灰静止） */
+
 .ov-dot {
   width: 6px;
   height: 6px;
@@ -1141,7 +1134,7 @@ const TOOLS = computed<{ name: string; meta: string; label: string; ok: boolean 
   background: var(--text-3);
   box-shadow: none;
 }
-/* 记忆中枢概况里的「需注意」圆点（待处理项 / 索引不一致） */
+
 .ov-dot.warn-dot {
   background: var(--warn);
   box-shadow: 0 0 6px var(--warn);

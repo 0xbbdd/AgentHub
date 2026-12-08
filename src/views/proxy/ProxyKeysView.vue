@@ -8,8 +8,8 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 反代网关 · API Keys：生成 / 列表（掩码 + 完整 Key 随时查看复制）/ 启停 / 编辑 / 删除（keys.html）
-     安全：鉴权实时查 SHA-256 哈希；完整 Key 经 DPAPI 加密存库，列表可随时查看 / 复制；状态开关即时生效 -->
+
+
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import * as api from "../../api/ipc";
@@ -23,12 +23,12 @@ const app = useAppStore();
 const keys = ref<ProxyKeyRow[]>([]);
 const err = ref("");
 
-// 生成弹窗
+
 const createOpen = ref(false);
 const form = ref({ name: "", route: "auto" as ProxyRoute, routeOrder: "" as ProxyRouteOrder, dailyQuota: 0, rateLimit: 0 });
 const creating = ref(false);
 
-// 完整 Key 展示弹窗：生成后首次展示，之后可从列表随时打开
+
 const secretOpen = ref(false);
 const secretKey = ref("");
 const secretIsNew = ref(false);
@@ -41,16 +41,16 @@ function showSecret(key: string, isNew = false) {
   secretOpen.value = true;
 }
 
-// 编辑弹窗
+
 const editOpen = ref(false);
 const editRow = ref<ProxyKeyRow | null>(null);
 const editForm = ref({ name: "", route: "auto" as ProxyRoute, routeOrder: "" as ProxyRouteOrder, dailyQuota: 0, rateLimit: 0 });
 
-// 删除确认
+
 const delOpen = ref(false);
 const delRow = ref<ProxyKeyRow | null>(null);
 
-// 路由候选 = 智能路由 + 号池当前渠道（渠道后续扩充时自动跟进，不写死）
+
 const channels = ref<{ id: string; display: string }[]>([]);
 const ROUTES = computed<{ value: ProxyRoute; label: string }[]>(() => [
   { value: "auto", label: "智能路由" },
@@ -58,20 +58,20 @@ const ROUTES = computed<{ value: ProxyRoute; label: string }[]>(() => [
 ]);
 const routeLabel = (r: ProxyRoute) => ROUTES.value.find((x) => x.value === r)?.label || r;
 
-// per-key 路由策略候选（'' = 跟随全局；全局默认在「配置 → 反代网关」）
+
 const ROUTE_ORDERS: { value: ProxyRouteOrder; label: string }[] = [
   { value: "", label: "跟随全局设置" },
   { value: "score", label: "智能打分（健康度 × 余额）" },
   { value: "cost-first", label: "免费 / 低成本优先" },
 ];
-// 列表 tag 短文案（仅显式覆盖时显示；空 = 跟随全局不标）
+
 const ROUTE_ORDER_SHORT: Record<string, string> = { score: "打分", "cost-first": "免费优先" };
 
 async function refresh() {
   try {
     keys.value = await api.proxyKeysList();
     channels.value = await api.proxyPool().catch(() => channels.value);
-    // 列表变化后剔除已不存在的选中项，避免选中计数与实际行数不符
+
     const alive = new Set(keys.value.map((k) => k.id));
     selectedIds.value = new Set([...selectedIds.value].filter((id) => alive.has(id)));
     err.value = "";
@@ -108,7 +108,7 @@ function copySecret() {
   setTimeout(() => (secretCopied.value = false), 1500);
 }
 
-/** 列表行内快捷复制完整 Key（行内按钮短暂显示“已复制”） */
+
 const copiedId = ref("");
 function copyKeyRow(k: ProxyKeyRow) {
   if (!k.secret) return;
@@ -160,7 +160,7 @@ async function doDelete() {
   }
 }
 
-// ===== 列表多选 / 全选 + 批量删除（列表最左选择列） =====
+
 const selectedIds = ref<Set<string>>(new Set());
 const batchDelOpen = ref(false);
 const batchDelBusy = ref(false);
@@ -177,7 +177,7 @@ function toggleSelectAll() {
   selectedIds.value = allSelected.value ? new Set() : new Set(keys.value.map((k) => k.id));
 }
 
-/** 批量删除：主进程逐个走单删链路（墓碑先行，经 WebDAV 传播到其他设备） */
+
 async function doBatchDelete() {
   if (batchDelBusy.value) return;
   const ids = keys.value.filter((k) => selectedIds.value.has(k.id)).map((k) => k.id);
@@ -188,8 +188,8 @@ async function doBatchDelete() {
   batchDelBusy.value = true;
   try {
     const r = await api.proxyKeysDeleteBatch(ids);
-    // r 缺失（IPC 返回了非预期形状）不能当成成功：原来是 `r.ok !== false`，
-    // undefined !== false 为真，会弹「已删除 N 个」而实际一条都没删
+
+
     const done = !!r && r.ok !== false;
     if (done) ElMessage.success(`已删除 ${r.removed ?? ids.length} 个 Key`);
     else ElMessage.error(r.message || "批量删除失败");
@@ -204,7 +204,7 @@ async function doBatchDelete() {
 }
 
 onMounted(refresh);
-// 页面 v-show 保活：onMounted 只跑一次；切回本页时补一次刷新，Key 列表不停留在旧数据
+
 watch(
   () => app.activeModule === "proxy" && app.activePage === "keys",
   (on) => {
@@ -217,7 +217,7 @@ watch(
   <section class="page">
     <div class="page-body">
       <div v-if="err" class="card err-card"><div class="set-desc err-text">{{ err }}</div></div>
-      <!-- 工具栏（页头已去标题化，「生成 Key」贴在正文顶部右侧；多选后左侧出现批量删除） -->
+
       <div class="toolbar">
         <button v-if="selectedCount" class="btn danger" :disabled="batchDelBusy" @click="batchDelOpen = true">批量删除（{{ selectedCount }}）</button>
         <button class="btn btn-primary" @click="createOpen = true">生成 Key</button>
@@ -263,7 +263,7 @@ watch(
       </div>
     </div>
 
-    <!-- 生成 Key 弹窗 -->
+
     <Teleport to="body">
       <div v-if="createOpen" class="p-mask" @click.self="createOpen = false">
         <div class="p-dlg glass">
@@ -311,7 +311,7 @@ watch(
         </div>
       </div>
 
-      <!-- 完整 Key 查看：生成后首次展示；之后从列表「查看」随时打开 -->
+
       <div v-if="secretOpen" class="p-mask" @click.self="secretOpen = false">
         <div class="p-dlg glass">
           <div class="p-title">{{ secretIsNew ? "Key 已生成" : "查看完整 Key" }}</div>
@@ -326,7 +326,7 @@ watch(
         </div>
       </div>
 
-      <!-- 编辑弹窗 -->
+
       <div v-if="editOpen" class="p-mask" @click.self="editOpen = false">
         <div class="p-dlg glass">
           <div class="p-title">编辑 Key</div>
@@ -361,7 +361,7 @@ watch(
         </div>
       </div>
 
-      <!-- 删除确认 -->
+
       <div v-if="delOpen" class="p-mask" @click.self="delOpen = false">
         <div class="p-dlg glass">
           <div class="p-title">删除 Key</div>
@@ -373,7 +373,7 @@ watch(
         </div>
       </div>
 
-      <!-- 批量删除确认（列表多选后出现） -->
+
       <div v-if="batchDelOpen" class="p-mask" @click.self="batchDelOpen = false">
         <div class="p-dlg glass">
           <div class="p-title">批量删除 Key</div>
@@ -389,7 +389,7 @@ watch(
 </template>
 
 <style scoped>
-/* 页头标题化已去除：「生成 Key」工具栏靠右贴在正文顶部 */
+
 .toolbar {
   display: flex;
   justify-content: flex-end;
@@ -406,7 +406,7 @@ watch(
 .danger {
   color: var(--err, #e05555);
 }
-/* 选择列：全选与行选 checkbox 居中（与号池列表同一版式） */
+
 .sel-col {
   width: 34px;
   text-align: center;
@@ -416,11 +416,11 @@ watch(
   cursor: pointer;
   accent-color: var(--accent);
 }
-/* 列表内容水平居中：与居中的表头对齐，整表视觉居中 */
+
 .keys-tbl td {
   text-align: center;
 }
-/* 弹窗（.p-mask / .p-dlg / .p-title / .p-actions / .danger-solid）改用 global.css 的全站统一版式 */
+
 .secret-box {
   word-break: break-all;
   user-select: all;

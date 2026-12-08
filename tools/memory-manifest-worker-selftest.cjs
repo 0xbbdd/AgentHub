@@ -8,18 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 记忆中枢 · 清单构建 worker 化自测（纯 Node，无 electron 依赖）
-// 跑法：node tools/memory-manifest-worker-selftest.cjs
-//
-// 覆盖（对应 perf/memory-sync-worker 的审核发现）：
-//   V1 正确性：worker 版清单 ≡ 同步版（深比较）；排除目录/后缀、隐私白名单均缺席
-//   V2 效果：worker 版执行期间主进程事件循环最大卡顿应显著小于同步版
-//   V3 语义：读不到的文件不得以「空哈希条目」进清单（与旧版跳过语义一致）
-//   V4 卫生：worker 引导用毕清理临时源码目录，%TEMP% 不留残骸
-//
-// 说明：断言对象是**发货路径**（sync.cjs 导出的 buildManifest 本体）。早前这里自己拼了一份
-// worker 引导，于是 V4 测的其实是被测自造的那份 harness——发货路径因主线程 terminate() 抢跑
-// 而每个实例漏一个 agenthub-manifest-*（本机实测累积 313 个），自测却始终全绿。
+
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -48,7 +37,7 @@ async function T(name, fn) {
   }
 }
 
-/** 造沙箱记忆树：正常文件 + 排除项 + 永不上传项目 */
+
 function makeTree() {
   const tree = fs.mkdtempSync(path.join(os.tmpdir(), "mf-selftest-"));
   const mk = (rel, size = 512) => {
@@ -59,7 +48,7 @@ function makeTree() {
   for (let d = 0; d < 6; d++) for (let f = 0; f < 50; f++) mk(`l1/2026-10/d${d}/note-${f}.md`);
   mk("projects/ok/p1.md");
   mk("projects/ok/p2.md");
-  for (let f = 0; f < 10; f++) mk(`projects/secret/s-${f}.md`); // 永不上传项目
+  for (let f = 0; f < 10; f++) mk(`projects/secret/s-${f}.md`);
   mk(".trash/dead.md");
   mk("index/db.sqlite");
   mk("node_modules/x.js");
@@ -68,7 +57,7 @@ function makeTree() {
   return tree;
 }
 
-/** 事件循环卡顿探针：每 4ms 心跳，记录最大间隔 */
+
 function gapProbe() {
   const gaps = [];
   let last = Date.now();
@@ -80,13 +69,13 @@ function gapProbe() {
   return {
     stop: () => {
       clearInterval(timer);
-      gaps.push(Date.now() - last); // 尾间隔：整段阻塞时心跳一次都没跑成，这里即总阻塞
+      gaps.push(Date.now() - last);
       return { maxGap: Math.max(...gaps) };
     },
   };
 }
 
-/** worker 版清单：直接驱动发货路径（sync.cjs 的 buildManifest），不再自造一份引导 */
+
 function buildViaWorker(dir, opts) {
   return buildManifest(dir, opts);
 }
@@ -124,14 +113,11 @@ async function main() {
 
     await T("V2 worker 版事件循环卡顿不劣于同步版（基线足够大时要求显著更小）", async () => {
       const probeS = gapProbe();
-      await new Promise((r) => setImmediate(r)); // 让心跳先跑起来
+      await new Promise((r) => setImmediate(r));
       manifestCore.buildManifestSync(tree, { localOnly: LOCAL_ONLY });
       const gapSync = probeS.stop();
       console.log(`      同步版最大卡顿 ${gapSync.maxGap}ms / worker 版 ${gapWorker.maxGap}ms`);
-      // 比值判定只在「基线卡顿足够大」时才有意义：CI 快机器上冷热缓存差异会让同步版
-      // 只阻塞十几毫秒（本地实测 194ms、CI 实测 22ms），此时比值随机性大。
-      // 故：基线 >= 40ms 才要求显著更小（< 1/3）；否则退化为「不劣化」断言，
-      // 仍能守住「清单构建不再占住主线程事件循环」这一核心语义。
+
       const BASELINE_MIN_MS = 40;
       if (gapSync.maxGap < BASELINE_MIN_MS) {
         assert.ok(
@@ -151,7 +137,7 @@ async function main() {
       const d = fs.mkdtempSync(path.join(os.tmpdir(), "mf-unreadable-"));
       try {
         fs.writeFileSync(path.join(d, "ok.md"), "hello");
-        fs.mkdirSync(path.join(d, "weird.md")); // 列得出来但 readFileSync 失败（目录冒充文件）
+        fs.mkdirSync(path.join(d, "weird.md"));
         const m = manifestCore.buildManifestSync(d, {});
         assert.ok(m["ok.md"], "正常文件应收录");
         assert.ok(!("weird.md" in m), "读不到的文件必须整条缺席（不得进空哈希条目）");
@@ -163,7 +149,7 @@ async function main() {
       const count = () => fs.readdirSync(os.tmpdir()).filter((x) => x.startsWith("agenthub-manifest-")).length;
       const before = count();
       await buildViaWorker(tree, { localOnly: LOCAL_ONLY });
-      await new Promise((r) => setTimeout(r, 300)); // 等 worker 线程 finally 跑完
+      await new Promise((r) => setTimeout(r, 300));
       assert.strictEqual(count(), before, "不应新增 agenthub-manifest-* 残留目录");
     });
 

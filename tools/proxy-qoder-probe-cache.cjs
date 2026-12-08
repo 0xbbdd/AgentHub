@@ -8,14 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · Qoder 探针：大前缀缓存命中（P2-3）+ 限流语义校验（P1-4 平台侧）
-// 用法：ELECTRON_RUN_AS_NODE=1 electron tools/proxy-qoder-probe-cache.cjs [--tokens 64000]
-//
-// 为什么需要：P2-3 先前只测到小上下文（<200 token），cached_tokens 恒为 0，
-// 无法判断前缀缓存是否真的生效。本脚本构造一段足够长的固定前缀，连续发两轮：
-//   第 1 轮：冷前缀 → 期望 cached_tokens=0（或很小）
-//   第 2 轮：同一前缀 → 期望 cached_tokens 显著 > 0（命中）
-// 这会真实消耗 credits（仅 2 次调用，前缀越长 input 越贵）。
+
 "use strict";
 const os = require("node:os");
 const path = require("node:path");
@@ -52,8 +45,6 @@ async function main() {
   const sec = store.accountSecrets(store.getAccount(r.id));
   const ad = adapters.get("qoder");
 
-  // 构造固定前缀：用可重复的中文段落，约 1 token ≈ 1.6 字符（中文）
-  // 取保守估计 1 token ≈ 2 字符，避免前缀过短导致探针无效
   const unit = "Qoder 前缀缓存探针：这段文字在两次请求中完全一致，用于触发服务端前缀缓存。";
   const repeats = Math.ceil((TARGET_TOKENS * 2) / unit.length);
   const prefix = unit.repeat(repeats);
@@ -74,7 +65,7 @@ async function main() {
       res = await ad.chat({
         account: acc,
         secrets: sec,
-        model: "dfmodel", // DeepSeek-Flash，rate 0.1，成本最低
+        model: "dfmodel",
         body,
         emit: (e) => events.push(e),
         meta: {},
@@ -87,7 +78,7 @@ async function main() {
     const usage = (usageEv && usageEv.usage) || (res && res.usage) || {};
     results.push(usage);
     console.log(`  第 ${round} 轮 status=${res && res.status} 事件=${events.length} usage=${JSON.stringify(usage)}`);
-    if (round === 1) await new Promise((r2) => setTimeout(r2, 1500)); // 给服务端落缓存留时间
+    if (round === 1) await new Promise((r2) => setTimeout(r2, 1500));
   }
 
   const u1 = results[0] || {};

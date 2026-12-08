@@ -8,11 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 远程网关：桌面连接远程 Docker 版的目标管理与命令转发。
-//
-// 请求在主进程执行而非渲染层——令牌不进渲染进程、没有 CORS 问题、地址安全校验内聚一处。
-// 目标存 config.json（token 走 encryptSecret 加密，与 WebDAV 密码同机制）；列表接口只回
-// hasToken，密文永不出主进程，转发时才解密。
+
 "use strict";
 const crypto = require("node:crypto");
 const config = require("../config.cjs");
@@ -28,7 +24,7 @@ function loadTargets() {
   };
 }
 
-/** 地址规范化与安全校验：http 会明文发送管理令牌，只允许私网；公网必须自带 https */
+
 function sanitizeBaseUrl(raw) {
   const value = String(raw || "").trim().replace(/\/+$/, "");
   let url;
@@ -50,7 +46,7 @@ function isPrivateHost(host) {
   if (/^10\.\d+\.\d+\.\d+$/.test(h)) return true;
   if (/^192\.168\.\d+\.\d+$/.test(h)) return true;
   if (/^172\.(1[6-9]|2\d|3[01])\.\d+\.\d+$/.test(h)) return true;
-  if (/^f[cd][0-9a-f]{2}:/.test(h)) return true; // IPv6 ULA（fc00::/7，去方括号后）
+  if (/^f[cd][0-9a-f]{2}:/.test(h)) return true;
   return false;
 }
 
@@ -73,7 +69,7 @@ function saveTarget(payload = {}) {
   if (existing) {
     if (alias) existing.alias = alias;
     existing.baseUrl = baseUrl;
-    if (token) existing.tokenEnc = config.encryptSecret(token); // 空 = 保留原令牌
+    if (token) existing.tokenEnc = config.encryptSecret(token);
   } else {
     if (!alias) throw new Error("给它起个名字（例如：家里服务器）");
     if (!token) throw new Error("请填管理令牌（服务器上的 AGENTHUB_ADMIN_TOKEN）");
@@ -101,7 +97,7 @@ function activateTarget(id) {
   return listTargets();
 }
 
-/** 当前激活的目标（token 已解密）；本机模式返回 null */
+
 function activeTarget() {
   const { activeId, targets } = loadTargets();
   if (activeId === LOCAL) return null;
@@ -134,7 +130,7 @@ async function rpc(cmd, args) {
   return data;
 }
 
-/** 测试连接：capabilities（免凭据）验证可达 + status（带令牌）验证令牌；表单可直接传值试连 */
+
 async function testTarget(payload = {}) {
   let baseUrl = payload.baseUrl;
   let token = payload.token;

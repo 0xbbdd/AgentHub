@@ -8,19 +8,14 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · CatPaw 渠道自测：纯函数归一化 / 指纹链 / 注册表 TTL·LRU·身份隔离 /
-// 轮次状态机三规则 / 三条硬约束 / 图片压缩降质序列 / usage 口径修正。
-// 用法：ELECTRON_RUN_AS_NODE=1 electron tools/proxy-catpaw-selftest.cjs
-//
-// 与 proxy-smoke 的分工：smoke 覆盖全渠道公共链路（路由/换号/记账），本文件只打 CatPaw
-// 的协议特有面。全程用本地假上游（随机端口，不碰真实上游、不碰生产库）。
+
 "use strict";
 const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const fs = require("node:fs");
 
-// 独立数据目录：rules/config 落临时目录，绝不触碰真实 %APPDATA%
+
 process.env.APPDATA = fs.mkdtempSync(path.join(os.tmpdir(), "agenthub-catpaw-test-"));
 
 async function main() {
@@ -47,12 +42,12 @@ async function main() {
   const adapters = require("../electron/backend/proxy/adapters.cjs");
   const store = require("../electron/backend/proxy/store.cjs");
 
-  // ===== 1. 双表与适配器契约（渠道已注册 + 会话式转发声明）=====
+
   assert(store.CHANNELS.some((c) => c.id === "catpaw"), "store.CHANNELS 含 catpaw");
   const ad = adapters.get("catpaw");
   assert(ad && ad.stateful() === true && typeof ad.chatSession === "function", "catpaw 声明 stateful 且有 chatSession");
-  // 反向映射 / 别名 / failover 解析出的上游真名必须写回 body.model——CatPaw 协议层只读 body.model，
-  // 只把真名作为独立参数传入会被丢弃，统一虚拟名（如 AgentHub-1.0）会被原样发给上游并报 400。
+
+
   const aligned = adapterMod.withUpstreamModel({ model: "kimi-k3", body: { model: "AgentHub-1.0", messages: [{ role: "user", content: "x" }] } });
   assert(aligned.model === "kimi-k3" && aligned.body.model === "kimi-k3" && aligned.body.messages.length === 1, "chatSession 用 ctx.model 覆盖 body.model（反向映射真名直达上游）");
   const noCred = await ad.chat().then(() => null, (e) => e);
@@ -64,7 +59,7 @@ async function main() {
   assert(ad.models().includes("glm-5.3-flash") && ad.models().includes("kimi-k3"), "静态兜底模型清单");
   console.log("gate ok（渠道注册 / stateful 声明 / 无签到与无刷新如实回报）");
 
-  // ===== 2. 消息归一化（messages/blocks）=====
+
   const norm = messages.normalizeMessages([
     { role: "system", content: "系统提示" },
     { role: "developer", content: "规则" },
@@ -81,7 +76,7 @@ async function main() {
   const reasoningBlock = norm.messages[1].content.find((b) => b.type === "text");
   assert(reasoningBlock.reasoningContent === "思考", "reasoning_content 挂到 text 块");
 
-  // 连续 tool 消息合并成单条 tool 消息的多个 tool_result 块
+
   const merged = messages.normalizeMessages([
     { role: "user", content: "并行调用" },
     { role: "assistant", tool_calls: [
@@ -95,7 +90,7 @@ async function main() {
   assert(toolMsg.type === "tool" && toolMsg.content.length === 2, "连续 tool 消息合并为多 tool_result 块");
   assert(toolMsg.content[0].toolName === "f1" && toolMsg.content[1].toolName === "f2", "toolName 从 assistant tool_calls 回填（进指纹，必须写回）");
 
-  // 打断未完成工具调用：补合成 tool 消息保持配对
+
   const interrupted = messages.normalizeMessages([
     { role: "user", content: "调用" },
     { role: "assistant", tool_calls: [{ id: "c9", type: "function", function: { name: "fx", arguments: "{}" } }] },
@@ -104,7 +99,7 @@ async function main() {
   const synth = interrupted.messages[2];
   assert(synth.type === "tool" && synth.content[0].toolResult === messages.INTERRUPTED_TOOL_RESULT, "被打断的工具调用补合成 tool 消息");
 
-  // 尾部 tool_call 缺结果：默认报错、工具续接模式放行
+
   let tailErr = null;
   try {
     messages.normalizeMessages([
@@ -118,15 +113,15 @@ async function main() {
     { role: "assistant", tool_calls: [{ id: "c1", type: "function", function: { name: "f", arguments: "{}" } }] },
   ], { allowTrailingToolCalls: true }).messages.length === 2, "allowTrailingToolCalls 放行");
 
-  // 相邻 assistant 合并；两条都带 tool_use 不合并
+
   const twoAssistants = messages.normalizeMessages([
     { role: "user", content: "x" },
     { role: "assistant", content: "前半" },
     { role: "assistant", content: "后半" },
   ], {});
   assert(twoAssistants.messages.length === 2 && twoAssistants.messages[1].content.length === 2, "相邻 assistant 合并");
-  // 回归：客户端把指令放在对话中间（真实故障：Claude 系发 messages[2]=system，旧实现直接报 400，
-  // 而 CatPawError.badRequest 带 fatal=true —— 整条请求当场失败，不换号也不回退）
+
+
   const lateDirective = messages.normalizeMessages([
     { role: "user", content: "你好" },
     { role: "assistant", content: "在的" },
@@ -135,7 +130,7 @@ async function main() {
   ], {});
   assert(lateDirective.systemPrompt === "中途追加的系统指令", "对话中间的 system 并入 systemPrompt（不再报 400）");
   assert(lateDirective.messages.length === 3 && !lateDirective.messages.some((m) => m.type === "system"), "中途 system 不进对话消息流");
-  // 抽离后相邻的 assistant 仍必须合并：指令夹在中间不能把它挡住
+
   const lateMerged = messages.normalizeMessages([
     { role: "user", content: "x" },
     { role: "assistant", content: "前半" },
@@ -146,7 +141,7 @@ async function main() {
   assert(lateMerged.rulesMessage === "中途规则", "对话中间的 developer 并入 rulesMessage");
   console.log("messages ok（抽离 / 合并 / 配对回填 / 打断合成 / 尾部校验 / 中途指令容忍）");
 
-  // ===== 3. 块级校验（图片 data URL / 工具参数 / 结果文本）=====
+
   const dataUrl = "data:image/png;base64,iVBORw0KGgo=";
   const imgNorm = blocks.normalizeImageBlock({ type: "image_url", imageUrl: { url: dataUrl } });
   assert(imgNorm.imageUrl.detail === "auto", "detail 缺省回落 auto");
@@ -157,7 +152,7 @@ async function main() {
   }
   let protoErr = null;
   try {
-    // 注意必须用 JSON 文本构造：对象字面量的 __proto__ 是设置原型、不会成为自有键
+
     blocks.validateToolArguments('{"__proto__":{"polluted":1}}', 0);
   } catch (e) { protoErr = e; }
   assert(protoErr && protoErr.status === 400, "工具参数含危险键被拒（原型污染面）");
@@ -167,7 +162,7 @@ async function main() {
   assert(blocks.toolResultContent({ content: [{ type: "text", text: "x" }, { type: "text", text: "y" }] }, 0) === "x\ny", "text 块数组取 text 连接");
   console.log("blocks ok（图片校验 / 危险键 / 参数序列化口径 / 结果文本）");
 
-  // ===== 4. 指纹链与增量定位 =====
+
   const msgA = { type: "user", messageId: "id-1", content: [{ type: "text", text: "你好" }], finished: true };
   const msgClone = { type: "user", messageId: "id-2", content: [{ type: "text", text: "你好" }], finished: true };
   const msgB = { type: "user", messageId: "id-3", content: [{ type: "text", text: "世界" }], finished: true };
@@ -183,14 +178,14 @@ async function main() {
   assert(fingerprint.locateIncrement([msgA, msgClone], chain).start === 2, "重复指纹取最后一次出现（从后往前找）");
   console.log("fingerprint ok（messageId 不参与 / 空块跳过 / 增量三态）");
 
-  // ===== 5. 模型 / effort / context 口径 =====
+
   assert(models.findModelEntry("Kimi K3").hostModelId === 83, "模型名归一化匹配（空白→连字符）");
   assert(models.findModelEntry("91").hostModelId === 91 && models.findModelEntry(83).id === "kimi-k3", "数字 ID 直认");
   assert(models.effortForLevel("minimal") === "low" && models.effortForLevel("medium") === "high" && models.effortForLevel("xhigh") === "max", "通用 6 档两两合流到本家 3 档");
   assert(models.effortForLevel("custom-7") === null, "表外等级不在合流表内");
   assert(models.resolveEffort({ reasoning_effort: "MAX" }) === "max", "档位大小写归一");
-  // 模型页自定义思考强度由 server.cjs 直接注入请求体（取值含 minimal/medium/xhigh/off），
-  // 归并必须发生在这一层，否则「设置不生效」被升级成「请求 400」
+
+
   assert(models.resolveEffort({ reasoning_effort: "medium" }) === "high", "medium 归并为 high");
   assert(models.resolveEffort({ reasoning_effort: "minimal" }) === "low", "minimal 归并为 low");
   assert(models.resolveEffort({ reasoning_effort: "off" }) === null, "off → 不发 effort（本家没有关闭开关，拿 low 当 off 是反语义）");
@@ -211,7 +206,7 @@ async function main() {
   assert(modelErr && modelErr.status === 400 && /可用: glm-5.3-flash/.test(modelErr.message), "未知模型 400 且列出可用清单");
   console.log("models ok（数字 ID / 档位合流 / context 校验 / 未知模型）");
 
-  // ===== 6. 工具归一化 =====
+
   assert(tools.normalizeTools(undefined).length === 0, "未给 tools 不是错误");
   let strictErr = null;
   try {
@@ -227,7 +222,7 @@ async function main() {
   assert(tools.selectTools(toolConfigs, { kind: "none" }).length === 0, "tool_choice=none 不下发工具");
   console.log("tools ok（strict / toolConfigs / tool_choice 裁剪）");
 
-  // ===== 7. 图片压缩（注入假 codec 复验降质降尺寸序列）=====
+
   const bigBase64 = Buffer.alloc(200 * 1024, 7).toString("base64");
   const bigDataUrl = `data:image/jpeg;base64,${bigBase64}`;
   const calls = [];
@@ -260,7 +255,7 @@ async function main() {
   assert(imageCompress.__internals.imageDataUrlBody("data:image/svg+xml;base64,AA==") === "AA==", "SVG 也认形态（解码环节失败才放行）");
   console.log("imageCompress ok（阈值早退 / 降质降尺寸序列 / 更大保留 / 无 codec 降级）");
 
-  // ===== 8. 翻译层（累积值差分 + 收尾）=====
+
   const translator = new openai.TurnTranslator({ choice: { kind: "auto" } });
   const deltas = [];
   const feed = (message, extra) => deltas.push(...translator.consume({ conversationId: "c1", code: 0, data: { message, conversationId: "c1", ...extra } }));
@@ -286,7 +281,7 @@ async function main() {
     frame.finish();
   } catch (e) { choiceErr2 = e; }
   assert(choiceErr2 && /消息完成前结束/.test(choiceErr2.message), "required 下空流先报未完成");
-  // code 判定口径：字符串形态的数字按数值判定（"0" 成功、"500" 如实报错），完全非数字走继续
+
   assert(openai.unwrapApiData({ code: "0", data: { ok: 1 } }).ok === 1, '字符串 code "0" 视为成功');
   let strCode = null;
   try { openai.unwrapApiData({ code: "500", message: "上游错误" }); } catch (e) { strCode = e; }
@@ -294,7 +289,7 @@ async function main() {
   assert(openai.unwrapApiData({ code: "abc", data: { ok: 2 } }).ok === 2, "畸形 code（非数字）不误伤正常流");
   console.log("openai ok（累积差分 / 空帧抑制 / 提前 EOF / usage 修正 / code 判定口径）");
 
-  // ===== 9. 注册表（TTL / LRU / 身份 / 占用）=====
+
   const registry = registryMod.registry;
   assert(registryMod.CLIENT_SESSION_TTL_MS === 2 * 3600 * 1000 && registryMod.CLIENT_TOOL_SESSION_TTL_MS === 10 * 60 * 1000, "TTL 常量 2h / 10min");
   assert(registryMod.ttlMs({ sessionId: "s" }) === registryMod.CLIENT_SESSION_TTL_MS, "带会话 id 的记录按 2h");
@@ -311,20 +306,20 @@ async function main() {
   assert(registry.resolve("s-1", 83, "acc-1").reason === "model-mismatch", "换模型 → 作废重建");
   registry.register(registryMod.sessionRecord({ conversationId: "conv-x", fingerprints: ["f"], modelType: 91, accountId: "acc-1", sessionId: "s-1" }));
   assert(registry.resolve("s-1", 91, "acc-2").reason === "account-mismatch", "换账号 → 作废重建");
-  // 真实顺序：选路时先对账（记下本次凭证身份），再登记记录 → 记录带上身份
+
   registry.reconcileIdentity(registryMod.identityOf("acc-1", "uid-1"));
   registry.register(registryMod.sessionRecord({ conversationId: "conv-x", fingerprints: ["f"], modelType: 91, accountId: "acc-1", sessionId: "s-1" }));
   assert(registry.resolve("s-1", 91, "acc-1").kind === "reuse", "身份一致 → 复用");
   const cleared = registry.reconcileIdentity(registryMod.identityOf("acc-1", "uid-2"));
   assert(cleared === 1, `同一账号换用户 → 名下会话作废（实际 ${cleared} 条）`);
   assert(registry.resolve("s-1", 91, "acc-1").kind === "rebuild", "作废后重建");
-  // 工具续接索引与身份隔离
+
   registry.reconcileIdentity(registryMod.identityOf("acc-1", "uid-1"));
   registry.register(registryMod.sessionRecord({ conversationId: "conv-t", fingerprints: ["f"], modelType: 91, accountId: "acc-1", sessionId: "s-2", pendingCallIds: ["call-a"], turnRequestId: "turn-1" }));
   assert(registry.lookupByCallId("call-a") && registry.lookupByCallId("call-a").conversationId === "conv-t", "call 索引命中");
   registry.reconcileIdentity(registryMod.identityOf("acc-1", "uid-3"));
   assert(registry.lookupByCallId("call-a") === null, "换号后工具续接不返回旧身份记录（不把 tool 结果提交到上一个用户的会话）");
-  // LRU：超过上限淘汰最久未写
+
   registry.clearAll();
   for (let i = 0; i < registryMod.MAX_CLIENT_SESSIONS; i++) {
     registry.register(registryMod.sessionRecord({ conversationId: `conv-${i}`, fingerprints: [], modelType: 91, accountId: "a", sessionId: `s-lru-${i}` }));
@@ -336,7 +331,7 @@ async function main() {
   registry.clearAll();
   console.log("registry ok（TTL / 占用 / 模型·账号·身份隔离 / call 索引 / LRU）");
 
-  // ===== 10. 收尾守卫（硬约束 1 的落点）=====
+
   const terminals = [];
   const guardCtx = {
     baseUrl: "http://127.0.0.1:1", credentials: { token: "t", uid: "u" },
@@ -348,19 +343,19 @@ async function main() {
   guard.markActive();
   await guard.close("completed", null);
   assert(!registry.isInflight("s-g"), "收尾释放占用");
-  await guard.close("failed", null); // 幂等：早退不发第二次请求（baseUrl 指向不可达端口，发出去会慢）
+  await guard.close("failed", null);
   const quietGuard = new turnExecutor.FinishGuard(guardCtx, false);
   await quietGuard.close("completed", null);
   assert(true, "close 幂等且未 active 时不报终态");
   assert(terminals.length === 0, "终态上报失败被吞掉（不把成功轮次变成失败）");
   console.log("turnExecutor ok（占用释放 / close 幂等 / 终态上报容错）");
 
-  // ===== 11. 状态机端到端（假上游，三规则 + 三条硬约束 + 并发隔离）=====
+
   const requests = [];
   let turnScript = [];
-  let holdNextTurn = false; // 卡住下一条 turn（并发隔离用例）
+  let holdNextTurn = false;
   let releaseTurn = null;
-  let balanceScript = []; // 积分接口的逐次应答脚本
+  let balanceScript = [];
   const server = http.createServer((req, res) => {
     let raw = "";
     req.on("data", (c) => (raw += c));
@@ -368,7 +363,7 @@ async function main() {
       let body = null;
       try { body = JSON.parse(raw); } catch { body = null; }
       requests.push({ path: req.url, body, headers: req.headers });
-      // 积分接口（CATPAW_BALANCE_URL 指到这里）：按脚本逐次应答，缺省给一个可用响应
+
       if (req.url.includes("/gateway/credit/balance")) {
         const script = balanceScript.shift() || { status: 200, body: { code: 0, data: { availableCredits: "123.5" } } };
         res.writeHead(script.status || 200, { "content-type": "application/json" });
@@ -398,13 +393,13 @@ async function main() {
           await new Promise((resolve) => { releaseTurn = resolve; });
         }
         if (script.broken) {
-          // 先让首帧真正送达（与 proxy-smoke 的 /broken 同款：立即 destroy 会把缓冲整段 RST，
-          // 客户端侧表现为 fetch 本身失败而不是「流中途断」），再掐断连接
+
+
           setTimeout(() => res.destroy(), 80);
           return;
         }
         res.write(event({ type: "assistant", messageId: "m1", content: blocksOut, finished: true }, { prompt_tokens: 10, completion_tokens: 5, total_tokens: 100 }));
-        // 硬约束 2：finished=true 之后仍继续下发（客户端必须读到服务端关连接）
+
         if (script.tail) {
           res.write(event({ type: "assistant", messageId: "m1", content: [{ type: "text", text: "Hello" }, { type: "text", text: script.tail }], finished: true }));
         }
@@ -426,14 +421,14 @@ async function main() {
   const meta = { conversationId: "sess-Z" };
   const textOf = (events) => events.filter((e) => e.type === "delta").map((e) => e.delta.content || "").join("");
 
-  // 规则 3：全新会话（全量 round + running/completed）
+
   let events = [];
   await conversation.runConversation({ account, secrets, meta, body: { model: "glm-5.3-flash", stream: true, messages: [{ role: "user", content: "一" }] }, emit: (e) => events.push(e) });
   assert(requests.filter((r) => r.path.includes("/round"))[0].body.messages.length === 1, "规则 3：全新会话全量 round");
   assert(requests.filter((r) => r.path.includes("/event")).map((r) => r.body.data.status).join(",") === "running,completed", "硬约束 1：轮次结束回报 completed");
   assert(textOf(events) === "Hello", "流式正文下发");
 
-  // 规则 2：长会话新轮次（增量）
+
   requests.length = 0;
   events = [];
   await conversation.runConversation({ account, secrets, meta, body: { model: "glm-5.3-flash", stream: true, messages: [
@@ -442,7 +437,7 @@ async function main() {
   const incrementRound = requests.filter((r) => r.path.includes("/round"))[0];
   assert(incrementRound.body.messages.length === 1 && incrementRound.body.conversationId === "conv-1", "规则 2：复用会话 + 只提交增量");
 
-  // 规则 1：工具续接（不 round、不重复 running）
+
   requests.length = 0;
   events = [];
   turnScript = [{ content: "", toolCalls: [{ id: "call-1", name: "get_weather", args: '{"city":"bj"}' }] }];
@@ -469,7 +464,7 @@ async function main() {
   const toolTurn = requests.find((r) => r.path.includes("/turn"));
   assert(toolTurn.body.message.type === "tool" && toolTurn.body.message.content[0].toolName === "get_weather", "规则 1：turn 提交回填 toolName 的 tool 消息");
 
-  // 硬约束 3：非流式辅助请求不读不写会话映射
+
   const before = registry.stats();
   requests.length = 0;
   events = [];
@@ -478,7 +473,7 @@ async function main() {
   assert(registry.stats().sessions === before.sessions, "硬约束 3：非流式不写会话映射");
   assert(textOf(events) === "标题", "非流式照样产出 delta（由服务端聚合）");
 
-  // 硬约束 3：并发冲突 → 独立 conversation 且不写映射
+
   const metaCq = { conversationId: "sess-CQ" };
   requests.length = 0;
   events = [];
@@ -497,7 +492,7 @@ async function main() {
   ] }, emit: (e) => events.push(e) });
   const concurrentEvents = [];
   const concurrentPromise = (async () => {
-    await waitHold(); // 等 A 占住会话（进入 turn）
+    await waitHold();
     await conversation.runConversation({ account, secrets, meta: metaCq, body: { model: "glm-5.3-flash", stream: true, messages: [
       { role: "user", content: "一" }, { role: "assistant", content: "Hello" }, { role: "user", content: "B 请求" },
     ] }, emit: (e) => concurrentEvents.push(e) });
@@ -513,7 +508,7 @@ async function main() {
   const resident = registry.resolve("sess-CQ", 91, "acc-1");
   assert(resident.kind === "reuse" && resident.record.conversationId === "conv-1", "冲突请求不写会话映射（主会话映射仍是 A 的）");
 
-  // 硬约束 2：finished=true 之后的内容仍要读到底
+
   requests.length = 0;
   events = [];
   turnScript = [{ content: "Hello", tail: "尾段" }];
@@ -524,7 +519,7 @@ async function main() {
   ] }, emit: (e) => events.push(e) });
   assert(textOf(events) === "Hello尾段", `硬约束 2：finished=true 之后仍读到底（实际 ${JSON.stringify(textOf(events))}）`);
 
-  // 硬约束 2 + 失败路径：流中途断 → 发 failed 终态 + 流内 error 帧
+
   requests.length = 0;
   events = [];
   turnScript = [{ broken: true }];
@@ -537,7 +532,7 @@ async function main() {
   const failedStatuses = requests.filter((r) => r.path.includes("/event")).map((r) => r.body.data.status);
   assert(failedStatuses.includes("failed"), `断流回报 failed 终态（实际 ${failedStatuses.join(",")}）`);
 
-  // 入参错误 400 不外发（判定阶段释放占用）
+
   let badErr = null;
   try {
     await conversation.runConversation({ account, secrets, meta, body: { model: "nope-model", stream: true, messages: [{ role: "user", content: "x" }] }, emit: () => {} });
@@ -547,7 +542,7 @@ async function main() {
 
   console.log("state machine ok（三规则 / 三条硬约束 / 并发隔离 / 失败收尾）");
 
-  // ===== 12. 凭据与目录辅助 =====
+
   assert(credentials.passportTokenOf("X-Passport-Token=abc; other=1") === "abc", "Cookie 串取 X-Passport-Token");
   assert(credentials.passportTokenOf("raw-token") === "raw-token", "裸 token 原样");
   assert(credentials.passportTokenOf("x-passport-token=ABC") === "ABC", "字段名大小写不敏感");
@@ -568,7 +563,7 @@ async function main() {
   assert(normalized.contextLength === 1024000 && normalized.defaultContextWindow === "1024000", "context 档位从 parameterDefinitions 取上限与默认");
   console.log("credentials/catalog ok（Cookie 解析 / 上游覆盖 / 目录过滤与归一）");
 
-  // ===== 12b. 积分查询（余额链路：账号层 credits.refreshAccount 认的三个出口）=====
+
   const balance = require(path.join(dir, "balance.cjs"));
   const balanceAccount = { id: "acc-bal", channel: "catpaw", uid: "cp-bal", meta: JSON.stringify({}) };
   const balanceSecrets = { token: "tok-bal", meta: {} };
@@ -596,7 +591,7 @@ async function main() {
   assert(noToken.unavailable === true, "取不到凭证 → unavailable（不是 authError，避免误标 relogin）");
   assert(balance.balanceUrl() === process.env.CATPAW_BALANCE_URL, "CATPAW_BALANCE_URL 覆盖生效（本地联调/自测入口）");
 
-  // 账号层闭环：credits.refreshAccount 认这三种出口，落库 credits/creditsAt 并唤醒 exhausted 账号
+
   const credits = require("../electron/backend/proxy/credits.cjs");
   const balanceAccId = store.addAccount({ channel: "catpaw", uid: "cp-bal", name: "积分自测号", token: "tok-bal", source: "paste" });
   balanceScript = [{ status: 200, body: { code: 0, data: { availableCredits: "777" } } }];
@@ -612,14 +607,11 @@ async function main() {
   store.removeAccount(balanceAccId);
   console.log("balance ok（字符串余额 / 套餐透传 / 401 与 4011 / 业务错误 / 未返回不折算为 0 / 账号层闭环）");
 
-  // ===== 13. 过网关端到端（真 server.cjs + 假上游）：stateful 分流 / 记账 / 档位注入 =====
-  // 这一段是「接缝」的验收：模型归属 → 号池选号 → attemptChat 的 stateful 分流 → chatSession
-  // → emit 回流 → server 组装 SSE / 聚合 / 记账。协议层自测绿不代表这条链通。
   const gateway = require("../electron/backend/proxy/server.cjs");
   store.open();
   const key = store.createKey({ name: "catpaw 自测", route: "auto", dailyQuota: 100, rateLimit: 0 });
   const accountId = store.addAccount({ channel: "catpaw", uid: "cp-e2e", name: "CatPaw 端到端号", token: "tok-e2e", source: "paste" });
-  // 反向映射用例可切换的配置（server 每请求读一次 settings）
+
   let gwReverseAliases = {};
   const gwSettings = () => ({
     modelReverseAliases: gwReverseAliases,
@@ -627,7 +619,7 @@ async function main() {
     routeStrategy: "smart", fixedChannel: "", modelOverrides: {}, debugStatus: false,
     humanizeJitter: false, disabledModels: [], modelFallback: {},
     channelCooldownMs: 800, channelCooldownCapMs: 3200,
-    // 思考档位注入用例：两个模型各绑一档（medium 需归并，off 应完全不发 effort）
+
     modelCustom: { "kimi-k3": { reasoningEffort: "medium" }, "glm-5.3-flash": { reasoningEffort: "off" } },
   });
   const started = await gateway.start(gwSettings);
@@ -640,7 +632,7 @@ async function main() {
     });
   const e2eMeta = { conversationId: "sess-E2E" };
 
-  // 13.1 流式：模型只属 catpaw → 路由到本家；SSE 内容 + usage + [DONE]
+
   requests.length = 0;
   turnScript = [{ content: "网关端到端" }];
   let resp = await call({ model: "kimi-k3", stream: true, stream_options: { include_usage: true }, messages: [{ role: "user", content: "你在吗" }] });
@@ -654,19 +646,19 @@ async function main() {
   assert(roundE2e && roundE2e.headers.cookie === "X-Passport-Token=tok-e2e", "上游收到 Cookie 形态凭证（号池凭据链路完整）");
   assert(requests.some((r) => r.path.includes("/event") && r.body.data.status === "completed"), "过网关也走完整的轮次收尾");
 
-  // 13.2 记账：usage_requests 落行且渠道/模型/账号可归因（方案验证要点 11）
+
   const usageRow = store.recentRequests(1)[0];
   assert(usageRow && usageRow.channel === "catpaw" && usageRow.model === "kimi-k3" && usageRow.accountId === accountId, `记账行可归因（实际 ${usageRow && `${usageRow.channel}/${usageRow.model}`}）`);
   assert(usageRow.status === 200 && usageRow.promptTokens === 95 && usageRow.completionTokens === 5, `记账 usage 为修正后口径（实际 ${usageRow.promptTokens}/${usageRow.completionTokens}）`);
 
-  // 13.3 非流式：由 server 聚合（协议层只发 delta）
+
   requests.length = 0;
   turnScript = [{ content: "聚合正文" }];
   resp = await call({ model: "glm-5.3-flash", stream: false, messages: [{ role: "user", content: "非流式" }] });
   const body = await resp.json();
   assert(resp.status === 200 && body.choices[0].message.content === "聚合正文", `非流式聚合正确（实际 ${resp.status}/${JSON.stringify(body.choices && body.choices[0].message.content)}）`);
 
-  // 13.5 工具调用过网关：tool_calls 增量必须原样穿透服务端的 delta 清洗（不被 stripEmptyDelta 吃掉）
+
   requests.length = 0;
   turnScript = [{ content: "", toolCalls: [{ id: "gw-call-1", name: "get_weather", args: '{"city":"bj"}' }] }];
   const toolSse = await (await call({
@@ -680,10 +672,10 @@ async function main() {
   assert(gwTurn && gwTurn.body.toolConfigs.length === 1 && gwTurn.body.availableTools[0] === "get_weather", "工具配置下发到上游（toolConfigs + availableTools）");
   assert(requests.every((r) => !r.path.includes("/event") || r.body.data.status !== "completed"), "工具调用轮不报 completed（上游语义里这轮还没结束）");
 
-  // 13.4 思考档位注入（模型页自定义强度 → 上游 declarativeParams，本家三档归并）
+
   requests.length = 0;
   turnScript = [{ content: "中档" }];
-  // 必须把响应读完再断言：网关先写 SSE 头、上游请求在其后才发出，不读体就查 requests 是竞态
+
   await (await call({ model: "kimi-k3", stream: true, messages: [{ role: "user", content: "中档" }] })).text();
   const mediumRound = requests.find((r) => r.path.includes("/round"));
   assert(mediumRound && mediumRound.body.requestContext && mediumRound.body.requestContext.modelParams.declarativeParams.effort === "high", `注入 medium → 归并为 high（实际 ${JSON.stringify(mediumRound && mediumRound.body.requestContext)}）`);
@@ -691,11 +683,11 @@ async function main() {
   turnScript = [{ content: "关档" }];
   await (await call({ model: "glm-5.3-flash", stream: true, messages: [{ role: "user", content: "关档" }] })).text();
   const offRound = requests.find((r) => r.path.includes("/round"));
-  // glm-5.3-flash 有静态默认 context 档位，requestContext 会照常出现——只断言没有 effort
+
   const offParams = offRound && offRound.body.requestContext && offRound.body.requestContext.modelParams.declarativeParams;
   assert(offRound && (!offParams || offParams.effort === undefined), "off 不应下发 effort");
   assert(offParams && offParams.context === "1024000", "模型默认 context 档位照常下发（off 只影响 effort）");
-  // 13.6 反向映射：统一虚拟名请求 → 上游必须收到映射后的**真实模型**（不得透传统一名）
+
   gwReverseAliases = { "AgentHub-1.0": { catpaw: "kimi-k3" } };
   requests.length = 0;
   turnScript = [{ content: "反向映射真名" }];
@@ -705,7 +697,7 @@ async function main() {
   assert(revRound && revRound.body.modelType === 83, `上游收到映射后的真实模型 modelType=83（kimi-k3），实际 ${revRound && revRound.body.modelType}`);
   assert(revSse.includes('"model":"AgentHub-1.0"'), "响应 model 字段保持统一请求名（契约不变）");
 
-  // 13.7 历史脏配置（自映射 catpaw -> AgentHub-1.0）：不得把统一名透传给 CatPaw，且不发上游请求
+
   gwReverseAliases = { "AgentHub-1.0": { catpaw: "AgentHub-1.0" } };
   requests.length = 0;
   const selfMap = await call({ model: "AgentHub-1.0", stream: false, messages: [{ role: "user", content: "自映射" }] });

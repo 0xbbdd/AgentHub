@@ -15,17 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · v1.27.0 整改的 DOM 校验（无头，不截图）：把 dist 装进隐藏窗口，真实点击 + 真实样式断言：
-//   ① 自动化页「正在执行」卡片：任务名是中文、进度条带数字百分比、条宽与数字一致；
-//   ② 任务时间线的任务列是中文名（不再是 extract / distill 这类英文 id）；
-//   ③ 九个页面（含默认隐藏的四页）+ 配置板块：不再有把 mem-chip 当按钮用的动作型元素（chip 选择器除外）；
-//   ④ 所有按钮的类都在全局按钮类（btn/btn-cta/btn-ghost/btn-outline/btn-link）或既有控件类之内；
-//   ⑤ 按钮尺寸命中标准规格（高度 30 / 圆角 8 / 字号 12 / 字重 600），行内文字按钮 26；
-//   ⑥ memory.css 不含任何 .btn 覆盖（按钮样式完全来自 global.css，与用量统计同源）；
-//   ⑦ 全程无 JS 报错。
-//
-// 用法（必须用 Electron 本体跑，不能加 ELECTRON_RUN_AS_NODE）：
-//   ./node_modules/electron/dist/electron.exe tools/memory-ui-round4.cjs
 "use strict";
 
 const fs = require("fs");
@@ -69,7 +58,7 @@ function check(name, cond, extra) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const PAGES = ["仪表盘", "记忆浏览", "项目归档", "深层画像", "Agent 接入", "检索与索引", "自动化", "导入与去重", "WebDAV同步"];
-/** 全局按钮类 ∪ 模块内既有的选择器/图标控件类（分段控件 sw-item、页签、弹窗关闭钮等） */
+
 const CTRL_WHITELIST = /\b(btn|btn-cta|btn-ghost|btn-outline|btn-link|btn-sm|sw-item|mem-chip|mem-dlg-close|tab|tab-config|icon-btn|cfg-subtab)\b/;
 
 async function main() {
@@ -102,7 +91,7 @@ async function main() {
       return true;
     }, label);
 
-  /** 把 9 个页签全部勾回（配置页 → 界面 → 显示的页签 → 保存 → 完成）：一次性覆盖所有页面，含默认隐藏的「检索与索引」 */
+
   async function setAllTabs() {
     await page(() => {
       const btn = [...document.querySelectorAll(".tabs button.tab-config")].find((b) => !b.textContent.includes("完成"));
@@ -114,7 +103,7 @@ async function main() {
       if (sub) sub.click();
     });
     await sleep(800);
-    // v1.29.0 起配置项按后端 schema 的 tier 渲染：「显示的页签」(ui.tabs) 归 advanced 档，默认收在「高级项」里，先展开再找
+
     await page(() => {
       const btn = [...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith("高级项") && !b.textContent.includes("收起"));
       if (btn) btn.click();
@@ -146,7 +135,7 @@ async function main() {
     await sleep(1200);
   }
 
-  // 进入记忆中枢
+
   const switched = await page(() => {
     const mem = [...document.querySelectorAll(".module-card")].find((c) => c.textContent.includes("记忆中枢"));
     if (!mem) return false;
@@ -228,7 +217,7 @@ async function main() {
         return !p || (p.offsetParent !== null && getComputedStyle(p).display !== "none");
       });
       if (!scope) return { total: 0, list: [], chips: [] };
-      // 选择器 chip（多选/单选）保留胶囊形态是刻意的，不算动作按钮
+
       const chips = [...scope.querySelectorAll(".mem-chip.click")].filter((el) => {
         const role = el.getAttribute("role") || "";
         return role !== "checkbox" && role !== "radio";

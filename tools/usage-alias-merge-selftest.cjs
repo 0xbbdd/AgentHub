@@ -8,26 +8,16 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// issue #96 回归守卫：未配置价格的模型 → 归并 → 确认归并，必须「有反应」
-//
-// 现象（GitHub issue #96）：部分模型没有价格 → 拉取价格 → 归并 → 确认归并后
-// 模型仍滞留未配置列表、费用不变，看起来什么都没发生。
-// 主根因（effective_from 晚于历史记录）已随 v1.59.1 修复（schema 5→6）；本守卫锁三件事：
-//   A. 归并记录放开供应商限制（schema 6→7）：目标只有其它供应商精确价时回落套用，
-//      通配价优先于错配精确价；无任何可匹配价格行时 addAlias 返回 unresolved>0 供前端明示
-//   B. 别名记录放开生效下限（schema 5→6 的既有契约，防回退）
-//   C. replacePrices 对未携带 aliases 的旧版远端 payload 不清空本机归并映射
-//
-// 全部在沙箱数据目录内运行，带安全闸门，绝不触碰真实用量库。
+
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
 const SANDBOX = fs.mkdtempSync(path.join(os.tmpdir(), "ah-issue96-"));
-process.env.USERPROFILE = SANDBOX; // Windows os.homedir()
-process.env.HOME = SANDBOX; // Linux/macOS os.homedir()
-process.env.APPDATA = path.join(SANDBOX, "appdata"); // 隔离真实 %APPDATA%，防止 migrateLegacyAppData 把旧版 DosageSync 库拷进沙箱
+process.env.USERPROFILE = SANDBOX;
+process.env.HOME = SANDBOX;
+process.env.APPDATA = path.join(SANDBOX, "appdata");
 
 let pass = 0, fail = 0; const bad = [];
 function ok(name, cond, extra) {
@@ -48,7 +38,7 @@ if (!path.resolve(dbPath).toLowerCase().startsWith(path.resolve(SANDBOX).toLower
 
 const db = require("../electron/backend/db.cjs");
 const day = 24 * 60 * 60 * 1000;
-const oldTs = Date.now() - 90 * day; // 90 天前的老记录
+const oldTs = Date.now() - 90 * day;
 
 function rec(id, model, provider, tokens, startedAt) {
   return {
@@ -110,7 +100,7 @@ ok("远端显式空数组 → 本机别名清空（LWW 语义不变）", db.list
 
 console.log("");
 console.log("=== 场景 E：无别名时供应商精确价仍优先（不改变既有计费）===");
-// 通配价生效更晚也必须让位精确价（审查整改后的三级排序：精确 > 通配 > 错配兜底）
+
 db.savePrice({ modelId: "qwen3.7-flash", providerId: "trae", inputPerM: 1, outputPerM: 2, effectiveFrom: 0 }, "自测");
 db.savePrice({ modelId: "qwen3.7-flash", providerId: null, inputPerM: 9, outputPerM: 9, effectiveFrom: Date.now() }, "自测");
 db.insertRecords([rec("e1", "qwen3.7-flash", "trae", 1000)]);

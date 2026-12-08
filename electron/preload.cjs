@@ -8,13 +8,13 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 预加载脚本：通过 contextBridge 暴露安全的 IPC 调用桥给渲染进程
-// 白名单机制：只放行后端 ipc.cjs 已注册的命令，防止渲染进程被注入后调用任意通道（纵深防御）
+
+
 "use strict";
 const { contextBridge, ipcRenderer } = require("electron");
 
 const ALLOWED_COMMANDS = new Set([
-  // ===== 框架 =====
+
   "load_config",
   "save_config",
   "get_app_version",
@@ -22,7 +22,7 @@ const ALLOWED_COMMANDS = new Set([
   "get_data_dir",
   "open_data_dir",
   "browse_dir",
-  // ===== 软件更新 =====
+
   "get_is_portable",
   "get_update_status",
   "check_update",
@@ -31,28 +31,28 @@ const ALLOWED_COMMANDS = new Set([
   "clear_update_cache",
   "open_release_page",
   "open_repo_page",
-  // ===== 技能仓库：WebDAV =====
+
   "webdav_sync",
   "webdav_cancel",
   "webdav_status",
   "webdav_logs",
   "webdav_devices",
-  // ===== 技能仓库：工具适配器 =====
+
   "list_tools",
   "skills_side_stats",
   "probe_agents",
   "remove_tool",
-  // ===== 技能仓库：总览 / 技能库 =====
+
   "get_overview",
   "list_skills",
   "get_skill",
-  // ===== 技能仓库：同步 / 报告 =====
+
   "sync_plan",
   "sync_execute",
   "list_reports",
   "read_report",
   "open_report",
-  // ===== 技能仓库：冲突 / 挂载 / 回收站 / 自动感知 =====
+
   "list_conflicts",
   "get_conflict_diff",
   "resolve_conflict",
@@ -65,14 +65,14 @@ const ALLOWED_COMMANDS = new Set([
   "remove_skill",
   "watch_status",
   "adopt_hub_skill",
-  // ===== 用量同步（原「用量记录同步」；与框架冲突的 4 个命令加 sync_ 前缀） =====
+
   "sync_load_config",
   "sync_save_config",
-  // 数据源
+
   "list_sources",
   "detect_source",
   "health_source",
-  // 汇总查询
+
   "get_summary",
   "get_trend",
   "get_heatmap",
@@ -80,22 +80,22 @@ const ALLOWED_COMMANDS = new Set([
   "get_dimensions",
   "get_device_breakdowns",
   "get_records",
-  // 同步
+
   "start_sync",
   "cancel_sync",
   "get_sync_progress",
   "get_sync_logs",
   "clear_sync_logs",
-  // 本机存储（备份压缩包）
+
   "get_backup_info",
   "browse_backup_file",
   "restore_backup",
-  // 设备
+
   "get_devices",
   "delete_device",
-  // 导出
+
   "export_data",
-  // 计费
+
   "get_prices",
   "get_price_versions",
   "save_price",
@@ -112,7 +112,7 @@ const ALLOWED_COMMANDS = new Set([
   "get_newapi_pricing_status",
   "preview_newapi_pricing",
   "apply_newapi_pricing",
-  // 数据目录与缓存（用量模块自己的数据目录，与框架 get_data_dir 区分开）
+
   "sync_get_data_dir",
   "sync_open_data_dir",
   "get_data_dir_info",
@@ -120,7 +120,7 @@ const ALLOWED_COMMANDS = new Set([
   "set_data_dir",
   "reset_data_dir",
   "reset_local_cache",
-  // ===== 反代网关 =====
+
   "proxy_status",
   "proxy_start",
   "proxy_stop",
@@ -163,8 +163,8 @@ const ALLOWED_COMMANDS = new Set([
   "proxy_account_import_file",
   "proxy_models",
   "proxy_models_sync",
-  // 自定义提供商（中转站 / 自建 OpenAI 兼容端点）：命令名必须与 backend/proxy/index.cjs 的
-  // handle() 注册面一一对应，漏登记的表现是渲染层收到「未授权的 IPC 命令」并卡在假死态
+
+
   "proxy_provider_list",
   "proxy_provider_create",
   "proxy_provider_update",
@@ -188,7 +188,7 @@ const ALLOWED_COMMANDS = new Set([
   "proxy_oplog_list",
   "proxy_oplog_ops",
   "proxy_oplog_export",
-  // ===== 反代网关：网络代理（出口池） =====
+
   "proxy_netproxy_list",
   "proxy_netproxy_save",
   "proxy_netproxy_remove",
@@ -199,21 +199,21 @@ const ALLOWED_COMMANDS = new Set([
   "proxy_open_rules_dir",
   "proxy_open_data_dir",
   "proxy_vault_status",
-  // ===== 反代网关：号池 WebDAV 同步 =====
+
   "proxy_poolsync_status",
   "proxy_poolsync_run",
   "proxy_poolsync_cancel",
-  // ===== 反代网关：生态接入（CC Switch） =====
+
   "proxy_ccswitch_status",
   "proxy_ccswitch_register",
-  // ===== 统一 WebDAV（设置 · 数据存储：共享服务器 + 三模块根目录） =====
+
   "webdav_shared_get",
   "webdav_shared_save",
   "webdav_shared_test",
   "webdav_shared_clear",
-  // ===== 四大板块启用开关（issue #91） =====
+
   "module_toggle",
-  // ===== 记忆中枢：配置 / 根目录 =====
+
   "memory_config_get",
   "memory_config_save",
   "memory_config_reset",
@@ -224,7 +224,7 @@ const ALLOWED_COMMANDS = new Set([
   "memory_status",
   "memory_toggle",
   "memory_costs_estimate",
-  // ===== 记忆中枢：读写 / 浏览 =====
+
   "memory_stats",
   "memory_list",
   "memory_get",
@@ -236,11 +236,11 @@ const ALLOWED_COMMANDS = new Set([
   "memory_tags",
   "memory_recent",
   "memory_heatmap",
-  // ===== 记忆中枢：回收站 =====
+
   "memory_trash_list",
   "memory_trash_restore",
   "memory_trash_purge",
-  // ===== 记忆中枢：项目归类 =====
+
   "memory_projects",
   "memory_project_detail",
   "memory_project_merge",
@@ -249,7 +249,7 @@ const ALLOWED_COMMANDS = new Set([
   "memory_project_suggest",
   "memory_project_confirm",
   "memory_project_attach",
-  // ===== 记忆中枢：索引 / 检索 =====
+
   "memory_index_status",
   "memory_index_build",
   "memory_index_rebuild",
@@ -262,7 +262,7 @@ const ALLOWED_COMMANDS = new Set([
   "memory_digest",
   "memory_timeline",
   "memory_supersede",
-  // ===== 记忆中枢：Agent 接入 =====
+
   "memory_agents_list",
   "memory_agent_verify",
   "memory_agent_verify_all",
@@ -273,13 +273,13 @@ const ALLOWED_COMMANDS = new Set([
   "memory_agents_tools",
   "memory_bridge_status",
   "memory_bridge_restart",
-  // ===== 记忆中枢：报告 / 导出 =====
+
   "memory_reports_list",
   "memory_report_read",
   "memory_export",
   "memory_export_zip",
   "memory_open_dir",
-  // ===== 记忆中枢：模型与网关 =====
+
   "memory_provider_list",
   "memory_gateway_list",
   "memory_provider_save",
@@ -300,7 +300,7 @@ const ALLOWED_COMMANDS = new Set([
   "memory_llm_routing_save",
   "memory_llm_test_call",
   "memory_llm_usage",
-  // ===== 记忆中枢：自动化任务 =====
+
   "memory_auto_status",
   "memory_auto_timeline",
   "memory_auto_task_run",
@@ -309,7 +309,7 @@ const ALLOWED_COMMANDS = new Set([
   "memory_auto_cancel",
   "memory_auto_cost",
   "memory_auto_report",
-  // ===== 记忆中枢：深层记忆 / 蒸馏 / 画像 / 队列 =====
+
   "memory_distill_run",
   "memory_profile_get",
   "memory_profile_generate",
@@ -318,7 +318,7 @@ const ALLOWED_COMMANDS = new Set([
   "memory_health_get",
   "memory_review_list",
   "memory_review_resolve",
-  // ===== 记忆中枢：WebDAV 同步 =====
+
   "memory_sync_status",
   "memory_sync_run",
   "memory_sync_cancel",
@@ -329,7 +329,7 @@ const ALLOWED_COMMANDS = new Set([
   "memory_conflicts_resolve_recommended",
   "memory_sync_devices",
   "memory_sync_packs",
-  // ===== 记忆中枢：去重 =====
+
   "memory_dedup_status",
   "memory_dedup_scan",
   "memory_dedup_review_list",
@@ -337,7 +337,7 @@ const ALLOWED_COMMANDS = new Set([
   "memory_dedup_pairs_get",
   "memory_dedup_pairs_clear",
   "memory_dedup_layer_toggle",
-  // ===== 记忆中枢：导入引擎 =====
+
   "memory_import_sources",
   "memory_import_source_save",
   "memory_import_source_detect",
@@ -349,7 +349,7 @@ const ALLOWED_COMMANDS = new Set([
   "memory_import_cursors_get",
   "memory_import_cursors_reset",
   "memory_import_map_save",
-  // ===== 远程网关（桌面连远程 Docker 版）=====
+
   "remote_targets_list",
   "remote_targets_save",
   "remote_targets_delete",
@@ -365,7 +365,7 @@ contextBridge.exposeInMainWorld("agenthub", {
     }
     return ipcRenderer.invoke(cmd, args);
   },
-  // 主进程广播（更新状态 / WebDAV 进度 / focus-update 跳转信号），返回退订函数
+
   onUpdateEvent: (callback) => {
     if (typeof callback !== "function") return () => {};
     const listener = (_event, payload) => callback(payload);

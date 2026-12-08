@@ -8,9 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-/**
- * 自动化测试：深层画像持久缓存与自愈机制验证
- */
+
 "use strict";
 
 const fs = require("fs");
@@ -50,7 +48,7 @@ try {
   console.log("   ✓ saveCache / loadCache 正常");
 
   console.log("2. 测试 restoreIfMissing 自愈恢复机制...");
-  // 模拟 Store 对象
+
   const memoryStore = {};
   const reindexed = [];
   const fakeStore = {
@@ -62,10 +60,10 @@ try {
     },
   };
 
-  // 初始时 store 里没有任何 profile/*.md
+
   assert.strictEqual(fakeStore.read("profile/persona.md"), null);
 
-  // 执行自愈恢复
+
   const restoreRes = profileCache.restoreIfMissing(fakeStore, testDataDir, (rel) => reindexed.push(rel));
   assert.deepStrictEqual(restoreRes.restored.sort(), ["habits", "persona", "preferences", "tech"].sort());
   assert.strictEqual(fakeStore.read("profile/persona.md"), sampleSections.persona);
@@ -74,7 +72,7 @@ try {
   console.log("   ✓ 缺失时自动自愈恢复 4 个分区成功");
 
   console.log("3. 测试本地已存在内容时不再重复覆盖...");
-  // 再次调用，此时 store 里已存在，不应再次 restore
+
   reindexed.length = 0;
   const secondRestore = profileCache.restoreIfMissing(fakeStore, testDataDir, (rel) => reindexed.push(rel));
   assert.strictEqual(secondRestore.restored.length, 0, "已存在时不应重复还原");
@@ -82,7 +80,7 @@ try {
   console.log("   ✓ 避免无效重复覆盖机制正常");
 
   console.log("4. 测试 syncStoreToCache 镜像同步...");
-  // 用户在本地编辑了 habits
+
   fakeStore.writeAtomic("profile/habits.md", "- [pinned] 每日敏捷回顾\n  证据：id999");
   const syncOk = profileCache.syncStoreToCache(fakeStore, testDataDir);
   assert.strictEqual(syncOk, true, "syncStoreToCache 应当返回 true");

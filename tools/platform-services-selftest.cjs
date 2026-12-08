@@ -1,7 +1,4 @@
-/**
- * 平台基础层自测：目录语义 + 能力矩阵可跨平台注入验证。
- * 用法：node tools/platform-services-selftest.cjs
- */
+
 "use strict";
 
 const assert = require("node:assert/strict");

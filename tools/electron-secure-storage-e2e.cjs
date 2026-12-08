@@ -1,7 +1,4 @@
-/**
- * 真实系统安全存储 E2E：在 Electron 内核中验证 safeStorage 后端可用、enc:v1 往返、
- * 以及框架 WebDAV 凭据确实以密文落盘。Linux 需在 dbus + gnome-keyring 会话中运行。
- */
+
 "use strict";
 
 const fs = require("node:fs");

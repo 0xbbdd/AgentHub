@@ -8,14 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 数字 / 日期格式化工具
 
-/**
- * token 数值中文单位换算（全站统一口径，含图表与托盘）：
- * - 数值 < 1,000 时显示原始整数；
- * - 千(÷1e3)、万(÷1e4)、百万(÷1e6)、千万(÷1e7)、亿(÷1e8)、百亿(÷1e10，上限延伸)；
- * - 带单位时统一保留 2 位小数，整数部分自动千分位（数值 ≥1e13 才会出现）。
- */
 export function formatToken(n: number): string {
   if (!isFinite(n)) return "0";
   const abs = Math.abs(n);
@@ -38,18 +31,18 @@ export function formatToken(n: number): string {
   return Math.round(n).toLocaleString("en-US");
 }
 
-/** 完整千分位 */
+
 export function formatInteger(n: number): string {
   return Math.round(n).toLocaleString("en-US");
 }
 
-/** 百分比（0~1 → "95.7%"） */
+
 export function formatPercent(rate: number, digits = 1): string {
   if (!isFinite(rate)) return "0%";
   return (rate * 100).toFixed(digits) + "%";
 }
 
-/** 费用：聚合卡显示 2 位（¥1,234.56），明细/小字传小数位 4（¥0.0182）；符号随显示币种（CNY=¥ / USD=$） */
+
 export function formatCost(n: number | null | undefined, digits = 2, currency = "CNY"): string {
   const v = Number(n);
   if (!isFinite(v)) return "—";
@@ -57,7 +50,7 @@ export function formatCost(n: number | null | undefined, digits = 2, currency = 
   return symbol + v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
-/** 相对时间：刚刚 / N 分钟前 / N 小时前 / N 天前 */
+
 export function timeAgo(ts: number | null): string {
   if (!ts) return "从未同步";
   const diff = Date.now() - ts;
@@ -70,7 +63,7 @@ export function timeAgo(ts: number | null): string {
   return `${d} 天前`;
 }
 
-/** 未来时间倒计时：马上 / N 分钟后 / N 小时后 / N 天后（过去时间回退 timeAgo） */
+
 export function timeUntil(ts: number | null): string {
   if (!ts) return "—";
   const diff = ts - Date.now();
@@ -84,7 +77,7 @@ export function timeUntil(ts: number | null): string {
   return `${d} 天后`;
 }
 
-/** 时间戳 → 短日期 "09-04 09:53"（可选 includeSeconds 输出到秒 "09-04 09:53:21"） */
+
 export function formatDateTime(ts: number | null | undefined, includeSeconds = false): string {
   if (!ts || !isFinite(Number(ts))) return "—";
   const d = new Date(Number(ts));
@@ -94,7 +87,7 @@ export function formatDateTime(ts: number | null | undefined, includeSeconds = f
   return includeSeconds ? `${base}:${p(d.getSeconds())}` : base;
 }
 
-/** 日期字符串 → "9月4日" */
+
 export function humanDate(s: string): string {
   const [, m, d] = s.split("-");
   return `${parseInt(m, 10)}月${parseInt(d, 10)}日`;

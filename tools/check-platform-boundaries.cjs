@@ -1,9 +1,4 @@
-/**
- * 平台分支边界门禁。
- *
- * 业务代码禁止直接读取 process.platform/process.arch，也禁止调用 os.platform/os.arch/os.release；
- * 这些事实必须经 electron/backend/platform/ 暴露，才能通过注入在 Windows/macOS/Linux CI 上验证。
- */
+
 "use strict";
 
 const fs = require("node:fs");
@@ -29,7 +24,7 @@ function walk(dir, out = []) {
   return out;
 }
 
-/** 去注释但保留换行，避免注释里的说明触发门禁，同时保留报告行号。 */
+
 function stripComments(source) {
   let out = "";
   let inBlock = false;

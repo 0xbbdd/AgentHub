@@ -8,10 +8,7 @@
      此注释为版权与授权声明，禁止删除。
   ============================================================
 -->
-<!-- 反代网关 · 号池：顶部三渠道主按钮（各自独立成区，选中即点亮），下方整块切换为当前渠道面板。
-     面板内自带工具栏（策略 / 添加账号 / 一键签到或领加油包 / 刷新），全部只作用于当前渠道，互不关联；
-     签到结果按渠道各自记忆；账号经四途径添加（OAuth / 本机导入 / 文件 / 粘贴）。
-     号池多设备 WebDAV 同步已移至独立「号池同步」页 -->
+
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import * as api from "../../api/ipc";
@@ -19,7 +16,7 @@ import type { ProxyChannelView, ProxyAccount, ProxyChannelId, ProxyPoolStrategy,
 import { useAppStore } from "../../stores/app";
 import { usePlatformStore, type ChannelCapabilityAction } from "../../stores/platform";
 import { fmtInt, fmtK, fmtDate, fmtAgo, fmtCredits, ACCOUNT_STATUS, SOURCE_NAMES, channelName, fmtBalance, fmtPkgTotal, fmtPkgUsed, pkgFallbackName, balanceUnit, isQoderChannel, isClineChannel, costTierName, checkinLabels, todayStr } from "./format";
-// 顶部渠道切换（收起态方块）与「上游启闭」弹窗共用同一份渠道图标映射
+
 import { CHANNEL_ICONS, channelInitial } from "./channelIcons";
 import { coalesceAsync } from "../../utils/timing";
 import { commandMode } from "../../api/caps";
@@ -31,7 +28,7 @@ const pool = ref<ProxyChannelView[]>([]);
 const refreshingChannel = ref(false);
 const refreshingId = ref("");
 
-// ===== 积分包明细展开 =====
+
 const expandedIds = ref<Set<string>>(new Set());
 function togglePkg(id: string) {
   const next = new Set(expandedIds.value);
@@ -39,29 +36,27 @@ function togglePkg(id: string) {
   else next.add(id);
   expandedIds.value = next;
 }
-/** 整行点击切换展开：有套餐明细的账号行，点行内任意空白（副行 / 余额 / 到期等）即展开收起，不必点中箭头。
- *  行内交互元素（按钮 / 输入框 / 重命名 / UID / 备注 / 状态标签）经 closest 统一豁免，
- *  新增按钮无需逐个 .stop，天然不误触 */
+
 function onRowClick(e: MouseEvent, acc: ProxyAccount) {
   if (!acc.packages || !acc.packages.length) return;
   const t = e.target as HTMLElement | null;
   if (t && t.closest("button, input, .acc-name, .status-tag, .acc-uid, .acc-note")) return;
   togglePkg(acc.id);
 }
-/** 已用占比（进度条宽度 %）：total<=0 或「不限」时不画条（模板那端已用 v-if 拦住） */
+
 function pkgUsedPct(pkg: { used: number; total: number }): number {
   if (!pkg.total || pkg.total <= 0) return 0;
   const used = pkg.used === -1 ? 0 : Math.max(0, pkg.used);
   return Math.min(100, Math.round((used / pkg.total) * 100));
 }
-/** 剩余天数文案：expiresAt=0→长期；已过期→已过期；否则「剩 N 天」（不足一天按 1 天） */
+
 function pkgDaysText(pkg: { expiresAt: number; expired?: boolean }): string {
   if (!pkg.expiresAt) return "长期";
   if (pkg.expired) return "已过期";
   return `剩 ${Math.max(1, Math.ceil((pkg.expiresAt - Date.now()) / 86400000))} 天`;
 }
-/** 状态徽标：已过期(红) / 即将到期(琥珀) / 生效中(灰)。两态由主进程按 expiringSoonDays 现算附在包上，
- *  这里只读不回算——阈值只有一个来源，两处各算就会「卡片说没到期、明细一排红」。 */
+
+
 function pkgStatusCls(pkg: { expired?: boolean; expiringSoon?: boolean }): string {
   if (pkg.expired) return "tag-err";
   if (pkg.expiringSoon) return "tag-warn";
@@ -73,36 +68,36 @@ function pkgStatusText(pkg: { expired?: boolean; expiringSoon?: boolean }): stri
   return "生效中";
 }
 
-// ===== Toast 悬浮提示（右上角、自动消失）：替代常驻页面的提示卡片 =====
+
 const toasts = ref<{ id: number; text: string; kind: "info" | "err" }[]>([]);
 let toastSeq = 0;
 function toast(text: string, kind: "info" | "err" = "info") {
   if (!text) return;
   const id = ++toastSeq;
   toasts.value.push({ id, text, kind });
-  if (toasts.value.length > 4) toasts.value.shift(); // 同屏最多 4 条，更早的直接让位
+  if (toasts.value.length > 4) toasts.value.shift();
   setTimeout(() => {
     toasts.value = toasts.value.filter((t) => t.id !== id);
   }, 4200);
 }
-// 渠道主按钮：顶部三个大按钮切换，下方整块区域只显示当前渠道号池
+
 const activeChannel = ref<ProxyChannelId>("trae");
-/** 顶部渠道切换的形态：true = 收起成一行方块（页面默认形态），false = 展开成全部卡片。
- *  两种形态切换的是同一份 pool，选中渠道共用 activeChannel，下方列表不受形态影响 */
+
+
 const switcherCollapsed = ref(true);
-/** 收起态每个方块的气泡（无文字位，名称/可用数只能靠悬浮看）：
- *  渠道名 · 2/5 可用；降级中的渠道把剩余时间也带上，免得只看到一个红点不知道在等什么 */
+
+
 function stripTip(ch: ProxyChannelView): string {
   const usage = ch.summary.accountCount ? `${ch.summary.onlineCount}/${ch.summary.accountCount} 可用` : "空号池";
   const degrade = ch.health && ch.health.until > now.value ? ` · 降级 ${channelCoolLeft(ch)}` : "";
   return `${ch.display || channelName(ch.id)} · ${usage}${degrade}`;
 }
-// 本地 IDE 快捷切换
+
 const ideStatus = ref<{ workbuddyInstalled: boolean; workbuddyAiInstalled?: boolean; traeInstalled?: boolean; raccoonInstalled?: boolean; lobsterInstalled?: boolean; zcodeInstalled?: boolean; qoderInstalled?: boolean; qoderIntlInstalled?: boolean; currentUid: string } | null>(null);
 const ideSwitching = ref("");
 let offEvent: (() => void) | undefined;
 
-// 签到状态区：结果按渠道各自记忆，切渠道互不串扰；跑完弹弹窗展示「发起签到那个渠道」的结果
+
 const checkinBusy = ref(false);
 const checkinOpen = ref(false);
 const checkinShownChannel = ref<ProxyChannelId>("trae");
@@ -124,13 +119,13 @@ function putCheckin(channel: ProxyChannelId, rows: ProxyCheckinRow[]) {
   checkinByChannel.value = { ...checkinByChannel.value, [channel]: rows };
 }
 
-// 添加账号弹窗（五方式：oauth 官方登录 / sms 手机验证码（仅 AutoClaw 国内版）/ local 从本机软件导入 / file 从 JSON-ZIP 文件 / paste 粘贴 JSON）
+
 type AddMethod = "oauth" | "sms" | "local" | "file" | "paste";
 const addOpen = ref(false);
 const addChannel = ref<ProxyChannelId>("trae");
 const addMethod = ref<AddMethod>("oauth");
 
-/** 平台能力提示：能力 Store 未加载时保持旧行为，仅对后端明确 blocked 的入口做门控。 */
+
 function capabilityOf(channel: string, action: ChannelCapabilityAction) {
   return platform.capability(channel, action);
 }
@@ -182,27 +177,27 @@ const fileBusy = ref(false);
 const oauthWaiting = ref(false);
 const oauthMsg = ref("");
 const oauthMode = ref("");
-// Cline 设备授权返回的用户码（浏览器授权页已预填；显示出来供用户改用普通授权页时手动输码）
+
 const oauthUserCode = ref("");
-// 浏览器没跳回回环地址时的兜底：把地址栏整段粘回来
+
 const callbackInput = ref("");
 const callbackBusy = ref(false);
 const callbackMsg = ref("");
-// 本机软件导入：候选列表 + 逐条/一键导入
+
 const scanList = ref<ProxyScanCandidate[]>([]);
 const scanBusy = ref(false);
 const scanMsg = ref("");
 const scanErr = ref(false);
-// 用「渠道:文件」当导入中的行标识：列表在导入过程中会被重新扫描替换，下标引用不稳
+
 const scanImporting = ref("");
-// 账号重命名（点击名称进入编辑）：renamingId 当前编辑行，renameText 输入内容
+
 const renamingId = ref("");
 const renameText = ref("");
-// AutoClaw 国内版手机验证码：deviceId 由发码返回、登录必须沿用（服务端按它识别设备）
+
 const smsPhone = ref("");
 const smsCode = ref("");
-/** 发码返回的中间态（AutoClaw = deviceId / Loomy = msgid）：上游把「刚发的这个码」绑在它上面，
- *  登录必须原样带回，所以只在这两次点击之间有意义，切渠道即清空 */
+
+
 const smsTicket = ref("");
 const smsBusy = ref(false);
 const smsMsg = ref("");
@@ -210,22 +205,14 @@ const smsErr = ref(false);
 const smsCountdown = ref(0);
 let smsTimer: ReturnType<typeof setTimeout> | undefined;
 
-// 添加方式可用性：四种方式全开放。
-// Qoder 现已支持「OAuth 登录」（PKCE 设备码轮询：弹官方登录页 → 轮询直接拿到 dt-/drt- 凭据对，
-// 无需本机安装客户端），故不再屏蔽 OAuth 页签。
-// 保留该数组作为"渠道感知可用性"的机制位：将来某渠道若确实无 OAuth，把 id 加进来即可。
-// CatPaw（美团）：上游没有开放授权页流程，凭据是**桌面端会话 Cookie 值**——
-// 只能「从本机客户端导入登录态」或「粘贴 JSON」，故屏蔽 OAuth 页签。
 const NO_OAUTH_CHANNELS: ProxyChannelId[] = ["catpaw"];
-// 仅手机验证码登录的渠道：AutoClaw 国内版与 Loomy —— 两家上游都没有网页授权码那套，
-// 官方客户端唯一的自助入口就是手机号 + 验证码，故把 OAuth 页签换成「手机验证码」
+
+
 const SMS_ONLY_CHANNELS: ProxyChannelId[] = ["autoclaw", "loomy"];
-// 无签到 / 奖励活动的渠道：适配器如实回报「不适用」（checkinStatus → unavailable），
-// 前端不渲染签到与自动签到入口——点了一次「一键签到」只得到一条无意义结果，徒增困惑。
-// 与 NO_OAUTH_CHANNELS 同一分工：渠道能力的展示层开关，判定口径在各自适配器
+
 const NO_CHECKIN_CHANNELS: ProxyChannelId[] = ["catpaw", "cline_free", "cline_pass", "accio", "accio_cn"];
-/** 手机验证码登录的渠道档案：端点、手机号规则与「发码返回的中间态」两家都不同
- *  （AutoClaw 绑 device_id、Loomy 绑 msgid），登录时必须原样带回 */
+
+
 type SmsProfile = {
   send: (phone: string) => Promise<{ ok: boolean; deviceId?: string; msgid?: string; message?: string }>;
   login: (phone: string, code: string, ticket: string) => Promise<{ ok: boolean; message?: string }>;
@@ -247,30 +234,30 @@ const SMS_PROFILES: Partial<Record<ProxyChannelId, SmsProfile>> = {
   },
 };
 function addTabAllowed(key: AddMethod, channel: ProxyChannelId = addChannel.value || activeChannel.value): boolean {
-  // 容器形态：服务端 deny 的入口直接隐藏，避免用户点了才看到错误文案
+
   if (key === "oauth" && commandMode("proxy_oauth_begin") === "deny") return false;
   if (key === "file" && commandMode("proxy_account_import_file") === "deny") return false;
   if (key === "local" && (commandMode("proxy_scan") === "deny" || commandMode("proxy_scan_import") === "deny")) return false;
   if (key === "local" && capabilityBlocked(channel, "localImport")) return false;
   if (key === "oauth" && NO_OAUTH_CHANNELS.includes(channel)) return false;
-  // 手机验证码页签只给 AutoClaw 国内版；它自身也没有 OAuth 页签可放
+
   if (key === "sms") return SMS_ONLY_CHANNELS.includes(channel);
   if (key === "oauth" && SMS_ONLY_CHANNELS.includes(channel)) return false;
-  // ModelScope（魔搭）凭据形态特殊：不是 JSON 快照，而是 ms- 访问令牌。
-  // 故它的「粘贴」页签改为专用令牌输入（见 tokenPane），并隐藏不适用的两种 JSON 方式。
+
+
   if (channel === "modelscope" && (key === "file" || key === "local")) return false;
   return true;
 }
 
-/** 渠道允许的添加方式（分段控件与「打开弹窗时的默认页签」共用这一份口径） */
+
 function allowedMethods(channel: ProxyChannelId): AddMethod[] {
   return (["oauth", "sms", "local", "file", "paste"] as AddMethod[]).filter((key) => addTabAllowed(key, channel));
 }
 
-// 容器形态（OAuth 被服务端 deny）：添加弹窗只保留粘贴 JSON，并给出号池同步引导
+
 const containerForm = computed(() => commandMode("proxy_oauth_begin") === "deny");
 
-// 渠道允许的添加方式（分段控件按渠道过滤）
+
 const METHOD_TABS = computed(
   () =>
     [
@@ -280,12 +267,12 @@ const METHOD_TABS = computed(
       { key: "file" as const, label: "从 JSON/ZIP 文件", icon: "ph-file-arrow-up" },
       { key: "paste" as const, label: "粘贴 JSON", icon: "ph-clipboard-text" },
     ]
-      // ModelScope 的「粘贴」是令牌而非 JSON，标签如实改名（避免误导用户去粘 JSON）
+
       .map((t) => ((addChannel.value || activeChannel.value) === "modelscope" && t.key === "paste" ? { ...t, label: "粘贴令牌", icon: "ph-key" } : t))
       .filter((t) => addTabAllowed(t.key, addChannel.value || activeChannel.value)) as { key: AddMethod; label: string; icon: string }[]
 );
 
-// OAuth 面板文案按渠道切换（两种登录形态完全不同，说清楚用户才知道要做什么）
+
 const OAUTH_HELP: Record<string, { title: string; desc: string }> = {
   trae: {
     title: "用 Trae SOLO CN 官方授权页登录",
@@ -337,13 +324,13 @@ const OAUTH_HELP: Record<string, { title: string; desc: string }> = {
   },
 };
 
-// 粘贴 JSON 的字段示例（placeholder 用，随渠道切换 token 字段名提示）
+
 const pastePlaceholder = computed(() => {
   if (addChannel.value === "zcode") {
     return `zcode 支持三种形态：\n① 轻量：{ "zcodeJwtToken": "…", "codingPlanKey": "apiKey.secret（选填）", "provider": "zai" }\n② 快照：{ "credentials": {…}, "config": {…} }（整份凭据，含切号快照）\n③ ZCode 账号切换工具的导出文件 accounts 数组条目`;
   }
   if (addChannel.value === "catpaw") {
-    // CatPaw 的凭据是桌面端会话 Cookie 里的 X-Passport-Token 值 + 独立 user-uid（不在 token 里）
+
     return `{\n  "name": "主账号（选填）",\n  "accessToken": "X-Passport-Token 值（必填，取自 CatPaw 客户端登录态）",\n  "uid": "user-uid（建议填：它不在 token 里，缺省时按账号名解析）"\n}\n也可整段粘贴 Cookie 串（X-Passport-Token=…; …），会自动取出该字段`;
   }
   if (isClineChannel(addChannel.value)) {
@@ -354,11 +341,11 @@ const pastePlaceholder = computed(() => {
   return `单个对象或数组均可，字段容忍别名：\n{\n  "name": "主账号（选填）",\n  "${tokenKey}": "渠道原生 token（必填）",\n  "refreshToken": "选填",${extra}\n  "uid": "选填，缺省从 token 解析"\n}`;
 });
 
-// 删除确认
+
 const delOpen = ref(false);
 const delRow = ref<ProxyAccount | null>(null);
 
-// ===== 多选 / 全选 + 导出 / 批量删除（选择只对当前渠道有意义，切渠道即清空） =====
+
 const selectedIds = ref<Set<string>>(new Set());
 const batchDelOpen = ref(false);
 const batchDelBusy = ref(false);
@@ -380,8 +367,6 @@ watch(activeChannel, () => {
   selectedIds.value = new Set();
 });
 
-/** 导出选中账号为 JSON 文件：**含明文凭据**（token/refreshToken 由主进程解密后回传），
- *  供用户在其它软件里直接使用；落盘仍是浏览器下载那条链路（与旧的元数据导出一致） */
 const exportOpen = ref(false);
 const exportBusy = ref(false);
 async function doExport() {
@@ -398,8 +383,8 @@ async function doExport() {
     const accounts = r.accounts || [];
     if (!accounts.length) throw new Error("选中账号都已不存在");
     const payload = {
-      // 格式名与元数据导出（agenthub-accounts，故意不含 token）刻意区分开：
-      // 灌号侧对旧格式是按「元数据包」直接拒绝的，新格式不能撞名
+
+
       format: "agenthub-credentials",
       exportedAt: new Date().toISOString(),
       channel: activeChannel.value,
@@ -422,7 +407,7 @@ async function doExport() {
   }
 }
 
-/** 批量删除：主进程逐个走单删链路（墓碑先行，经 WebDAV 传播到其他设备） */
+
 async function doBatchDelete() {
   if (batchDelBusy.value) return;
   const ids = activeChannelAccounts.value.filter((a) => selectedIds.value.has(a.id)).map((a) => a.id);
@@ -451,14 +436,14 @@ const STRATEGIES: { value: ProxyPoolStrategy; label: string }[] = [
   { value: "round_robin", label: "轮询" },
 ];
 
-// 渠道成本档（cost-first 路由排序的标注来源；全局「免费优先」只在有 free/low 标注时才有排序效果）
+
 const COST_TIERS: { value: ProxyCostTier; label: string }[] = [
   { value: "free", label: "免费" },
   { value: "low", label: "低成本" },
   { value: "normal", label: "普通" },
 ];
 
-// ===== 调度策略小弹窗：策略 / 成本档两个下拉收进弹窗（工具栏只留入口按钮），改动即时生效 =====
+
 const strategyOpen = ref(false);
 const strategyChannel = ref<ProxyChannelId>("trae");
 const shownStrategyChannel = computed(() => pool.value.find((c) => c.id === strategyChannel.value) || null);
@@ -486,14 +471,14 @@ async function checkZcodeReward() {
   } catch {
     zcodeHasReward.value = false;
   }
-  // 顺带刷新指纹告警灯与领取模式状态（无声失败不影响主流程，弹窗打开时会再拉一次实时的）
+
   try {
     const ds = await api.proxyZcodeDeviceStatus();
     devRows.value = ds.rows || [];
     devLiveMid.value = ds.liveMid || "";
     devAnchorMid.value = ds.anchorMid || "";
     devClaimMode.value = !!ds.claimMode;
-  } catch { /* 忽略 */ }
+  } catch {   }
 }
 
 async function refresh() {
@@ -504,7 +489,7 @@ async function refresh() {
       api.proxyIdeStatus().catch(() => null),
     ]);
     pool.value = nextPool;
-    // 渠道启闭：当前渠道被关闭时回落第一个启用渠道（上游启闭后号池页立即跟随）
+
     if (pool.value.length && !pool.value.some((c) => c.id === activeChannel.value)) {
       activeChannel.value = pool.value[0].id as ProxyChannelId;
     }
@@ -517,10 +502,10 @@ async function refresh() {
   }
 }
 
-/** 右上角刷新按钮：只刷当前渠道（不是全量），结果走 Toast 提示 */
+
 async function refreshCurrentChannel() {
   if (refreshingChannel.value) return;
-  const channel = activeChannel.value; // 期间可能切渠道，消息与结果都归属发起时的渠道
+  const channel = activeChannel.value;
   refreshingChannel.value = true;
   try {
     const r = await api.proxyCreditsRefreshChannel(channel);
@@ -536,10 +521,6 @@ async function refreshCurrentChannel() {
   }
 }
 
-// ===== 每日签到（各渠道形态不同：Trae ug 签到 / WB 中国区 daily-checkin /
-//        国际版走「trial 加油包 + 每日活跃保活三件事」—— 上游没有签到体系，
-//        每日奖励的判定挂在活跃上报/免费模型对话/网页会话上，见 server 侧 dailyActivity） =====
-
 function checkinTagCls(r: ProxyCheckinRow) {
   if (!r.ok) return r.needCaptcha || r.deviceBurned ? "tag-warn" : "tag-err";
   if (r.already) return "tag-dim";
@@ -553,7 +534,7 @@ function checkinTagText(r: ProxyCheckinRow) {
   return "成功";
 }
 
-/** CodeArts 福利：领取前先只读探测今天有什么可领（写请求仍然只有「一键领福利」那条路） */
+
 const welfareBusy = ref(false);
 async function previewWelfare() {
   if (welfareBusy.value) return;
@@ -568,10 +549,10 @@ async function previewWelfare() {
   }
 }
 
-/** 渠道级一键签到（只对当前渠道），跑完弹弹窗逐账号展示、结果只记在该渠道名下 */
+
 async function runCheckinChannel() {
   if (checkinBusy.value) return;
-  const channel = activeChannel.value; // 签到期间可能切渠道：发起渠道先存快照，结果才不会记错名下
+  const channel = activeChannel.value;
   checkinBusy.value = true;
   try {
     const r = await api.proxyCheckinRun({ channel, action: "checkin" });
@@ -590,7 +571,7 @@ async function runCheckinChannel() {
   }
 }
 
-/** 单账号签到（表格行内按钮），结果同样进弹窗 */
+
 async function runCheckinAccount(acc: ProxyAccount) {
   if (checkinBusy.value) return;
   checkinBusy.value = true;
@@ -611,7 +592,7 @@ async function runCheckinAccount(acc: ProxyAccount) {
   }
 }
 
-/** 国际版加油包（trial）：AI 无每日签到，只有一次性加油包 */
+
 async function runTrial() {
   if (checkinBusy.value) return;
   checkinBusy.value = true;
@@ -632,14 +613,11 @@ async function runTrial() {
   }
 }
 
-// ===== 今日签到状态（行内按钮三态 + 详情小窗 + 渠道完成态） =====
-// 数据源：账号的 checkin 记录（主进程 meta.checkin 落库，手动/自动签到都会写；跨天按 day 判为过期）
-/** 正在查看的签到详情（点「已签到/已领取」看今日详情；点「签到失败/领取失败」看原因） */
 const checkinDetail = ref<ProxyAccount | null>(null);
-/** 响应式的"今天"：秒级 tick 里跨天即更新，页面常开过午夜时行内三态自动回退到待签到 */
+
 const today = ref(todayStr());
 
-/** 行内按钮三态：todo 未签到 / done 已完成（含幂等与不开放）/ fail 失败 */
+
 function checkinRowState(acc: ProxyAccount): "todo" | "done" | "fail" {
   const c = acc.checkin;
   if (!c || c.day !== today.value) return "todo";
@@ -647,17 +625,17 @@ function checkinRowState(acc: ProxyAccount): "todo" | "done" | "fail" {
   return "fail";
 }
 
-/** 行内按钮文案：未签到 = 渠道动作（签到/领加油包/领 Credits），已完成/失败 = 结果态 */
+
 function checkinRowText(acc: ProxyAccount): string {
   const st = checkinRowState(acc);
   const L = checkinLabels(acc.channel);
-  // 服务不开放（如国际版无签到体系）不是"已签到"，如实说"不开放"避免误导
+
   if (st === "done") return acc.checkin?.unavailable ? "不开放" : L.shortDone;
   if (st === "fail") return L.shortFail;
   return L.shortRun;
 }
 
-/** 行内按钮悬浮说明：动作语义随渠道不同；已完成/失败时改为引导点开查看详情 */
+
 function checkinRowTitle(acc: ProxyAccount): string {
   const st = checkinRowState(acc);
   const L = checkinLabels(acc.channel);
@@ -671,13 +649,13 @@ function checkinRowTitle(acc: ProxyAccount): string {
   return "对该账号执行每日签到";
 }
 
-/** 行内按钮点击：未签到 → 立即执行；已完成/失败 → 弹今日详情 / 失败原因 */
+
 function onRowCheckin(acc: ProxyAccount) {
   if (checkinRowState(acc) === "todo") void runCheckinAccount(acc);
   else checkinDetail.value = acc;
 }
 
-/** 今日详情小窗的结果标签：完成态细分（成功 / 幂等已完成 / 服务不开放）与失败态细分 */
+
 function checkinDetailTag(acc: ProxyAccount): { text: string; cls: string } {
   const L = checkinLabels(acc.channel);
   const c = acc.checkin;
@@ -691,13 +669,13 @@ function checkinDetailTag(acc: ProxyAccount): { text: string; cls: string } {
   return { text: L.shortDone, cls: "tag-ok" };
 }
 
-/** 该渠道今日是否全部完成（参与判定的账号都有完成记录）→ 工具栏动作按钮显示"签到成功/领取成功" */
+
 function channelCheckinDone(ch: ProxyChannelView): boolean {
   const list = ch.accounts.filter((a) => a.hasToken && a.status !== "disabled");
   return list.length > 0 && list.every((a) => checkinRowState(a) === "done");
 }
 
-/** 工具栏动作按钮的悬浮说明：完成态优先说明"可重跑（幂等）"，其余按渠道动作语义 */
+
 function checkinToolbarTitle(ch: ProxyChannelView): string {
   const L = checkinLabels(ch.id);
   if (!checkinBusy.value && channelCheckinDone(ch)) return `今日已全部完成，点击可重新执行（${L.shortRun}幂等，已完成的账号自动跳过）`;
@@ -707,10 +685,10 @@ function checkinToolbarTitle(ch: ProxyChannelView): string {
   return `对渠道内全部账号执行每日${L.shortRun === "签到" ? "签到" : L.shortRun}（幂等，已完成的账号自动跳过）`;
 }
 
-/** 渠道化文案表（签到 / 领加油包 / 领 Credits / 领取） */
+
 const labelsOf = (channel?: string) => checkinLabels(channel);
 
-// ===== 自动签到设置弹窗（按渠道：每天几点、抖动多久；写整体配置 checkinAutoRules，tick 60s 内生效） =====
+
 const autoDlg = ref<ProxyChannelView | null>(null);
 const autoBusy = ref(false);
 const autoForm = ref<{ enabled: boolean; time: string; jitterMin: number }>({ enabled: false, time: "09:00", jitterMin: 0 });
@@ -754,25 +732,22 @@ async function saveAutoCheckin() {
   }
 }
 
-// ===== ZCode 独立人机校验（过码）=====
+
 const solvingCaptchaId = ref<string>("");
 
-/** 最近错误是否仍然“有效”：账号在上次报错后有过成功调用（lastUsed 更新），
- *  说明那是一条历史错误，不应再标红/弹窗误导——6004 模型级冷却结束后最容易撞见
- *  “客户端已恢复、号池卡片还挂着旧 429”的观感。 */
 function hasFreshError(acc?: ProxyAccount | null): boolean {
   if (!acc || !acc.lastError) return false;
   return !acc.lastUsed || acc.lastError.at >= acc.lastUsed;
 }
 
-/** 判断该账号当前是否因 3007/人机校验而报错或需过码 */
+
 function isNeedCaptcha(acc?: ProxyAccount | null): boolean {
   if (!acc) return false;
   const msg = String((hasFreshError(acc) ? acc.lastError?.message : "") || acc.coolReason || "");
   return acc.channel === "zcode" && (/人机校验|验证码|3007|captcha|verify/i.test(msg));
 }
 
-/** 触发独立人机校验过码流程 */
+
 async function runSolveCaptcha(acc: ProxyAccount) {
   if (!acc || solvingCaptchaId.value) return;
   solvingCaptchaId.value = acc.id;
@@ -793,16 +768,13 @@ async function runSolveCaptcha(acc: ProxyAccount) {
   }
 }
 
-/** 一键把账号应用为本地 IDE 当前登录态：所有渠道首调只做预检（后端返回 needConfirm + probe：
- *  目标客户端是否在运行 / 安装路径 / 切完是否自动重启），弹确认框让用户过目；确认后带 confirmAck
- *  重调才真正执行——关客户端 → 等退出 → 写回（Trae 加密信封无法写回，预检即如实回报不弹框） */
 async function ideSwitch(acc: ProxyAccount) {
   if (ideSwitching.value) return;
   ideSwitching.value = acc.id;
   try {
     const r = await api.proxyIdeSwitch(acc.id);
     if (r.needConfirm) {
-      // 客户端正在运行：弹确认框，用户确认「关闭客户端并切换」后带 confirmAck 重调
+
       pendingConfirm.value = { kind: "switch", accountId: acc.id, channel: acc.channel, name: acc.name || acc.uid || "", message: r.message || "", probe: r.probe || null };
       return;
     }
@@ -815,16 +787,16 @@ async function ideSwitch(acc: ProxyAccount) {
   }
 }
 
-/** 切号/领取模式/恢复指纹统一确认框：kind 区分确认后真正调用的通道 */
+
 const pendingConfirm = ref<{ kind: "switch" | "claim" | "restore"; accountId: string; channel: string; name: string; message: string; probe: api.IdeSwitchProbe | null } | null>(null);
-/** 确认框标题与按钮文案：切号 / 进入领取模式 / 恢复本机指纹 */
+
 const confirmTitleText = computed(() => {
   const k = pendingConfirm.value?.kind;
   if (k === "claim") return "进入领取模式（临时借出指纹）";
   if (k === "restore") return "恢复本机锚定指纹";
   return `切换 ${channelName(pendingConfirm.value?.channel || "zcode")} 登录账号`;
 });
-/** 确认框按钮文案：目标客户端在跑就是「关闭客户端并执行」，没开就直接执行 */
+
 const confirmActionText = computed(() => {
   const k = pendingConfirm.value?.kind;
   const verb = k === "claim" ? "进入领取模式" : k === "restore" ? "恢复本机指纹" : "切换并写入登录态";
@@ -854,11 +826,6 @@ async function confirmIdeSwitch() {
   }
 }
 
-/**
- * 进入领取模式（人工链路）：把本机指纹临时借出为该账号专属指纹并重启客户端，
- * 用户在官方客户端里人工领取周末套餐；领完点工具栏「恢复本机指纹」。
- * 首调只做预检（needConfirm + probe），确认后带 confirmAck 重调。
- */
 async function enterClaimMode(acc: ProxyAccount) {
   if (ideSwitching.value) return;
   ideSwitching.value = acc.id;
@@ -877,7 +844,7 @@ async function enterClaimMode(acc: ProxyAccount) {
   }
 }
 
-/** 恢复本机锚定指纹（领取模式收尾）：写回 anchor.remoteMid 并重启客户端，手机远程恢复 */
+
 async function restoreRemoteMid() {
   if (devBusy.value) return;
   devBusy.value = true;
@@ -896,13 +863,13 @@ async function restoreRemoteMid() {
   }
 }
 
-/** zcode 切号回滚（切出问题/远程连接异常时一键还原最近一次切前状态） */
+
 async function zcodeRollback() {
   const r = await api.proxyZcodeSwitchRollback().catch((e) => ({ ok: false, message: String((e as Error).message || e) }));
   toast(r.message || (r.ok ? "已回滚" : "回滚失败"), r.ok ? "info" : "err");
 }
 
-// ===== zcode 设备指纹诊断/修复（周末套餐 1004：号间共用一枚指纹时一号领取全组被烧） =====
+
 const devDlgOpen = ref(false);
 const devRows = ref<ZcodeDeviceRow[]>([]);
 const devLiveMid = ref("");
@@ -926,7 +893,7 @@ async function openDeviceDiag() {
   }
 }
 
-/** 领取模式状态静默刷新（工具栏警示按钮与诊断弹窗头部都吃这份数据） */
+
 async function refreshDevState() {
   try {
     const r = await api.proxyZcodeDeviceStatus();
@@ -934,7 +901,7 @@ async function refreshDevState() {
     devLiveMid.value = r.liveMid || "";
     devAnchorMid.value = r.anchorMid || "";
     devClaimMode.value = !!r.claimMode;
-  } catch { /* 忽略：下次轮询再拿 */ }
+  } catch {   }
 }
 
 async function runDeviceRepair(all: boolean) {
@@ -952,16 +919,16 @@ async function runDeviceRepair(all: boolean) {
   }
 }
 
-/** 有账号处于撞车/疑似被烧状态时工具栏按钮点亮告警 */
+
 const devHasIssue = computed(() => devRows.value.some((r) => r.conflictWith.length > 0 || r.burnedLikely || !r.deviceMid));
 
-/** 该账号能否写回本地客户端（Trae 的登录态是加密信封，写不了） */
+
 function ideSupported(acc: ProxyAccount) {
   if (capabilityBlocked(acc.channel, "ideSwitch")) return false;
   if (acc.channel === "trae") return false;
-  // LobsterAI：官方登录态在客户端 SQLite 里，且本渠道本就无需装客户端（走回环 OAuth），不做写回
+
   if (acc.channel === "lobster") return false;
-  // ModelScope（魔搭）：纯官方 API + 用户自建令牌，本机没有任何客户端登录态可写回
+
   if (acc.channel === "modelscope") return false;
   if (!ideStatus.value) return true;
   if (acc.channel === "raccoon") return ideStatus.value.raccoonInstalled !== false;
@@ -1025,10 +992,8 @@ async function toggleAccount(acc: ProxyAccount) {
   }
 }
 
-/** 手动解除冷却：账号级立即回 online，模型级负缓存一并豁免（解了就要能立刻被调度） */
-const coolOffId = ref("");
 
-// ===== 账号重命名（自定义备注）：点击名称变输入框，失焦/回车提交，Esc 取消 =====
+const coolOffId = ref("");
 
 function startRename(acc: ProxyAccount) {
   renamingId.value = acc.id;
@@ -1053,7 +1018,7 @@ async function commitRename(acc: ProxyAccount) {
   }
 }
 
-// ===== 账号备注弹窗（一个输入框，保存落 meta.note；随 WebDAV 快照导出 + 备注新者胜传播） =====
+
 const noteOpen = ref(false);
 const noteRow = ref<ProxyAccount | null>(null);
 const noteText = ref("");
@@ -1115,12 +1080,10 @@ async function doDelete() {
   }
 }
 
-// ===== 添加账号 =====
-
 function openAdd(ch: ProxyChannelView) {
   addChannel.value = ch.id;
-  // 默认落该渠道**第一个可用**方式：无 OAuth 的渠道（CatPaw）落「从本机软件导入」，
-  // AutoClaw 国内版落「手机验证码」。写死 "oauth" 会让弹窗停在一个已被隐藏的页签上
+
+
   addMethod.value = allowedMethods(ch.id)[0] || "oauth";
   pasteJson.value = "";
   pasteMsg.value = "";
@@ -1141,29 +1104,29 @@ function openAdd(ch: ProxyChannelView) {
   scanErr.value = false;
   scanList.value = [];
   addOpen.value = true;
-  // 只在本机导入是默认方式时才扫描：macOS Keychain / Linux Secret Service 可能弹授权，
-  // 不能因为用户只想用 OAuth 就在后台触发系统凭据访问。
+
+
   if (addMethod.value === "local") loadScan();
 }
 
-/** 关弹窗：正在等待 OAuth 回调时一并取消，不留后台悬挂的授权流程 */
+
 function closeAdd() {
   addOpen.value = false;
   if (oauthWaiting.value) cancelOauth();
-  // AutoClaw 国际版滑块可能在等用户拖动（oauthWaiting 全程为 true 已被上面覆盖；
-  // 这里兜底取消滑块等待，不留面板悬挂）
+
+
   cancelCaptcha();
 }
 
 function switchMethod(m: AddMethod) {
-  if (oauthWaiting.value) return; // OAuth 等待回调期间不许切走，避免状态丢失
+  if (oauthWaiting.value) return;
   addMethod.value = m;
   if (m === "local" && !scanList.value.length) loadScan();
 }
 
 async function beginOauth() {
   if (oauthWaiting.value) return;
-  // AutoClaw 国际版链路是倒的：先在前端跑完阿里云风控滑块拿到验证串，再换授权地址
+
   if (addChannel.value === "autoclaw_intl") return beginAutoclawOauth();
   oauthWaiting.value = true;
   oauthMsg.value =
@@ -1189,11 +1152,6 @@ async function beginOauth() {
   }
 }
 
-/**
- * AutoClaw 国际版 OAuth：滑块 → 换授权地址 → 开浏览器等回环回调。
- * 120 秒的验证码超时只包「拖滑块 + 换地址」——等登录回调发生在 solveCaptcha
- * 返回之后（长流程塞进 request 回调会被验证码超时误杀，三方状态错乱）。
- */
 async function beginAutoclawOauth() {
   oauthWaiting.value = true;
   oauthMsg.value = "正在获取风控配置…";
@@ -1223,8 +1181,6 @@ async function beginAutoclawOauth() {
     oauthWaiting.value = false;
   }
 }
-
-// ===== AutoClaw 国内版：手机验证码两跳 =====
 
 function startSmsCountdown() {
   smsCountdown.value = 60;
@@ -1309,8 +1265,8 @@ async function cancelOauth() {
 function reauthAccount(acc: ProxyAccount) {
   addChannel.value = acc.channel;
   addOpen.value = true;
-  // 无 OAuth 的渠道（CatPaw）：重登 = 重新导入客户端登录态，绝不能弹授权页
-  // （后端 beginOAuth 已显式挡住该渠道，前端也不该把用户带到那个入口上）
+
+
   if (NO_OAUTH_CHANNELS.includes(acc.channel)) {
     addMethod.value = allowedMethods(acc.channel)[0] || "paste";
     scanMsg.value = "CatPaw 凭证过期时：先在 CatPaw 客户端重新登录，再点上方「重新扫描」→「导入」覆盖本机登录态";
@@ -1318,13 +1274,13 @@ function reauthAccount(acc: ProxyAccount) {
     loadScan();
     return;
   }
-  // 默认落该渠道第一个可用方式：AutoClaw 国内版落「手机验证码」（短信登录需用户填手机号，
-  // 不适合自动发起），其余渠道落 OAuth 并直接发起
+
+
   addMethod.value = allowedMethods(acc.channel)[0] || "oauth";
   if (addMethod.value === "oauth") beginOauth();
 }
 
-/** 兜底：把浏览器地址栏内容整段粘回来完成登录（仅回环模式用得上） */
+
 async function submitCallback() {
   if (callbackBusy.value || !callbackInput.value.trim()) return;
   callbackBusy.value = true;
@@ -1339,8 +1295,6 @@ async function submitCallback() {
     callbackBusy.value = false;
   }
 }
-
-// ===== 从本机软件导入（本机已登录的客户端里直接取凭据） =====
 
 async function loadScan() {
   if (scanBusy.value) return;
@@ -1357,7 +1311,7 @@ async function loadScan() {
   }
 }
 
-/** 候选排序与过滤：只显示当前渠道的（各渠道各自管理本机登录态，不混在一起） */
+
 const scanRows = computed(() =>
   scanList.value
     .filter((c) => c.channel === addChannel.value)
@@ -1369,10 +1323,6 @@ const scanRows = computed(() =>
 
 const scanKey = (c: ProxyScanCandidate) => `${c.channel}:${c.file}`;
 
-/**
- * 导入单个候选。下标只在"当下这一份列表"里有意义，主进程还会按 file/uid 复核一次；
- * 一键导入时列表会被重新扫描整体替换，所以这里不依赖旧下标，始终以 file/uid 为准
- */
 async function importScan(c: ProxyScanCandidate, opts?: { silent?: boolean }) {
   if (scanImporting.value) return;
   scanImporting.value = scanKey(c);
@@ -1395,7 +1345,7 @@ async function importScan(c: ProxyScanCandidate, opts?: { silent?: boolean }) {
   }
 }
 
-/** 一键导入全部可用候选（加密 / 已导入的跳过），跑完只刷新一次 */
+
 async function importAllScan() {
   const targets = scanRows.value.filter((c) => !c.encrypted && !c.imported);
   if (!targets.length) {
@@ -1412,14 +1362,14 @@ async function importAllScan() {
   await refresh();
 }
 
-// 粘贴 JSON：文本进主进程统一解析（单对象 / 数组 / {accounts:[]} 均可）
+
 async function doPasteJson() {
   if (pasteBusy.value || !pasteJson.value.trim()) return;
   pasteBusy.value = true;
   pasteMsg.value = "";
   try {
-    // ModelScope（魔搭）：凭据是 ms- 访问令牌，走专用入池路径
-    // （主进程先校验令牌有效性、取真实用户名作 uid 再落库，并顺带探测阿里云绑定门槛）
+
+
     if (addChannel.value === "modelscope") {
       const r = await api.proxyAccountAdd({ channel: "modelscope", token: pasteJson.value.trim() });
       pasteErr.value = !r.ok;
@@ -1435,7 +1385,7 @@ async function doPasteJson() {
     pasteMsg.value = r.message || (r.ok ? "导入完成" : "导入失败");
     if (r.ok) {
       await refresh();
-      if ((r.added ?? 0) > 0) pasteJson.value = ""; // 有入账才清空，全失败时保留现场便于改
+      if ((r.added ?? 0) > 0) pasteJson.value = "";
     }
   } catch (e) {
     pasteErr.value = true;
@@ -1445,14 +1395,14 @@ async function doPasteJson() {
   }
 }
 
-// 从 JSON/ZIP 文件添加：主进程弹文件框，zip 取包内全部 .json 合并导入
+
 async function doImportFile() {
   if (fileBusy.value) return;
   fileBusy.value = true;
   fileMsg.value = "";
   try {
     const r = await api.proxyAccountImportFile(addChannel.value);
-    if (r.canceled) return; // 用户取消选择，不留痕迹
+    if (r.canceled) return;
     fileErr.value = !r.ok;
     fileMsg.value = r.message || (r.ok ? "导入完成" : "导入失败");
     if (r.ok) await refresh();
@@ -1464,27 +1414,23 @@ async function doImportFile() {
   }
 }
 
-/** 本页是否处于前台：v-show 保活的页面切走后，秒级 tick 与事件全量刷新都应停掉，
-    不能在后台空烧主线程拖累前台页的鼠标跟手度 */
 const active = computed(() => app.activeModule === "proxy" && app.activePage === "agents");
 watch(active, (on) => {
   if (!on) return;
-  now.value = Date.now(); // 切回来先校准时钟，冷却倒计时才不会停在旧读数
-  // 每次进入号池页都回到默认形态：收起成一行方块（展开只是临时查看，不该跨次留宿）
+  now.value = Date.now();
+
   switcherCollapsed.value = true;
   refresh();
 });
 
-// ===== 冷却剩余时间（秒级跳动：一个定时器驱动全表，冷却多为 1min~6h，秒级粒度直观） =====
+
 const now = ref(Date.now());
 let nowTimer: number | undefined;
-/** 只有存在未到期的 cooling 账号或渠道降级时才值得每秒跳数：now 不更新，ref 不变，全表不 patch。
- *  必须扫全量渠道——降级角标渲染在所有渠道主按钮上（v-for），只看激活渠道会让
- *  非激活渠道的降级倒计时冻结在旧读数、过期后角标也不消失 */
+
 function tickNow() {
   if (!active.value) return;
   const t = todayStr();
-  if (t !== today.value) today.value = t; // 跨天：行内签到三态自动回退（模板吃响应式的 today）
+  if (t !== today.value) today.value = t;
   const needs = pool.value.some(
     (c) =>
       (c.health && c.health.until > now.value) ||
@@ -1504,34 +1450,34 @@ function fmtLeft(ms: number): string {
   const h = Math.floor(m / 60);
   return m % 60 ? `${h}h ${m % 60}m` : `${h}h`;
 }
-/** cooling 状态且未到期的剩余时长；其余状态返回空（不展示） */
+
 function coolLeft(acc: ProxyAccount): string {
   if (acc.status !== "cooling" || !acc.coolUntil) return "";
   return acc.coolUntil > now.value ? fmtLeft(acc.coolUntil - now.value) : "";
 }
-/** 模型级负缓存（6004/11102 不落账号状态）的剩余时长：取最早到期的模型；无则空 */
+
 function modelCoolLeft(acc: ProxyAccount): string {
   const list = (acc.modelCool || []).filter((m) => m.until > now.value);
   if (!list.length) return "";
   return fmtLeft(Math.min(...list.map((m) => m.until)) - now.value);
 }
-/** 渠道降级剩余时长（跨渠道故障转移：降级中的渠道流量已走备选，到期自动回切）；未降级返回空 */
+
 function channelCoolLeft(ch: ProxyChannelView): string {
   if (!ch.health || ch.health.until <= now.value) return "";
   return fmtLeft(ch.health.until - now.value);
 }
-/** 悬浮明细：逐条列出被冷却的模型与原因 */
+
 function modelCoolTitle(acc: ProxyAccount): string {
   return (acc.modelCool || [])
     .map((m) => `${m.model}：${m.reason || "模型级冷却"}，至 ${fmtClock(m.until)}`)
     .join("\n");
 }
-/** 气泡里展示的绝对时间点（HH:mm:ss） */
+
 function fmtClock(ts: number): string {
   return new Date(ts).toLocaleTimeString("zh-CN", { hour12: false });
 }
 
-// ===== UID 查看（列表副行只显示「UID」小按钮，点击弹小窗看全文 + 复制） =====
+
 const uidRow = ref<ProxyAccount | null>(null);
 const uidCopied = ref(false);
 async function copyUid() {
@@ -1545,7 +1491,7 @@ async function copyUid() {
   }
 }
 
-// ===== 最近错误小窗（点击状态标签弹出）：只展示错误全文本身，液态玻璃小卡 =====
+
 const errRow = ref<ProxyAccount | null>(null);
 const errCopied = ref(false);
 async function copyErr() {
@@ -1559,10 +1505,6 @@ async function copyErr() {
   }
 }
 
-// ===== 事件订阅与生命周期 =====
-
-// 事件合流：批量签到/额度刷新时主进程逐账号广播 credits 事件，逐条全量 refresh 会打满 IPC
-// （事件风暴 → 刷新风暴）；合流后同刻只在跑一次、间隔内合并为末尾一次
 const scheduleRefresh = coalesceAsync(refresh, 1200);
 
 onMounted(() => {
@@ -1575,8 +1517,8 @@ onMounted(() => {
       oauthWaiting.value = false;
       oauthMode.value = "";
       oauthUserCode.value = "";
-      // 无签到活动的渠道（Cline 双池 / CatPaw）登录成功后不该提示「已自动签到」：
-      // 优先用事件回传的 channel（异步回流期间用户可能已切换渠道），缺失时退回当前弹窗渠道
+
+
       const noCheckin = NO_CHECKIN_CHANNELS.includes((p.channel || addChannel.value) as ProxyChannelId);
       oauthMsg.value = p.ok ? `登录成功，已加入号池${noCheckin ? "" : "（已自动签到）"}` : `登录失败：${p.message || ""}`;
       if (p.ok) {
@@ -1584,7 +1526,7 @@ onMounted(() => {
         refresh();
       }
     } else if (p.type === "credits" || p.type === "status" || p.type === "channel-health") {
-      if (active.value) scheduleRefresh(); // 页面不在前台就不拉不渲染，切回时 watch(active) 会补一次
+      if (active.value) scheduleRefresh();
     }
   });
 });
@@ -1593,18 +1535,18 @@ onUnmounted(() => {
   scheduleRefresh.cancel();
   if (nowTimer) clearInterval(nowTimer);
   if (smsTimer) clearTimeout(smsTimer);
-  cancelCaptcha(); // 弹窗外销毁时滑块等待也不该悬挂
+  cancelCaptcha();
 });
 </script>
 
 <template>
   <section class="page">
     <div class="page-body">
-      <!-- 渠道切换：默认收起成一行固定高度的方块（只露 logo，无 logo 露名称首字母），
-           点方块即切换下方列表；最右侧箭头方块展开成全部卡片，展开后右下角箭头方块再收起 -->
+
+
       <div class="ch-switch">
         <div v-if="switcherCollapsed" class="ch-strip">
-          <!-- 方块区独立滚动、箭头方块固定在最右：渠道再多也不会把展开入口挤出可视区 -->
+
           <div class="ch-strip-list" aria-label="渠道切换">
             <span v-if="!pool.length" class="ch-strip-empty">加载中…</span>
             <el-tooltip
@@ -1623,7 +1565,7 @@ onUnmounted(() => {
               >
                 <img v-if="CHANNEL_ICONS[ch.id]" :src="CHANNEL_ICONS[ch.id]" alt="" />
                 <b v-else>{{ channelInitial(ch.id, ch.display) }}</b>
-                <!-- 降级角点：收起态没有文字位，用右上角红点提示该渠道正走备用通道 -->
+
                 <span v-if="ch.health && ch.health.until > now" class="ch-sq-dot" aria-hidden="true"></span>
               </button>
             </el-tooltip>
@@ -1635,7 +1577,7 @@ onUnmounted(() => {
           </el-tooltip>
         </div>
         <template v-else>
-          <!-- 展开态：原有卡片网格保持不变；右下角的箭头方块负责收回 -->
+
           <div class="channel-switch">
             <button
               v-for="ch in pool"
@@ -1674,14 +1616,14 @@ onUnmounted(() => {
           </span>
           <span v-if="ch.summary.expiringSoon" class="tag tag-warn">24h 内有到期</span>
           <span v-if="costTierName(ch.costTier) !== '普通'" class="tag" :class="ch.costTier === 'free' ? 'tag-ok' : 'tag-dim'">{{ costTierName(ch.costTier) }}</span>
-          <!-- 工具栏：只属于当前渠道（调度策略 / 添加 / 签到或加油包 / 刷新），与其他渠道互不关联；
-               策略与成本档两个下拉已收进「调度策略」小弹窗 -->
+
+
           <span class="panel-tools">
             <el-tooltip content="渠道账号调度策略与成本档位" placement="top">
               <button class="btn btn-sm" @click="openStrategy(ch)">调度策略</button>
             </el-tooltip>
             <button class="btn btn-sm" @click="openAdd(ch)">添加账号</button>
-            <!-- 多选后出现的批量操作：导出凭据（明文，二次确认）与批量删除（二次确认） -->
+
             <template v-if="selectedCount">
               <el-tooltip content="把选中账号导出为 JSON 文件（含明文 token/refreshToken，可直接用于其他软件）" placement="top">
                 <button class="btn btn-sm" @click="exportOpen = true">导出</button>
@@ -1724,11 +1666,11 @@ onUnmounted(() => {
                 {{ checkinBusy ? "签到中…" : channelCheckinDone(ch) ? labelsOf(ch.id).done : labelsOf(ch.id).run }}
               </button>
             </el-tooltip>
-            <!-- CodeArts 福利：领取前先只读探测可领项（写请求仍走左侧「一键领福利」） -->
+
             <el-tooltip v-if="ch.id === 'codearts'" content="只读探测今天有什么可领（不发写请求）；真正领取点左侧「一键领福利」" placement="top">
               <button class="btn btn-sm" :disabled="welfareBusy" @click="previewWelfare">{{ welfareBusy ? "查询中…" : "查看可领" }}</button>
             </el-tooltip>
-            <!-- 自动签到设置（按渠道：每天几点自动执行 + 抖动分钟；开启后按钮点亮） -->
+
             <el-tooltip v-if="!NO_CHECKIN_CHANNELS.includes(ch.id)" :content="`${labelsOf(ch.id).auto}设置：自定义每天执行时间与抖动`" placement="top">
               <button
                 class="btn btn-sm"
@@ -1767,7 +1709,7 @@ onUnmounted(() => {
         <div v-if="activePlatformNotice" class="platform-banner">
           <i class="ph ph-warning-circle"></i><span>{{ activePlatformNotice }}</span>
         </div>
-        <!-- 聚合顶部（单一数据源实时推导） -->
+
         <div class="agg">
           <div class="agg-item">
             <span>总余额</span>
@@ -1779,7 +1721,7 @@ onUnmounted(() => {
               >
                 <b>{{ fmtBalance(ch.summary.totalCredits, ch.id) }}</b>
               </el-tooltip>
-              <!-- 单位一直显示：积分 / Tokens / Credits（按渠道口径，只给数字看不出量纲） -->
+
               <em class="agg-unit">{{ balanceUnit(ch.id) }}</em>
             </div>
           </div>
@@ -1789,7 +1731,7 @@ onUnmounted(() => {
           <div class="agg-item"><span>今日消耗</span><b>{{ ch.summary.todayReq }} 次 · {{ fmtK(ch.summary.todayTokens) }}</b></div>
           <div class="agg-item"><span>上次刷新</span><b>{{ fmtAgo(ch.summary.lastCreditsAt) }}</b></div>
         </div>
-        <!-- 账号明细表格：参考用量明细 table table-bare 标准 -->
+
         <div class="table-scroll" style="margin-top: 8px">
           <table class="table table-bare pool-tbl">
             <thead>
@@ -1801,7 +1743,7 @@ onUnmounted(() => {
               </tr>
             </thead>
             <tbody>
-              <!-- 骨架屏加载 -->
+
               <template v-if="loading && !ch.accounts.length">
                 <tr v-for="n in 4" :key="'sk-' + n">
                   <td class="sel-col"><div class="skeleton" style="height: 14px; width: 14px; margin: 0 auto"></div></td>
@@ -1842,8 +1784,8 @@ onUnmounted(() => {
                       :title="(expandedIds.has(acc.id) ? '收起' : '展开') + pkgFallbackName(acc.channel) + '明细'"
                       @click="togglePkg(acc.id)"
                     >
-                      <!-- inline SVG 代替 icon font：字形光栅化按整物理像素吸附（中心差只有 ±0.5 物理px 两个台阶），
-                           SVG 几何真居中且位置连续，任意 DPI 下都与 checkbox 同线 -->
+
+
                       <svg viewBox="0 0 24 24" width="14" height="14"><path d="M9 5 L15 12 L9 19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
                     </button>
                     <span
@@ -1883,7 +1825,7 @@ onUnmounted(() => {
                     </span>
                   </td>
                   <td>
-                    <!-- 状态标签：使用 pill 样式 -->
+
                     <span
                       class="pill status-tag"
                       :title="hasFreshError(acc) ? '点击查看最近一次上游错误' : undefined"
@@ -1892,9 +1834,9 @@ onUnmounted(() => {
                     >
                       {{ isNeedCaptcha(acc) ? "需过码" : (ACCOUNT_STATUS[acc.status]?.text || acc.status) }}
                     </span>
-                    <!-- 冷却剩余时间：秒级跳动，到点自动归零消失（状态派生在主进程惰性完成） -->
+
                     <span v-if="coolLeft(acc)" class="cool-left mono">剩 {{ coolLeft(acc) }}</span>
-                    <!-- 模型级冷却（6004/11102 不落账号状态）：悬浮看逐模型明细 -->
+
                     <span v-if="modelCoolLeft(acc)" class="cool-left mono" :title="modelCoolTitle(acc)">模型冷却剩 {{ modelCoolLeft(acc) }}</span>
                   </td>
                   <td class="mono num">
@@ -1968,8 +1910,8 @@ onUnmounted(() => {
                     <button class="btn-link btn-sm danger" @click="delRow = acc; delOpen = true">删除</button>
                   </td>
                 </tr>
-                <!-- 展开态：该账号逐包明细。两个 -1 的念法走 fmtPkgTotal/fmtPkgUsed，
-                     与积分日历那张表同口径——同一批钱在两个页面不能一个念「不限」一个念「—」 -->
+
+
                 <tr v-if="expandedIds.has(acc.id) && acc.packages && acc.packages.length" class="pkg-row">
                   <td colspan="7" class="pkg-cell">
                     <table class="pkg-tbl">
@@ -2008,11 +1950,11 @@ onUnmounted(() => {
       </template>
     </div>
 
-    <!-- 添加账号弹窗（三方式：OAuth 登录 / 从 JSON/ZIP 文件 / 粘贴 JSON） -->
+
     <Teleport to="body">
       <div v-if="addOpen" class="p-mask" @click.self="closeAdd()">
         <div class="p-dlg glass add-dlg" role="dialog" aria-modal="true" aria-label="添加账号">
-          <!-- 头部：图标 + 标题 + 入池渠道 + 关闭 -->
+
           <header class="add-head">
             <span class="add-head-icon"><i class="ph ph-user-plus"></i></span>
             <div class="add-head-text">
@@ -2027,7 +1969,7 @@ onUnmounted(() => {
             </el-tooltip>
           </header>
 
-          <!-- 方式切换：分段控件 -->
+
           <div class="add-tabs">
             <button
               v-for="t in METHOD_TABS"
@@ -2040,7 +1982,7 @@ onUnmounted(() => {
             </button>
           </div>
 
-          <!-- 容器形态的可行路径：OAuth/本机扫描/文件选择都被服务端禁用，先把话说清楚 -->
+
           <div v-if="containerForm" class="add-msg">
             容器形态推荐：设置 → 号池同步（WebDAV/S3）；也可粘贴含 token/refreshToken 的凭据 JSON，或调用管理 API <code>/api/accounts/import</code>。桌面端号池「导出」按钮的产物已含明文凭据（<code>format=agenthub-credentials</code>），可以直接拿来灌号。
           </div>
@@ -2051,14 +1993,14 @@ onUnmounted(() => {
             <i class="ph ph-warning-circle"></i>{{ addPlatformNotice }}
           </div>
 
-          <!-- 方式内容：各面板共用固定高度，切换时弹窗不跳高度 -->
+
           <div class="add-body">
-            <!-- OAuth 官方登录（三渠道各自主流形态） -->
+
             <div v-if="addMethod === 'oauth'" class="add-pane center">
               <div class="add-pane-icon"><i class="ph ph-key"></i></div>
               <div class="add-pane-title">{{ OAUTH_HELP[addChannel]?.title || "用官方登录页登录" }}</div>
               <div class="add-pane-desc" v-html="OAUTH_HELP[addChannel]?.desc || ''"></div>
-              <!-- 回环/内嵌窗口模式兜底：浏览器（或授权窗）没自动完成时，整段粘贴回调地址 -->
+
               <div v-if="(oauthMode === 'loopback' || oauthMode === 'manual' || oauthMode === 'window' || addChannel === 'zcode') && oauthWaiting" class="cb-row">
                 <input
                   v-model="callbackInput"
@@ -2071,14 +2013,14 @@ onUnmounted(() => {
                 </button>
               </div>
               <div v-if="callbackMsg" class="add-msg">{{ callbackMsg }}</div>
-              <!-- Cline 设备授权：用户码（授权页已预填；换设备/手动输码时需要这串） -->
+
               <div v-if="oauthWaiting && oauthUserCode" class="add-msg">
                 用户码：<b class="mono">{{ oauthUserCode }}</b>（授权页已预填，直接确认即可）
               </div>
               <div v-if="oauthMsg" class="add-msg" :class="{ err: !oauthWaiting && oauthMsg.includes('失败') }">{{ oauthMsg }}</div>
             </div>
 
-            <!-- 手机验证码登录（AutoClaw 国内版专用）：发码 → 输码 → 两跳直调入池 -->
+
             <div v-else-if="addMethod === 'sms'" class="add-pane sms-pane">
               <div class="paste-label">手机号</div>
               <div class="cb-row">
@@ -2110,7 +2052,7 @@ onUnmounted(() => {
               <div v-if="smsMsg" class="add-msg" :class="{ err: smsErr }">{{ smsMsg }}</div>
             </div>
 
-            <!-- 从本机软件导入：读本机已登录客户端的凭据，零请求入池 -->
+
             <div v-else-if="addMethod === 'local'" class="add-pane">
               <div v-if="addLocalImportWarning" class="add-msg warn local-compat-note">
                 <i class="ph ph-info"></i>{{ addLocalImportWarning }}
@@ -2147,7 +2089,7 @@ onUnmounted(() => {
               <div v-if="scanMsg" class="add-msg" :class="{ err: scanErr }">{{ scanMsg }}</div>
             </div>
 
-            <!-- 从 JSON/ZIP 文件添加 -->
+
             <div v-else-if="addMethod === 'file'" class="add-pane center">
               <div class="add-pane-icon"><i class="ph ph-file-arrow-up"></i></div>
               <div class="add-pane-title">从导出文件批量入池</div>
@@ -2158,7 +2100,7 @@ onUnmounted(() => {
               <div v-if="fileMsg" class="add-msg" :class="{ err: fileErr }">{{ fileMsg }}</div>
             </div>
 
-            <!-- 粘贴 JSON（ModelScope 例外：它的凭据是 ms- 访问令牌，非 JSON 快照） -->
+
             <div v-else class="add-pane paste-pane">
               <template v-if="addChannel === 'modelscope'">
                 <div class="paste-label">ModelScope 访问令牌</div>
@@ -2189,7 +2131,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <!-- 底部操作：左侧状态/提示，右侧按方式给对应主操作 -->
+
           <footer class="add-foot">
             <span class="add-foot-hint">
               <template v-if="addMethod === 'oauth' && oauthWaiting">
@@ -2235,7 +2177,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 删除确认 -->
+
       <div v-if="delOpen" class="p-mask" @click.self="delOpen = false">
         <div class="p-dlg glass">
           <div class="p-title">删除账号</div>
@@ -2249,7 +2191,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 导出凭据确认（明文凭据落盘不可撤回，先让用户过目） -->
+
       <div v-if="exportOpen" class="p-mask" @click.self="exportOpen = false">
         <div class="p-dlg glass">
           <div class="p-title">导出账号凭据</div>
@@ -2267,7 +2209,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 批量删除确认（号池列表多选后出现） -->
+
       <div v-if="batchDelOpen" class="p-mask" @click.self="batchDelOpen = false">
         <div class="p-dlg glass">
           <div class="p-title">批量删除账号</div>
@@ -2283,7 +2225,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 切号确认：预检事实（客户端是否在跑 / 安装路径 / 切完是否自动重启）先给用户过目再动手 -->
+
       <div v-if="pendingConfirm" class="p-mask" @click.self="pendingConfirm = null">
         <div class="p-dlg glass">
           <div class="p-title">{{ confirmTitleText }}</div>
@@ -2323,7 +2265,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 签到结果弹窗：一键签到 / 单账号签到 / 领加油包跑完即弹，逐账号一行（结果仍按渠道记忆，切渠道互不串扰） -->
+
       <div v-if="checkinOpen" class="p-mask" @click.self="checkinOpen = false">
         <div class="p-dlg glass checkin-dlg">
           <div class="p-title checkin-head">
@@ -2356,7 +2298,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 签到详情小窗：点行内「已签到/已领取」看今日详情、点「签到失败/领取失败」看原因 -->
+
       <div v-if="checkinDetail" class="p-mask" @click.self="checkinDetail = null">
         <div class="p-dlg glass ckd-dlg">
           <div class="p-title checkin-head">
@@ -2389,7 +2331,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 调度策略小弹窗：策略 / 成本档两个下拉收进弹窗（工具栏只留入口按钮），改动即时生效（后端返回 ok 后 refresh） -->
+
       <div v-if="strategyOpen" class="p-mask" @click.self="strategyOpen = false">
         <div class="p-dlg glass strategy-dlg">
           <div class="p-title checkin-head">
@@ -2432,7 +2374,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 自动签到设置（按渠道）：每天几点自动执行 + 抖动分钟；保存即生效（后端 60s tick 热读配置） -->
+
       <div v-if="autoDlg" class="p-mask" @click.self="autoDlg = null">
         <div class="p-dlg glass auto-dlg">
           <div class="p-title checkin-head">
@@ -2470,8 +2412,6 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 设备指纹诊断弹窗：逐账号列出专属 deviceMid 与冲突状态，
-           撞车/疑似被烧的行高亮，一键重派全新随机指纹（1004 的唯一出路） -->
       <div v-if="devDlgOpen" class="p-mask" @click.self="devDlgOpen = false">
         <div class="p-dlg glass checkin-dlg">
           <div class="p-title checkin-head">
@@ -2511,7 +2451,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- UID 查看弹窗：全文展示 + 一键复制（列表副行显示缩略，点击看全文） -->
+
       <div v-if="uidRow" class="p-mask" @click.self="uidRow = null">
         <div class="p-dlg glass uid-dlg">
           <div class="p-title">账号 UID</div>
@@ -2524,7 +2464,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 备注弹窗：一个输入框，保存落 meta.note（清空即清除），随 WebDAV 同步 -->
+
       <div v-if="noteOpen" class="p-mask" @click.self="noteOpen = false">
         <div class="p-dlg glass note-dlg">
           <div class="p-title">账号备注</div>
@@ -2544,7 +2484,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 最近错误小窗：点状态标签弹出，液态玻璃小卡只装错误全文本身（可复制给排查工具） -->
+
       <div v-if="errRow" class="p-mask" @click.self="errRow = null">
         <div class="p-dlg glass err-dlg">
           <div class="p-title err-head">
@@ -2569,7 +2509,7 @@ onUnmounted(() => {
       </div>
     </Teleport>
 
-    <!-- Toast 悬浮提示：右上角自动消失（刷新/签到摘要与错误提示都走这里） -->
+
     <Teleport to="body">
       <div class="toast-host">
         <TransitionGroup name="toast">
@@ -2584,12 +2524,12 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-/* ===== Toast 悬浮提示：右上角玻璃小卡，自动消失（替代常驻页面卡片） ===== */
+
 .toast-host {
   position: fixed;
   top: 18px;
   right: 18px;
-  z-index: 120; /* 盖过 .p-mask(50)：弹窗内触发的操作提示也要浮在最上层 */
+  z-index: 120;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2639,18 +2579,15 @@ onUnmounted(() => {
     transition: none;
   }
 }
-/* ===== 渠道切换容器：收起态一行方块 / 展开态全部卡片，两种形态共用一个选中渠道 ===== */
+
 .ch-switch {
-  /* 高度口径（两个值成对看，别单独改一个）：
-     展开态卡片 = 60px（描边 2 + 上下内边距 12×2 + 名称行 17 + 间距 2 + 副行 15）；
-     收起行 = 卡片的 2/3 = 40px，固定写死，不随字号 / 字体回落 / 渠道数量浮动。
-     方块 30px 在 40px 行内上下各留 5px。 */
+
   --ch-card-h: 60px;
   --ch-strip-h: 40px;
   --ch-sq: 30px;
   min-width: 0;
 }
-/* 收起态：一行定高方块（只露 logo / 首字母），最右侧箭头方块常驻右端 */
+
 .ch-strip {
   display: flex;
   align-items: center;
@@ -2659,8 +2596,8 @@ onUnmounted(() => {
   min-width: 0;
   animation: stripIn 0.24s var(--ease);
 }
-/* 方块区吸收剩余宽度并独立横向滚动：渠道再多也不会把展开入口挤出可视区，
-   也不会把这一行撑高（overflow-y: hidden 锁死高度） */
+
+
 .ch-strip-list {
   flex: 1;
   min-width: 0;
@@ -2696,8 +2633,8 @@ onUnmounted(() => {
 }
 .ch-sq {
   position: relative;
-  /* 方块保持正方形（aspect-ratio），宽度允许从 30px 收缩到 24px：
-     渠道变多时先一起收窄一点，收到下限仍放不下才交给外层横向滚动 —— 一行永不超出页面宽度 */
+
+
   flex: 0 1 auto;
   width: var(--ch-sq);
   min-width: 24px;
@@ -2737,7 +2674,7 @@ onUnmounted(() => {
   outline: 2px solid var(--accent-line);
   outline-offset: 2px;
 }
-/* 选中态：描边点亮 + 底部短光条（与展开态卡片同一套指示语言，只是缩到方块尺寸） */
+
 .ch-sq.active {
   border-color: var(--accent-line);
   background: linear-gradient(180deg, var(--accent-dim), transparent 150%);
@@ -2758,7 +2695,7 @@ onUnmounted(() => {
 .ch-sq.active b {
   color: var(--accent-strong);
 }
-/* 降级红点：收起态没有文字位，只能靠这个点提示「该渠道正走备用通道」 */
+
 .ch-sq-dot {
   position: absolute;
   top: 3px;
@@ -2769,8 +2706,8 @@ onUnmounted(() => {
   background: var(--danger, var(--err, #e05555));
   box-shadow: 0 0 6px var(--danger, var(--err, #e05555));
 }
-/* 箭头方块：收起态朝下（点开全部卡片），展开态朝上（收回成一行）；
-   宽度固定、不参与渠道方块的收缩与滚动 */
+
+
 .ch-sq-arrow {
   flex: 0 0 auto;
   width: var(--ch-sq);
@@ -2790,7 +2727,7 @@ onUnmounted(() => {
 .ch-sq-arrow svg {
   display: block;
 }
-/* 展开态右下角的收起方块：单独一行右对齐，小一号不抢卡片的视觉重量 */
+
 .ch-strip-foot {
   display: flex;
   justify-content: flex-end;
@@ -2799,7 +2736,7 @@ onUnmounted(() => {
 .ch-strip-foot .ch-sq {
   --ch-sq: 26px;
 }
-/* ===== 渠道主按钮：三列大按钮，各自独立成区，选中才点亮 ===== */
+
 .channel-switch {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -2811,8 +2748,8 @@ onUnmounted(() => {
   align-items: center;
   gap: 10px;
   min-width: 0;
-  /* 高度写死（= 收起行的 1.5 倍）：名称/副行两行行高也一并钉住，
-     字号或字体回落都不会让卡片变高，收起行才永远稳定在卡片的三分之二 */
+
+
   height: var(--ch-card-h, 60px);
   padding: 0 13px;
   border-radius: var(--r-ctl);
@@ -2825,7 +2762,7 @@ onUnmounted(() => {
   overflow: hidden;
   transition: border-color 0.22s, color 0.22s, background 0.22s, transform 0.28s var(--ease-spring), box-shadow 0.25s;
 }
-/* 底部光条：选中时从中间向两侧展开，作为"当前渠道"的指示锚点 */
+
 .channel-btn::after {
   content: "";
   position: absolute;
@@ -2888,7 +2825,7 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* 渠道降级角标（跨渠道故障转移）：红色小徽标提示该渠道暂被熔断，倒计时后回切 */
+
 .ch-degrade {
   font-style: normal;
   margin-left: 5px;
@@ -2920,7 +2857,7 @@ onUnmounted(() => {
   background: var(--accent-dim);
   color: var(--accent-strong);
 }
-/* 渠道面板：切渠道时新面板淡入上浮；v-for 按 key 复用，数据刷新不会重播 */
+
 .channel-panel {
   animation: panelIn 0.32s var(--ease);
 }
@@ -2939,7 +2876,7 @@ onUnmounted(() => {
     animation: none;
   }
 }
-/* 面板工具栏：策略 / 添加账号 / 签到或加油包 / 刷新，全部只作用于当前渠道 */
+
 .panel-tools {
   margin-left: auto;
   flex-shrink: 0;
@@ -2969,7 +2906,7 @@ onUnmounted(() => {
   font-family: var(--font-mono);
   font-size: 13px;
 }
-/* 总余额：数字与单位同行（单位小字灰色；此前只有 zcode/Qoder 显示，且被列布局挤到下一行） */
+
 .agg-val {
   display: flex;
   align-items: baseline;
@@ -2981,21 +2918,19 @@ onUnmounted(() => {
   font-size: 11px;
   color: var(--text-3);
 }
-/* 工具栏控件同高端对齐：左侧下拉的可见框是 el-select__wrapper 的 34px（全局 .f-el-select
-   标准），故外层 .el-select 与右侧各按钮一律 34px——此前后者 24px + 外层 24px 内层 34px
-   的错配会让下拉向下溢出 10px，一排控件高低参差 */
+
 .panel-tools .btn-sm {
   height: 34px;
   padding: 0 12px;
   font-size: 12px;
 }
-/* 调度策略下拉（在「调度策略」小弹窗内，宽度由模板内联给定） */
+
 .strategy-select {
   vertical-align: middle;
   height: 34px;
   font-size: 11px;
 }
-/* ===== 添加账号弹窗：头部 + 分段方式切换 + 等高面板 + 固定底部操作（弹窗外壳版式见 global.css 的 .p-dlg） ===== */
+
 .add-dlg {
   width: 560px;
   padding: 0;
@@ -3106,7 +3041,7 @@ onUnmounted(() => {
   opacity: 0.4;
   pointer-events: none;
 }
-/* 定高内容区：三种方式共用一个高度，切 tab 时弹窗不跳 */
+
 .add-body {
   height: 248px;
   display: flex;
@@ -3192,7 +3127,7 @@ onUnmounted(() => {
   flex-shrink: 0;
   margin-top: 1px;
 }
-/* 粘贴面板：标签 + 撑满的文本域 */
+
 .paste-pane {
   gap: 8px;
 }
@@ -3234,7 +3169,7 @@ onUnmounted(() => {
   font-family: var(--font-code);
 }
 
-/* ===== 切号确认弹窗：预检事实块（客户端状态 / 程序路径 / 切完是否自动重启 + 未保存丢失告警） ===== */
+
 .ide-probe {
   display: flex;
   flex-direction: column;
@@ -3266,7 +3201,7 @@ onUnmounted(() => {
   color: var(--text-2);
   overflow-wrap: anywhere;
 }
-/* 程序路径可能很长：单行右截断，完整内容由 title 悬浮显示，别把弹窗撑宽 */
+
 .ide-probe-v.mono {
   display: block;
   overflow: hidden;
@@ -3297,7 +3232,7 @@ onUnmounted(() => {
   font-size: 13px;
 }
 
-/* ===== 本机软件导入面板：候选列表（等高面板内滚，避免撑高弹窗） ===== */
+
 .scan-head {
   display: flex;
   align-items: center;
@@ -3373,7 +3308,7 @@ onUnmounted(() => {
   color: var(--text-3);
   line-height: 1.7;
 }
-/* 回调地址兜底行：输入框 + 提交按钮等高并排 */
+
 .cb-row {
   display: flex;
   align-items: center;
@@ -3382,9 +3317,6 @@ onUnmounted(() => {
   max-width: 420px;
 }
 
-/* 号池同步卡片已移至独立「号池同步」页；此处样式不再使用 */
-
-/* ===== 签到结果弹窗：逐账号一行，多行限高滚动 ===== */
 .checkin-head {
   display: flex;
   align-items: center;
@@ -3406,7 +3338,7 @@ onUnmounted(() => {
 .checkin-dlg {
   width: 460px;
 }
-/* 设备指纹诊断弹窗稍宽：行内要放撞车对象标签 + 指纹缩略 */
+
 .checkin-dlg:has(.dev-hint) {
   width: 560px;
 }
@@ -3461,7 +3393,7 @@ onUnmounted(() => {
   font-size: 11.5px;
   color: var(--text-3);
 }
-/* ===== 工具栏动作按钮的完成态（今日全部签完）与自动签到开启态 ===== */
+
 .btn-checkin-done {
   border-color: var(--accent-line);
   background: var(--accent-dim);
@@ -3476,7 +3408,7 @@ onUnmounted(() => {
   color: var(--accent-strong);
 }
 
-/* ===== 行内签到按钮三态：已完成（绿）/ 失败（黄）——颜色压过 .btn-link 的 hover 反馈 ===== */
+
 .btn-link.ck-done {
   color: var(--accent-strong) !important;
   background: var(--accent-dim);
@@ -3486,7 +3418,7 @@ onUnmounted(() => {
   background: color-mix(in srgb, var(--warn, #e5b454) 12%, transparent);
 }
 
-/* ===== 签到详情小窗（今日详情 / 失败原因） ===== */
+
 .ckd-dlg {
   width: 420px;
 }
@@ -3523,11 +3455,11 @@ onUnmounted(() => {
   white-space: pre-wrap;
 }
 
-/* ===== 自动签到设置弹窗（按渠道：时间 + 抖动） ===== */
+
 .auto-dlg {
   width: 440px;
 }
-/* 调度策略小弹窗：两行 label + 下拉，版式复用 auto-rows */
+
 .strategy-dlg {
   width: 440px;
 }
@@ -3567,11 +3499,11 @@ onUnmounted(() => {
   line-height: 1.7;
   color: var(--text-3);
 }
-/* ===== UID 查看弹窗 ===== */
+
 .uid-dlg {
   width: 400px;
 }
-/* ===== 备注弹窗 ===== */
+
 .note-dlg {
   width: 420px;
 }
@@ -3591,21 +3523,15 @@ onUnmounted(() => {
   user-select: all;
 }
 
-/* ===== 列表布局：账号两行式 + 列值居中 ===== */
-/* th 全站已强制居中（global.css），这里覆盖 td 默认左对齐；td.num 单列保持同优先级，
-   压过全局 .table td.num 的右对齐（对齐用量统计页 .tbl-c 的配方）。
-   操作列不参与：td 内联 text-align: right 优先级更高，保持右对齐 */
 .pool-tbl td,
 .pool-tbl td.num {
   text-align: center;
 }
 
-/* 操作列定宽：auto 布局下容器超宽时剩余空间会被按钮组最多的操作列吸走（撑到近 1/3 表宽），
-   定宽后它收缩到按钮组实际宽度，富余回流给账号等列；内容超出（更多按钮的渠道）时仍可自动撑开 */
 .pool-tbl th:last-child {
   width: 340px;
 }
-/* 积分包展开：账号行下的只读明细表（数据来自 poolView 附的 packages） */
+
 .pkg-caret {
   border: none;
   background: none;
@@ -3613,12 +3539,12 @@ onUnmounted(() => {
   color: var(--text-2);
   padding: 0;
   transition: transform 0.15s;
-  /* 脱离文本流钉在单元格最左、垂直居中：原先 inline-block 跟随列值居中，箭头会单独一行悬在账号名上方 */
+
   position: absolute;
   left: 0;
   top: 50%;
   transform: translateY(-50%);
-  /* 固定方形热区 + flex 居中，与 checkbox / 各列值同处一条 td 中线 */
+
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3627,13 +3553,13 @@ onUnmounted(() => {
 }
 .pkg-caret svg {
   display: block;
-  /* 像素校准（1.25 DPI 实测）：SVG 墨迹包围盒中心比自绘 checkbox 方块中心低 0.5 物理px，
-     上移 0.4 CSS（= 0.5 物理）对齐；SVG 渲染位置连续，该位移精确生效 */
+
+
   transform: translateY(-0.4px);
 }
 .pkg-caret.open {
   transform: translateY(-50%) rotate(90deg);
-  /* var(--text-1) 全项目未定义（颜色一直失效回退继承），展开高亮用主文本色 */
+
   color: var(--text);
 }
 .pkg-row > .pkg-cell {
@@ -3672,14 +3598,14 @@ onUnmounted(() => {
   background: var(--accent, #4c8bf5);
   border-radius: 2px;
 }
-/* 选择列：全选与行选 checkbox 居中 */
+
 .sel-col {
   width: 34px;
   text-align: center;
 }
 .sel-col input[type="checkbox"] {
-  /* 自绘替换原生：原生控件自绘的可见边界随 DPI 有 ±0.5 物理px 的量化漂移，
-     与 SVG 箭头无法稳定同线；矢量自绘后方块边界 = 盒边界，中心精确锚定 td 中心 */
+
+
   appearance: none;
   display: block;
   margin: 0 auto;
@@ -3698,7 +3624,7 @@ onUnmounted(() => {
   background: var(--accent);
   border-color: var(--accent);
 }
-/* 对勾：border 旋转 45° 的 L 形，随方块几何居中 */
+
 .sel-col input[type="checkbox"]:checked::after {
   content: "";
   position: absolute;
@@ -3717,12 +3643,12 @@ onUnmounted(() => {
 .acc-cell {
   position: relative;
   line-height: 1.3;
-  /* 列宽建议值：账号列给足展示空间，压缩操作列的富余占比（auto 布局下的分配 hint） */
+
   width: 280px;
 }
 .acc-name {
   display: block;
-  /* 列值居中配套：280px 限宽块在 td 里水平居中，避免「块靠左、文本居中」的错位 */
+
   margin-inline: auto;
   max-width: 280px;
   overflow: hidden;
@@ -3740,19 +3666,17 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 5px;
-  /* flex 不吃 text-align：列值居中时副行内容同步居中；margin-inline 让限宽块跟随居中 */
+
   justify-content: center;
   margin-top: 2px;
   margin-inline: auto;
-  /* 副行限宽锚定 .acc-name 的 280px：账号列宽度由名称行决定，备注再长也不撑列 */
+
   max-width: 280px;
   min-width: 0;
   font-size: 10.5px;
   color: var(--text-3);
 }
-/* 展开箭头是绝对定位在单元格左内边距里的（热区 20px，比 td 的 12px 内边距多出 8px）。
-   账号名/副行占满整列时文字从内容盒左边缘起排，首字会被箭头压住、左侧点击也会被箭头吃掉。
-   给「有箭头」的行左右对称内缩 12px：居中不变，只把文字让出箭头热区（无箭头的行完全不受影响）。 */
+
 .acc-cell:has(.pkg-caret) .acc-name,
 .acc-cell:has(.pkg-caret) .acc-sub {
   padding-inline: 12px;
@@ -3766,7 +3690,7 @@ onUnmounted(() => {
   flex-shrink: 0;
   white-space: nowrap;
 }
-/* 「本机登录」徽标：本机 agent 客户端当前登录的就是这个账号（与全局 tag 同构，自带小图标） */
+
 .acc-live {
   display: inline-flex;
   align-items: center;
@@ -3777,7 +3701,7 @@ onUnmounted(() => {
 .acc-live .ph {
   font-size: 11px;
 }
-/* UID 小按钮：只显示「UID」二字，全文点击弹窗看 */
+
 .acc-uid {
   flex-shrink: 0;
   border: 1px solid var(--line-strong);
@@ -3795,7 +3719,7 @@ onUnmounted(() => {
   color: var(--accent-strong);
   border-color: var(--accent-line);
 }
-/* 备注缩略（有则显示）：副行剩余空间内收缩出省略号，全文由 tooltip 与备注弹窗展示 */
+
 .acc-note {
   flex: 0 1 auto;
   min-width: 0;
@@ -3810,14 +3734,14 @@ onUnmounted(() => {
 .acc-note:hover {
   color: var(--accent-strong);
 }
-/* ===== 状态列：冷却剩余 + 点击弹最近错误小窗 ===== */
+
 .cool-left {
   margin-left: 6px;
   font-size: 10.5px;
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
-/* 有错误的账号状态标签才可点：hover 时用警示色描边提示"这里能点" */
+
 .status-tag.has-err {
   cursor: pointer;
   transition: border-color 0.2s, box-shadow 0.2s, filter 0.2s;
@@ -3827,7 +3751,7 @@ onUnmounted(() => {
   box-shadow: 0 0 10px -4px var(--danger);
   filter: brightness(1.12);
 }
-/* ===== 最近错误小窗：液态玻璃小卡只装错误全文 ===== */
+
 .err-dlg {
   width: 480px;
 }

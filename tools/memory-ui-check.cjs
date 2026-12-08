@@ -15,18 +15,6 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 前端 DOM 校验（无头，不截图）：把 dist 装进隐藏窗口，用真实点击/悬停断言：
-//   ① 页签条不再有「模型与网关」；② 配置页存在该子板块且渲染出模型面板；
-//   ③ 侧栏「记忆概况」是记忆专属行（不是反代网关的渠道行）；
-//   ④ 每页都有小问号，悬停真的弹气泡且配色在亮/暗两套主题下都够读；
-//   ⑤ 仪表盘含「模型调用统计」卡；全程无 JS 报错。
-//
-// 用法（必须用 Electron 本体跑，不能加 ELECTRON_RUN_AS_NODE）：
-//   ./node_modules/electron/dist/electron.exe tools/memory-ui-check.cjs
-//
-// 实现约定：页面脚本一律以**真实函数**传入（page(fn, ...args) 内部 toString 后执行），
-// 不再用内联模板字符串拼 JS —— 那种写法一旦出现嵌套反引号就会变成加载期语法错误，
-// 而且报错位置在加载阶段、堆栈指向本文件，很难定位。
 "use strict";
 
 const path = require("path");
@@ -40,8 +28,8 @@ try {
   electronModule = null;
 }
 if (typeof electronModule === "string") {
-  // 两种误用都会走到这里（require("electron") 只给出 exe 路径）：
-  // ① 普通 Node 跑；② Electron 但带了 ELECTRON_RUN_AS_NODE —— 用 process.versions.electron 区分
+
+
   const inElectronRuntime = !!(process.versions && process.versions.electron);
   console.error(
     inElectronRuntime
@@ -61,8 +49,8 @@ if (!app || !BrowserWindow) {
 let pass = 0;
 let failCount = 0;
 const failures = [];
-/** 用户真实路径设置页签显隐：配置页 → 「界面」子板块 → 「显示的页签」逐项勾到目标态 → 保存配置 → 「完成」返回。
- *  wanted：要处于选中态的页签中文名数组；其余 chip 会被点成未选。探针在 mock 环境跑，保存走 mock 的配置树（v1.26 起可写回读）。 */
+
+
 async function setUiTabs(page, sleep, wanted) {
   await page(() => {
     const btn = [...document.querySelectorAll(".tabs button.tab-config")].find((b) => !b.textContent.includes("完成"));
@@ -74,7 +62,7 @@ async function setUiTabs(page, sleep, wanted) {
     if (sub) sub.click();
   });
   await sleep(800);
-  // v1.29.0 起配置项按 tier 折叠：ui.tabs 属高级项，得先展开「高级项」按钮它才会渲染
+
   await page(() => {
     const btn = [...document.querySelectorAll("button")].find((b) => b.textContent.includes("展开调优"));
     if (btn) btn.click();
@@ -120,11 +108,6 @@ function check(name, cond, extra) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// 记忆中枢默认页签（PageTabs 的按钮不挂 data-page，按文字前缀定位）。
-// 2026-10-20 起页签默认开 8 个核心页（仪表盘/记忆浏览/项目归档/深层画像/Agent 接入/自动化/导入与去重/WebDAV同步），
-// 仅「检索与索引」属「排障才来」，在配置页「界面 · 显示的页签」勾回；
-// 被隐藏的页不做 tab，但深链（KPI 跳转 / goto）仍可到达。
-// 「待确认」收件箱自 v1.25.0 起并入「记忆浏览」的第三个视图，不再是独立页签 —— 见 BROWSE_VIEWS。
 const PAGES = [
   ["dashboard", "仪表盘"],
   ["browse", "记忆浏览"],
@@ -137,7 +120,7 @@ const PAGES = [
   ["sync", "WebDAV同步"],
 ];
 
-/** 记忆浏览内的四个视图（收件箱在这里，按视图切换条上的文案定位） */
+
 const BROWSE_VIEWS = ["列表", "热力图", "待确认", "回收站"];
 
 async function main() {
@@ -157,7 +140,7 @@ async function main() {
   await win.loadFile(indexFile);
   await sleep(2500);
 
-  /** 在页面里执行一段真实函数（参数走 JSON 序列化） */
+
   const page = (fn, ...args) =>
     win.webContents.executeJavaScript(
       `(${fn.toString()})(${args.map((a) => JSON.stringify(a)).join(",")})`,
@@ -174,7 +157,7 @@ async function main() {
   check("能切换到记忆中枢模块", switched === true);
   await sleep(1200);
 
-  // 页签条末尾还有一个「配置」按钮（隐藏配置页的入口），不算记忆页签
+
   const pageTabs = await page(() => [...document.querySelectorAll(".tabs button.tab")].map((b) => b.textContent.trim()).filter((t) => t && t !== "配置"));
   check("页签条不再含「模型与网关」", Array.isArray(pageTabs) && !pageTabs.some((t) => t.includes("模型与网关")), JSON.stringify(pageTabs));
   check(
@@ -193,7 +176,7 @@ async function main() {
     JSON.stringify(pageTabs),
   );
 
-  // 白名单双向验证：用户真实路径 = 配置页「界面 · 显示的页签」勾上全部，页签条应恢复 9 个
+
   await setUiTabs(page, sleep, ALL_TAB_NAMES);
   await sleep(800);
   const pageTabsAll = await page(() => [...document.querySelectorAll(".tabs button.tab")].map((b) => b.textContent.trim()).filter((t) => t && t !== "配置"));
@@ -219,12 +202,12 @@ async function main() {
   const joined = (sidebar.rows || []).join(" | ");
   check("出现记忆专属行（记忆总量 / 待确认 / 索引健康）", /记忆总量/.test(joined) && /待确认/.test(joined) && /索引健康/.test(joined), joined.slice(0, 220));
   check("不再显示反代网关渠道行", !/空号池|渠道/.test(joined), joined.slice(0, 160));
-  // 数字后必须带单位（与渠道额度的「积分/Tokens」两段式同构）：没有单位就只能靠猜
+
   const totalRow = (sidebar.rows || []).find((r) => r.includes("记忆总量")) || "";
   const pendingRow = (sidebar.rows || []).find((r) => r.includes("待确认")) || "";
   check("记忆总量末尾数字带「条」单位", /条$/.test(totalRow), totalRow);
   check("待确认末尾数字带「项」单位", /项$/.test(pendingRow), pendingRow);
-  // 单位改动是两处口径（末尾数字 + L2 徽标 + 项目行），只断言末尾会漏掉徽标/项目行的回归
+
   check("L2 徽标带「条」单位（L2 N 条）", /L2\s*[\d,]+\s*条/.test(totalRow), totalRow);
   const projectRows = (sidebar.rows || []).filter((r) => /最近/.test(r));
   check("项目行数字带「条」单位", projectRows.length > 0 && projectRows.every((r) => /条$/.test(r)), JSON.stringify(projectRows));
@@ -242,7 +225,7 @@ async function main() {
   check("九个页签都能点到（全量勾回后）", Object.values(marks).every((n) => n >= 0), JSON.stringify(marks));
   check("每页小问号数量达标（各页 ≥3）", Object.entries(marks).every(([, n]) => n >= 3), JSON.stringify(marks));
 
-  // 趁九个页签还都勾着，验一眼导入页的新渠道卡片（Trae / Antigravity 两个来源）
+
   console.log("[3b] 导入与去重：新渠道来源卡片");
   const importCards = await page(() => {
     const target = [...document.querySelectorAll(".tabs button.tab")].find((b) => b.textContent.includes("导入与去重"));
@@ -262,9 +245,9 @@ async function main() {
   check("Trae 卡片标明「加密会话库 + 自动解密」", /加密会话库/.test(importCards.trae || "") && /SQLCipher/.test(importCards.trae || ""), (importCards.trae || "").slice(0, 200));
   check("导入页渲染出 Antigravity 来源卡片（格式为会话日志）", /Antigravity 会话日志/.test(importCards.antigravity || ""), (importCards.antigravity || "").slice(0, 200));
 
-  // 逐页检查完毕，把页签显隐恢复成默认 8 个核心页（不污染探针环境以外的配置）
+
   await setUiTabs(page, sleep, DEFAULT_TAB_NAMES);
-  // 收件箱并入记忆浏览后的三分段控件，由 [5b] 那一节专门验（要先切到浏览页的待确认视图）
+
 
   const tip = await page(() => {
     const qa = document.querySelector(".memory-scope .mem-qa");
@@ -305,9 +288,9 @@ async function main() {
       const subtabs = [...document.querySelectorAll(".cfg-subtabs .cfg-subtab")].map((b) => b.textContent.trim());
       const body = document.querySelector(".cfg-body");
       const titles = [...document.querySelectorAll(".cfg-body .mem-card-title")].map((t) => t.textContent.trim()).join(" | ");
-      // 首屏区块：模型面板的「添加供应商」按钮在打开配置页后应当已经可见（无需再点页签）
+
       const addProvider = [...document.querySelectorAll(".cfg-body button")].some((b) => b.textContent.includes("添加供应商"));
-      // 开关形态：模块内布尔开关都应是 .switch 胶囊（用量统计同款），且没有裸勾选框
+
       const scopes = document.querySelectorAll(".memory-scope");
       let switches = 0;
       let rawChecks = 0;
@@ -334,11 +317,11 @@ async function main() {
     btn.click();
     return new Promise((resolve) => setTimeout(() => {
       const body = document.querySelector(".cfg-body");
-      // v1.25.0 起本模块下拉统一为 el-select（用量统计同款），故按触发器文案找而不是原生 options
+
       const sels = [...(body?.querySelectorAll(".f-el-select") || [])];
       const texts = sels.map((s) => s.textContent.replace(/\s+/g, " ").trim());
-      // 路由表每行第一个下拉是「绑定网关/供应商」，未绑定时显示「全部（按来源优先级）」，9 个任务行各一个；
-      // 已绑定的显示供应商名，故两者都计入
+
+
       const bind = texts.filter((t) => t.includes("按来源优先级") || t.length > 0).length;
       const degradeRow = [...(body?.querySelectorAll(".mem-row") || [])].find((r) => r.textContent.includes("兜底降级"));
       const degradeProvider = !!degradeRow && degradeRow.querySelectorAll(".f-el-select").length >= 2;
@@ -371,9 +354,6 @@ async function main() {
   check("自动化页无裸勾选框（EP 组件内部 input 除外）", autoSw.rawChecks === 0, JSON.stringify(autoSw));
   check("开关尺寸为 40×22 胶囊（与用量统计一致）", autoSw.coreW.includes("40") && autoSw.coreH.includes("22"), `${autoSw.coreW}×${autoSw.coreH}`);
 
-  // v1.25.2 回归：自动化页开关"拨不动"的根因是 utils/toast.ts 自引用（每次提示抛 RangeError，
-  // 把「保存 → 提示 → refresh」链路掐断：配置写进去了但界面不刷新）。这里走完整真实交互：
-  // 点开关 → 确认弹窗 → 提示出现 → 开关视觉真的翻转，且全程无 JS 报错。
   console.log("[4d] 自动化开关真的拨得动（点击 → 确认 → 提示 + 状态回读）");
   const errBeforeSwitch = errors.length;
   const swClick = await page(() => {
@@ -388,11 +368,11 @@ async function main() {
     if (!tile) return { ok: false, reason: "no-tile" };
     const before = tile.querySelector(".switch").className;
     tile.querySelector(".switch").click();
-    // 关→开会先弹确认框（开启前告知预计消耗），点掉它再等状态回读
+
     return new Promise((resolve) => {
       let waited = 0;
       const tick = () => {
-        // v1.26 起确认框从 ElMessageBox 换成 MemDialog（模块弹窗统一）：标题「开启自动化任务」+ 主按钮「开启」
+
         const dlg = [...document.querySelectorAll(".el-dialog.mem-dialog")].find((d) => d.offsetParent !== null && ((d.querySelector(".md-title") || {}).textContent || "").includes("开启自动化任务"));
         const btn = dlg ? [...dlg.querySelectorAll("button")].find((b) => b.textContent.trim() === "开启") : null;
         if (!btn) {
@@ -432,7 +412,7 @@ async function main() {
 
   console.log("[4c] 配置页「界面」子板块有页签显隐（v1.26 以 multiselect chip 回归，9 项默认勾 5）");
   const tabEditor = await page(() => {
-    // 配置页是隐藏页：先从页签条进配置，再切到「界面」子页签
+
     const tabs = [...document.querySelectorAll(".tabs button.tab")];
     const cfgBtn = tabs.find((b) => b.textContent.trim() === "配置");
     if (!cfgBtn) return { ok: false, reason: "no-config-button" };
@@ -476,7 +456,7 @@ async function main() {
       resolve({
         titles,
         hasUsage: titles.some((t) => t.includes("AI 花费")),
-        // 四张 KPI：记忆总数 / 已连通 Agent / 今日新增 / 待确认
+
         kpiCount: document.querySelectorAll(".memory-scope .mem-grid-kpi .mem-kpi").length,
         kpiLabels: [...document.querySelectorAll(".memory-scope .mem-grid-kpi .mem-kpi .k-label")].map((e) => e.textContent.trim()),
       });
@@ -487,19 +467,19 @@ async function main() {
 
   console.log("[5b] 待确认收件箱（已并入记忆浏览 · 第三个视图）：三类队列的分段控件");
   const review = await page(() => {
-    // 收件箱不再是独立页签：先进「记忆浏览」，再切到它的「待确认」视图
+
     const target = [...document.querySelectorAll(".tabs button.tab")].find((b) => b.textContent.trim().startsWith("记忆浏览"));
     if (!target) return { ok: false, reason: "no-browse-tab" };
     target.click();
     return new Promise((resolve) => setTimeout(() => {
-      // 页面 v-show 保活：必须先在「可见的」memory-scope 里找，否则会命中隐藏页
+
       const scope = [...document.querySelectorAll(".memory-scope")].find((el) => el.getBoundingClientRect().width > 0);
       const viewSw = scope ? scope.querySelector(".mem-switch") : null;
       const view = viewSw ? [...viewSw.querySelectorAll(".sw-item")].find((b) => b.textContent.includes("待确认")) : null;
       if (!view) return resolve({ ok: false, reason: "no-review-view" });
       view.click();
       setTimeout(() => {
-        // 切到待确认视图后，那个 is-3 的队列分段控件才出现在 DOM 里
+
         const sw = scope.querySelector(".mem-switch.is-3");
         const items = sw ? [...sw.querySelectorAll(".sw-item")].map((b) => b.textContent.replace(/\s+/g, "").trim()) : [];
         const thumb = sw ? getComputedStyle(sw.querySelector(".sw-thumb")).transform : "";
@@ -544,7 +524,7 @@ async function main() {
         const dlg = document.querySelector(".el-dialog");
         if (!dlg) return resolve({ ok: false, reason: "no-dialog" });
         const tabs = [...dlg.querySelectorAll(".cfg-subtab")].map((b) => b.textContent.trim());
-        // 逐个点开四个页签，各记一份控件快照（各页签常驻控件数随配置开关略有浮动，断言只取下限）
+
         const names = ["用量统计", "记忆中枢", "技能仓库", "反代网关"];
         const snap = {};
         let i = 0;
@@ -557,8 +537,8 @@ async function main() {
             snap[names[i]] = {
               rows: dlg.querySelectorAll(".switch-row").length,
               switches: dlg.querySelectorAll(".switch-row .switch").length,
-              // v1.38.3 起原生 select 全换成了 Element 组件（class 为 f-el-select），
-              // 断言只认 select.f-select 会永远数到 0——两种都算，别再让测试跟丢产品形态
+
+
               selects: dlg.querySelectorAll(".switch-row select.f-select, .switch-row .f-el-select").length,
               inputs: dlg.querySelectorAll(".switch-row input.f-input").length,
             };
@@ -605,7 +585,7 @@ async function main() {
       const cs = getComputedStyle(body);
       const pcs = getComputedStyle(popper);
       const qcs = getComputedStyle(qa);
-      // 气泡底是半透明毛玻璃渐变：先取渐变里的第一个 rgba，再与主题底色合成，才能算亮度差
+
       const parseRgba = (v) => {
         const found = String(v).match(/rgba?\([^)]*\)/g) || [];
         if (!found.length) return null;

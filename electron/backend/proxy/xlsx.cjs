@@ -8,22 +8,18 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-// 反代网关 · 最小 xlsx 写入器（纯 Node，复用 zip.createZip；无第三方依赖）。
-// xlsx = OOXML 包：[Content_Types].xml + _rels/.rels + workbook + worksheet 五个 XML 部件。
-// 单元格一律 inlineStr 文本（无公式 / 无样式依赖），Excel 与 WPS 直接打开；
-// 数字单元格用 <v> 原生数值（Excel 可参与排序/求和），其余按文本。
-// 使用方：proxy_oplog_export（操作日志导出 Excel）。
+
 "use strict";
 const zip = require("../zip.cjs");
 
-/** XML 文本转义 + XML 1.0 不允许的控制字符剔除 */
+
 function esc(v) {
   return String(v == null ? "" : v)
     .replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[ch]))
     .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
 }
 
-/** 列号 → 字母（0→A, 25→Z, 26→AA） */
+
 function colLetter(n) {
   let s = "";
   n = Math.floor(n);
@@ -34,15 +30,11 @@ function colLetter(n) {
   return s;
 }
 
-/** 行列（0 起）→ 单元格引用（A1 形态） */
+
 function cellRef(r, c) {
   return `${colLetter(c)}${r + 1}`;
 }
 
-/**
- * buildXlsx({ sheetName, headers, rows, widths }) → Buffer（.xlsx 文件字节）
- * headers: string[]；rows: (string|number|null|undefined)[][]；widths: number[]（可选列宽）
- */
 function buildXlsx({ sheetName = "Sheet1", headers = [], rows = [], widths = [] } = {}) {
   const headXml = `<row r="1">${headers
     .map((h, c) => `<c r="${cellRef(0, c)}" t="inlineStr"><is><t>${esc(h)}</t></is></c>`)

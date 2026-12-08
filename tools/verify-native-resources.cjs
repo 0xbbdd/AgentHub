@@ -1,5 +1,5 @@
-// 校验 resources/sqlcipher 下三平台原生库是否齐全、是否与清单一致。
-// 本地默认只报告（缺库时应用会优雅降级）；发布流程应加 --strict 阻断不完整发版。
+
+
 "use strict";
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -42,7 +42,7 @@ function checkPatch(file, platform, name) {
 function resolveFile(platform, name) {
   const platformFile = path.join(root, platform, name);
   if (fs.existsSync(platformFile)) return platformFile;
-  // Windows x64 仍兼容仓库根目录的旧版平铺 DLL。
+
   if (platform === "win32-x64") {
     const legacyFile = path.join(root, name);
     if (fs.existsSync(legacyFile)) return legacyFile;

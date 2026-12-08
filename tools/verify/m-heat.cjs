@@ -8,10 +8,7 @@
  *    此注释为版权与授权声明，禁止删除。
  * ============================================================
  */
-/**
- * A 项（记忆热度）功能验证：临时库 + 真实 upsert/search 路径，跑完自删。
- * 用法：node tools/verify/m-heat.cjs
- */
+
 "use strict";
 
 const os = require("os");
@@ -41,12 +38,12 @@ try {
     body, hash: id,
   });
 
-  // 两条内容等价、同关键词的记忆：hot 会被检索 10 次，cold 0 次
+
   index.upsertOne(mk("hot", "redis 缓存击穿防护", "redis 缓存击穿 防护 mutex 互斥"), {});
   index.upsertOne(mk("cold", "redis 缓存击穿 防护", "redis 缓存击穿 mutex 互斥 防护"), {});
 
   console.log("\n[A1] upsert 重写后热度保留");
-  index.recordHits(["hot", "hot", "hot"]); // 3 次
+  index.recordHits(["hot", "hot", "hot"]);
   index.upsertOne(mk("hot", "redis 缓存击穿防护（修订）", "redis 缓存击穿 防护 mutex 互斥"), {});
   check("重写后 access_count 仍为 3", () => {
     assert.strictEqual(index.getById("hot").access_count, 3);
@@ -56,7 +53,7 @@ try {
   });
 
   console.log("\n[A2] recordHits 计数");
-  for (let i = 0; i < 7; i++) index.recordHits(["hot"]); // 再 7 次 → 共 10
+  for (let i = 0; i < 7; i++) index.recordHits(["hot"]);
   check("access_count = 10", () => {
     assert.strictEqual(index.getById("hot").access_count, 10);
   });

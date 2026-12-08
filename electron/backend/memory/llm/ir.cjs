@@ -15,24 +15,17 @@
  * 本文件为开源项目 AgentHub 的组成部分，作者保留署名权；依据开源协议使用时禁止删除本声明。
  */
 
-// 记忆中枢 · 统一消息模型（IR）与流式事件归一。
-// 上层任务只认 IR：{ system, messages, maxTokens, temperature, reasoning{effort,budget}, stream, model }
-// 三种上游格式各自 encode/decode（见同目录 anthropic/chatcompletions/responses）。
-// 说明：与 proxy 模块的协议实现「同源不同文件」——本轮不抽取共享层，以免改动现有 proxy 逻辑
-// （可剥离优先）；记忆侧的格式层只服务本模块调用，不参与网关转发路径。
 "use strict";
 
-// minimal 也取 1024：Anthropic API 要求 budget_tokens >= 1024，512 会让每个启用思考的
-// 首轮请求必吃 400，随后 detectUnsupportedParam 命中把 thinking 永久剥离（能力被降级）
 const EFFORT_BUDGET = { minimal: 1024, low: 1024, medium: 4096, high: 16384 };
 
-/** 把 effort 归一到协议可表达的预算（custom 用显式预算） */
+
 function budgetFor(effort, customBudget) {
   if (effort === "custom") return Number(customBudget) > 0 ? Number(customBudget) : EFFORT_BUDGET.medium;
   return EFFORT_BUDGET[effort] || null;
 }
 
-/** 统一 IR：把任务侧的简单入参转成结构化请求 */
+
 function makeRequest({ system, messages, model, maxTokens, temperature, effort, reasoningEnabled, customBudget, stream, jsonMode }) {
   const effortValue = reasoningEnabled === false ? "off" : effort || "off";
   return {
@@ -52,7 +45,7 @@ function makeRequest({ system, messages, model, maxTokens, temperature, effort, 
   };
 }
 
-/** 从上游响应体抽出统一结果 { text, reasoning, usage, finishReason, raw } */
+
 function normalizeResult(decoded) {
   return {
     text: decoded.text || "",
@@ -63,7 +56,7 @@ function normalizeResult(decoded) {
   };
 }
 
-/** 从 400/404 等错误体判断该上游不认哪个参数（兼容性自动修正的依据） */
+
 function detectUnsupportedParam(status, bodyText) {
   if (status !== 400 && status !== 422) return null;
   const text = String(bodyText || "").toLowerCase();
@@ -76,7 +69,7 @@ function detectUnsupportedParam(status, bodyText) {
   return null;
 }
 
-/** 该端点看起来像哪种协议（L3 测试用：拿 404/400 反推正确格式） */
+
 function guessFormatFromFailure(status, bodyText) {
   const text = String(bodyText || "").toLowerCase();
   if (status === 404) return { guess: "anthropic_messages", reason: "路径不存在（许多中转载体的 Claude 上游只提供 /v1/messages）" };
