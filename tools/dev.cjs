@@ -1,6 +1,8 @@
 "use strict";
+const fs = require("node:fs");
 const { spawn } = require("node:child_process");
 const path = require("node:path");
+const { electronExecutable } = require("./electron-runtime.cjs");
 
 const ROOT = path.resolve(__dirname, "..");
 let viteServer = null;
@@ -17,6 +19,17 @@ function stop(code) {
     .finally(() => process.exit(code));
 }
 
+function sandboxReady(executable) {
+  if (process.platform !== "linux") return true;
+  try {
+    const helper = path.join(path.dirname(executable), "chrome-sandbox");
+    const stat = fs.statSync(helper);
+    return stat.uid === 0 && (stat.mode & 0o4000) !== 0;
+  } catch {
+    return false;
+  }
+}
+
 async function main() {
   const { createServer } = await import("vite");
   viteServer = await createServer({
@@ -29,10 +42,19 @@ async function main() {
   const devUrl = viteServer.resolvedUrls?.local?.[0]?.replace(/\/$/, "");
   if (!devUrl) throw new Error("Vite did not expose a local development URL");
 
-  console.log(`[dev] starting Electron with ${devUrl}`);
-  electronProcess = spawn(require("electron"), ["."], {
+  const electron = electronExecutable(ROOT);
+  const electronArgs = ["."];
+  let sandboxNote = "";
+  if (!sandboxReady(electron)) {
+    electronArgs.push("--no-sandbox");
+    sandboxNote = ` (chrome-sandbox not setuid root, running Electron with --no-sandbox)`;
+  }
+  console.log(`[dev] starting Electron with ${devUrl}${sandboxNote}`);
+  const env = { ...process.env, VITE_DEV_SERVER_URL: devUrl };
+  delete env.ELECTRON_RUN_AS_NODE;
+  electronProcess = spawn(electron, electronArgs, {
     cwd: ROOT,
-    env: { ...process.env, VITE_DEV_SERVER_URL: devUrl },
+    env,
     stdio: "inherit",
   });
   electronProcess.once("error", (err) => {
