@@ -11,8 +11,9 @@
 <script setup lang="ts">
 
 import { computed, ref, nextTick, onMounted } from "vue";
+import { ElMessageBox } from "element-plus";
 import {
-  syncPlan, listConflicts, getConflictDiff, resolveConflict, dismissConflict, loadConfig,
+  syncPlan, syncExecute, listConflicts, getConflictDiff, resolveConflict, dismissConflict, loadConfig,
   type SyncPlan, type ConflictItem, type ConflictDiff, type AppConfig,
 } from "../../api/ipc";
 import { sideBySideDiff, type DiffLine } from "../../utils/diff";
@@ -29,7 +30,17 @@ const detailRef = ref<HTMLElement | null>(null);
 
 const diffLines = ref<{ left: DiffLine[]; right: DiffLine[] } | null>(null);
 const diffStatsRow = ref({ del: 0, add: 0 });
+const batchBusy = ref(false);
 
+const pendingActionCount = computed(() =>
+  (plan.value?.actions || []).filter((a) => a.type === "import" || a.type === "mount").length
+);
+const batchTotal = computed(() => pendingActionCount.value + conflicts.value.length);
+const conflictKindCounts = computed(() => {
+  const counts = { content: 0, "diff-link": 0, norm: 0, remote: 0 };
+  for (const c of conflicts.value) counts[c.kind]++;
+  return counts;
+});
 
 const link = computed(() => diff.value?.link ?? null);
 const linkTargetText = computed(() => {
@@ -114,7 +125,7 @@ function confirmText(c: ConflictItem, choice: string): string {
 }
 
 async function resolve(choice: string) {
-  if (!active.value) return;
+  if (!active.value || batchBusy.value) return;
   const c = active.value;
   if (!confirm(confirmText(c, choice))) return;
 
@@ -126,11 +137,94 @@ async function resolve(choice: string) {
 }
 
 async function dismiss() {
-  if (!active.value) return;
+  if (!active.value || batchBusy.value) return;
   await dismissConflict(active.value.id).catch(() => {});
   actionMsg.value = "已忽略该冲突（下次同步若仍存在会重新出现）";
   await load();
   void app.refreshSkillsStats();
+}
+
+async function batchChoice(c: ConflictItem): Promise<string | null> {
+  if (c.kind === "content" || c.kind === "remote") return "keepBoth";
+  if (c.kind === "norm") return "different";
+  if (c.kind === "diff-link") {
+    const d = await getConflictDiff(c.id).catch(() => null);
+    const l = d?.link;
+    if (l?.centralExists) return "relink";
+    if (l?.resolves && l.hasSkillMd && !l.targetInsideHub) return "adopt";
+  }
+  return null;
+}
+
+function batchConfirmText(): string {
+  const counts = conflictKindCounts.value;
+  const lines = [
+    `将先执行当前 ${pendingActionCount.value} 个收纳/挂载动作（含 L1 完全相同副本去重），再处理 ${conflicts.value.length} 条冲突：`,
+    counts.content ? `• 内容冲突（${counts.content} 条）：两边都保留，工具版改名收进中央` : "",
+    counts.remote ? `• 跨设备冲突（${counts.remote} 条）：两边都保留，远端版改名收下` : "",
+    counts["diff-link"] ? `• 链接异常（${counts["diff-link"]} 条）：优先重建到中央真身；中央缺失时收下链接内容；无法判定的跳过` : "",
+    counts.norm ? `• 疑似同名（${counts.norm} 条）：按不同技能保留，不自动合并` : "",
+    "L3 文本相似提示不自动处理，仍需人工确认。",
+    `所有落选副本先进入回收站，保留 ${cfg.value?.trashDays ?? 7} 天。`,
+    "确定立即执行？",
+  ];
+  return lines.filter(Boolean).join("\n");
+}
+
+async function processAll() {
+  if (batchBusy.value || !batchTotal.value) return;
+  try {
+    await ElMessageBox.confirm(batchConfirmText(), "一键处理去重与冲突", {
+      confirmButtonText: "全部处理",
+      cancelButtonText: "取消",
+      type: "warning",
+    });
+  } catch {
+    return;
+  }
+
+  batchBusy.value = true;
+  actionMsg.value = "正在处理…";
+  let success = 0;
+  let failed = 0;
+  let skipped = 0;
+  const failures: string[] = [];
+  let syncText = "";
+
+  try {
+    if (pendingActionCount.value && plan.value) {
+      const r = await syncExecute(plan.value);
+      if (r?.conflicts?.some((c) => c.title === "未执行")) {
+        throw new Error(r.conflicts.find((c) => c.title === "未执行")?.detail || "同步未执行");
+      }
+      syncText = `收纳 ${r?.summary?.imported ?? 0} 个、合并 ${r?.summary?.merged ?? 0} 份、挂载 ${r?.summary?.mounted ?? 0} 处；`;
+    }
+
+    const queue = (await listConflicts()).filter((c) => !c.resolved);
+    for (const c of queue) {
+      const choice = await batchChoice(c);
+      if (!choice) {
+        skipped++;
+        failures.push(`${c.title}：读不到可安全处理的现场，已跳过`);
+        continue;
+      }
+      const r = await resolveConflict(c.id, choice).catch((e: unknown) => ({ ok: false, message: String((e as Error).message || e) }));
+      if (r?.ok) success++;
+      else {
+        failed++;
+        failures.push(`${c.title}：${r?.message || "处理失败"}`);
+      }
+    }
+
+    await load();
+    void app.refreshSkillsStats();
+    const firstError = failures.length ? `；首个问题：${failures[0]}` : "";
+    actionMsg.value = `一键处理完成：${syncText}冲突成功 ${success} 条${skipped ? `，跳过 ${skipped} 条` : ""}${failed ? `，失败 ${failed} 条` : ""}${firstError}`;
+  } catch (e) {
+    actionMsg.value = `一键处理失败：${String((e as Error).message || e)}`;
+  } finally {
+    batchBusy.value = false;
+  }
 }
 
 onMounted(load);
@@ -139,10 +233,13 @@ onMounted(load);
 <template>
   <section class="page sk-page">
     <div class="sk-page-head">
-      <p class="sk-scan-summary" v-if="plan"><i class="ph ph-funnel"></i>本轮扫描自动合并了 {{ plan?.dedup?.duplicates?.length ?? 0 }} 组重复副本；剩下 {{ conflicts.length }} 条疑似冲突需要你逐条确认。</p>
+      <p class="sk-scan-summary" v-if="plan"><i class="ph ph-funnel"></i>本轮扫描自动合并了 {{ plan?.dedup?.duplicates?.length ?? 0 }} 组重复副本；剩下 {{ conflicts.length }} 条冲突，可逐条查看或一键保守处理。</p>
       <div class="sk-head-actions">
         <button class="btn btn-ghost" @click="app.openModuleConfig()"><i class="ph ph-gear-six"></i>去重策略</button>
-        <button class="btn btn-cta" @click="refresh"><i class="ph ph-arrows-counter-clockwise"></i>刷新</button>
+        <button class="btn btn-ghost" :disabled="batchBusy" @click="refresh"><i class="ph ph-arrows-counter-clockwise"></i>刷新</button>
+        <button class="btn btn-cta" :disabled="batchBusy || !batchTotal" @click="processAll" title="先执行待同步动作，再按保守策略处理全部冲突">
+          <i class="ph ph-lightning"></i>{{ batchBusy ? "处理中…" : `一键处理（${batchTotal}）` }}
+        </button>
       </div>
     </div>
 
